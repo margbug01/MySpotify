@@ -24,6 +24,31 @@ const send = (gen, type, t, msg, seq) => fetch('/event', {
   body: JSON.stringify({ gen, type, t: t || 0, msg: msg || '', seq: seq || 0 }),
 }).catch(() => {});
 
+// A key session's closed settles once close() has, as the spec has it, where
+// the engine leaves it pending: Android's WebView (124) does, after the
+// session closed. hls.js waits on it before giving the next track its keys,
+// so the track after the first never started.
+if (typeof MediaKeySession !== 'undefined') {
+  const closing = new WeakMap();
+  const close = MediaKeySession.prototype.close;
+  const closed = Object.getOwnPropertyDescriptor(MediaKeySession.prototype, 'closed');
+  MediaKeySession.prototype.close = function () {
+    const p = close.call(this);
+    closing.set(this, p);
+    return p;
+  };
+  if (closed && closed.get) {
+    Object.defineProperty(MediaKeySession.prototype, 'closed', {
+      configurable: true,
+      get() {
+        const p = closing.get(this);
+        const own = closed.get.call(this);
+        return p ? Promise.race([own, p.then(() => 'closed-by-application')]) : own;
+      },
+    });
+  }
+}
+
 // setVolume sets the volume of t: the listener's, times its own level, which
 // fades as songs overlap.
 function setVolume(t) { t.a.volume = volume * t.level; }

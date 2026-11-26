@@ -20,10 +20,16 @@ class Hls {
   startLoad(position) { this.starts.push(position); this.stopped = false; }
   destroy() { this.destroyed = true; }
 }
+// A key session whose closed never settles of itself, as Android's WebView
+// leaves it.
+class MediaKeySession {
+  close() { return Promise.resolve(); }
+  get closed() { return new Promise(() => {}); }
+}
 // made is how many elements there were when the page last took an action.
 const session = { handlers: {}, setActionHandler(action, fn) { this.handlers[action] = fn; this.made = elements.length; } };
 const context = vm.createContext({
-  Hls, window: {}, navigator: { mediaSession: session },
+  Hls, MediaKeySession, window: {}, navigator: { mediaSession: session },
   MediaMetadata: class { constructor(info) { Object.assign(this, info); } },
   AbortSignal, performance: { now: () => now },
   fetch: (url, options) => {
@@ -254,6 +260,14 @@ async function checkEndings() {
     player.unload(9);
     assert.equal(intervals.size, 0);
   }
+  // A session closed on Android's WebView kept closed pending, which hls.js
+  // waits on before the next track's keys: every track after the first in a
+  // page stayed at 0:00. Closed, it settles.
+  const key = new context.MediaKeySession();
+  const settled = (p) => Promise.race([p.then(() => true), new Promise(r => setImmediate(() => r(false)))]);
+  assert.equal(await settled(key.closed), false, 'open, a session is not closed');
+  await key.close();
+  assert.equal(await settled(key.closed), true, 'closed, a session says so');
   console.log('player lifecycle, ending and crossfade JS tests passed');
 }
 checkEndings().catch(error => { console.error(error); process.exitCode = 1; });
