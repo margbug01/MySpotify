@@ -335,7 +335,7 @@ func (p *Player) ended() {
 					p.Web.Close()
 					p.Web = nil
 				}
-				p.err, p.playing = "播放没能开始，这台电脑可能解不开加密音频（DRM），点击播放重试", false
+				p.err, p.playing = "播放没能开始，这台设备可能解不开加密音频（DRM），点击播放重试", false
 				p.sync()
 				return
 			}
@@ -1229,7 +1229,7 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 					})
 					return
 				}
-				p.err = "这一集在这台电脑上放不了"
+				p.err = "这一集在这台设备上放不了"
 				// Its podcast's other episodes are kept as it is, and
 				// would not play either: they are not asked for one
 				// after another, as the songs after one that fails are.

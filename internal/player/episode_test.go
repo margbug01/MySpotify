@@ -109,7 +109,7 @@ func TestEpisodeThatDoesNotPlayHereStops(t *testing.T) {
 	mu.Lock()
 	n := len(asked)
 	mu.Unlock()
-	if n != 1 || p.Playing() || p.Err() != "这一集在这台电脑上放不了" {
+	if n != 1 || p.Playing() || p.Err() != "这一集在这台设备上放不了" {
 		t.Fatalf("asked %d, playing %v, err %q", n, p.Playing(), p.Err())
 	}
 
