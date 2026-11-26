@@ -129,29 +129,54 @@ func SignIn(cookies string) (string, error) {
 }
 
 // Restore signs in as the listener did last time, returning who it is as
-// Profile's JSON, or "" when nobody is signed in.
+// Profile's JSON, or "" when nobody is signed in. With the network slow or
+// down it is who they were last time: only Spotify saying the sign-in is
+// over signs them out.
 func Restore() (string, error) {
 	if _, err := os.Stat(cookiesFile()); err != nil {
 		return "", nil
 	}
-	if _, err := spotify.CurrentIdentity(); err != nil {
-		if errors.Is(err, spotify.ErrSignedOut) {
-			return "", nil
+	_, err := spotify.CurrentIdentity()
+	if errors.Is(err, spotify.ErrSignedOut) {
+		os.Remove(profileFile())
+		return "", nil
+	}
+	if err == nil {
+		var p string
+		if p, err = profile(); err == nil {
+			return p, nil
 		}
+	}
+	kept, _ := os.ReadFile(profileFile())
+	var p spotify.Profile
+	if json.Unmarshal(kept, &p) != nil || p.UserID == "" {
 		return "", err
 	}
-	return profile()
+	log.Printf("restore: as who signed in last, the network failing: %v", err)
+	setMe(p.UserID)
+	return string(kept), nil
 }
+
+// profileFile keeps who signed in, for a start without the network.
+func profileFile() string { return filepath.Join(dir, "profile.json") }
 
 func profile() (string, error) {
 	p, err := spotify.Account()
 	if err != nil {
 		return "", err
 	}
+	setMe(p.UserID)
+	s, err := asJSON(p, nil)
+	if err == nil {
+		os.WriteFile(profileFile(), []byte(s), 0o600)
+	}
+	return s, err
+}
+
+func setMe(user string) {
 	meMu.Lock()
-	me = p.UserID
+	me = user
 	meMu.Unlock()
-	return asJSON(p, nil)
 }
 
 func signedIn() string {
@@ -163,9 +188,8 @@ func signedIn() string {
 // SignOut forgets the listener and stops what plays.
 func SignOut() {
 	os.Remove(cookiesFile())
-	meMu.Lock()
-	me = ""
-	meMu.Unlock()
+	os.Remove(profileFile())
+	setMe("")
 	spotify.SignOut()
 	loop.do(func() { pl.CloseWeb() })
 }

@@ -1146,6 +1146,19 @@ func (p *Player) releaseIdle(gen int) {
 	p.sync()
 }
 
+// Release lets go of the page that plays, paused where it is, as an app
+// whose page goes away with what keeps it (Android's playback service): the
+// next play loads a page anew and picks up from there.
+func (p *Player) Release() {
+	if p.Web == nil {
+		return
+	}
+	p.playing = false
+	p.pending = p.Position()
+	p.CloseWeb()
+	p.sync()
+}
+
 func (p *Player) CloseWeb() {
 	p.idleNative = false
 	if p.idle != nil {

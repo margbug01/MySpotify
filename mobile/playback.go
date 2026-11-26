@@ -69,6 +69,10 @@ func CycleRepeat()      { loop.do(func() { pl.CycleRepeat() }) }
 func EndRadio()         { loop.do(func() { pl.EndRadio() }) }
 func State() (s string) { loop.do(func() { s = state() }); return }
 
+// Release pauses and lets go of the page that plays, as the app's playback
+// service, which keeps the page, ends.
+func Release() { loop.do(func() { pl.Release() }) }
+
 // JumpTo plays the track at k in the queue's play order, as Queue lists it.
 func JumpTo(k int) {
 	loop.do(func() {
