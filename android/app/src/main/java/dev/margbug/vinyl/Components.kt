@@ -3,6 +3,7 @@ package dev.margbug.vinyl
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -216,16 +217,22 @@ fun Avatar(p: Profile, size: Dp) {
 private fun Color.luminance() = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
 @Composable
-fun SectionTitle(text: String, showChevron: Boolean = false) {
+fun SectionTitle(text: String, showChevron: Boolean = false, onClick: (() -> Unit)? = null) {
     val vc = LocalVinylColors.current
     Row(
-        Modifier.padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = 24.dp, bottom = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = 24.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.titleLarge,
             color = vc.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (showChevron) {
             Icon(Icons.Rounded.ChevronRight, null, tint = vc.textSecondary, modifier = Modifier.size(22.dp))

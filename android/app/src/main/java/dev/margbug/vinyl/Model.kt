@@ -84,14 +84,38 @@ data class HomeItem(
 data class HomeSection(
     @SerialName("URI") val uri: String = "",
     @SerialName("Title") val title: String = "",
+    @SerialName("Total") val total: Int = 0,
     @SerialName("Items") val items: List<HomeItem> = emptyList(),
 )
 
 @Serializable
 data class Home(
     @SerialName("Greeting") val greeting: String = "",
+    @SerialName("Daily") val daily: String = "",
     @SerialName("Shortcuts") val shortcuts: List<HomeItem> = emptyList(),
     @SerialName("Sections") val sections: List<HomeSection> = emptyList(),
+)
+
+@Serializable
+data class Category(
+    @SerialName("ID") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("Color") val color: String = "",
+    @SerialName("Image") val image: String = "",
+)
+
+@Serializable
+data class Shelf(
+    @SerialName("Title") val title: String = "",
+    @SerialName("Lists") val lists: List<Playlist> = emptyList(),
+    @SerialName("Tiles") val tiles: List<Category> = emptyList(),
+)
+
+@Serializable
+data class CategoryPage(
+    @SerialName("Name") val name: String = "",
+    @SerialName("Color") val color: String = "",
+    @SerialName("Shelves") val shelves: List<Shelf> = emptyList(),
 )
 
 @Serializable

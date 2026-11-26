@@ -51,11 +51,14 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 // Page is one opened over a tab's own: a list of tracks (a playlist, an
-// album, a podcast, the liked songs), an artist, or a Library category sub-list.
+// album, a podcast, the liked songs), an artist, a Library category sub-list,
+// a browse category (including Made For You), or a home section's full grid.
 sealed interface Page {
     data class Tracks(val uri: String) : Page
     data class Artist(val uri: String) : Page
     data class LibraryCategory(val kind: LibraryKind) : Page
+    data class Category(val uri: String, val name: String = "") : Page
+    data class Section(val uri: String, val title: String) : Page
 }
 
 enum class LibraryKind(val label: String) {
@@ -174,6 +177,8 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                             is Page.Tracks -> TracksPage(top.uri)
                             is Page.Artist -> ArtistPage(top.uri)
                             is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
+                            is Page.Category -> CategoryDetailPage(top.uri, top.name)
+                            is Page.Section -> HomeSectionPage(top.uri, top.title)
                         }
                     }
                 }

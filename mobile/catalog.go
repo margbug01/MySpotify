@@ -13,6 +13,18 @@ var errNobody = errors.New("signed out")
 // Home returns the home page, spotify.Home's JSON.
 func Home() (string, error) { return asJSON(spotify.HomeFeed("")) }
 
+// HomeFacet returns the home page narrowed to a facet ("", "music-chip", "podcasts-chip").
+func HomeFacet(facet string) (string, error) { return asJSON(spotify.HomeFeed(facet)) }
+
+// HomeSection returns all cards in a home section ("show all"), as []spotify.HomeItem JSON.
+func HomeSection(uri string) (string, error) { return asJSON(spotify.HomeSectionItems(uri)) }
+
+// Categories returns the browse page's genre/mood tiles, as []spotify.Category JSON.
+func Categories() (string, error) { return asJSON(spotify.Categories()) }
+
+// Category returns the shelves and playlists of a browse category page (including Made For You).
+func Category(uri string) (string, error) { return asJSON(spotify.CategoryDetail(uri)) }
+
 // Library returns what the listener made, saved and follows, as
 // spotify.Library's JSON.
 func Library() (string, error) {

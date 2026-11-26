@@ -113,12 +113,15 @@ fun AccountButton() {
     }
 }
 
+private val homeFacets = listOf("" to "全部", "music-chip" to "音乐", "podcasts-chip" to "播客")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomePage() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    val key = "home:${Vinyl.profile?.userId}"
+    var facet by rememberSaveable { mutableStateOf("") }
+    val key = "home:${Vinyl.profile?.userId}:$facet"
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState)
 
@@ -131,7 +134,7 @@ fun HomePage() {
         }
         return
     }
-    val home = remote(key) { json.decodeFromString<Home>(io { Mobile.home() }) }
+    val home = remote(key) { json.decodeFromString<Home>(io { Mobile.homeFacet(facet) }) }
     val title = (home as? Remote.Ok)?.value?.greeting?.ifEmpty { null } ?: "首页"
     val open = { item: HomeItem ->
         when {
@@ -144,12 +147,21 @@ fun HomePage() {
     var refreshing by remember { mutableStateOf(false) }
     if (home !is Remote.Loading && refreshing) refreshing = false
 
+    val mfyKey = "category:$MADE_FOR_YOU_URI:${Vinyl.profile?.userId}"
+    val mfyRemote = if (facet.isEmpty() && Vinyl.profile != null) {
+        remote(mfyKey) { json.decodeFromString<CategoryPage>(io { Mobile.category(MADE_FOR_YOU_URI) }) }
+    } else null
+    val mfyPage = (mfyRemote as? Remote.Ok)?.value
+
     Box(Modifier.fillMaxSize().background(vc.background)) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
                 refreshing = true
                 Pages.drop(key)
+                if (facet.isEmpty()) {
+                    Pages.drop("category:$MADE_FOR_YOU_URI:${Vinyl.profile?.userId}")
+                }
             },
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -163,7 +175,50 @@ fun HomePage() {
                     ) {
                         item(key = "large-title") { LargeTitleRow(title, collapse) }
 
-                        if (h.shortcuts.isNotEmpty()) {
+                        // Facet filter pills: 全部 / 音乐 / 播客
+                        item(key = "facets") {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                homeFacets.forEach { (id, label) ->
+                                    val selected = facet == id
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) vc.accent else vc.surface)
+                                            .clickable { facet = if (selected && id.isNotEmpty()) "" else id }
+                                            .padding(horizontal = 15.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(
+                                            label,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) Color.White else vc.textPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+
+                        // Spotify Daily Mix hero card at the top of Home (falls back to Made For You's
+                        // first personalized mix such as daylist if Spotify hasn't generated a Daily Mix yet).
+                        val heroUri = h.daily.ifEmpty {
+                            mfyPage?.let { madeForYouLists(it).firstOrNull()?.uri }.orEmpty()
+                        }
+                        val heroFallbackTitle = if (h.daily.isNotEmpty()) {
+                            "每日推荐"
+                        } else {
+                            mfyPage?.let { madeForYouLists(it).firstOrNull()?.name }?.ifEmpty { null } ?: "每日推荐"
+                        }
+                        if (facet.isEmpty() && heroUri.isNotEmpty()) {
+                            item(key = "daily-card") { DailyMixCard(heroUri, fallbackTitle = heroFallbackTitle) }
+                        }
+
+                        if (facet.isEmpty() && h.shortcuts.isNotEmpty()) {
                             h.shortcuts.chunked(2).forEachIndexed { i, pair ->
                                 item(key = "shortcut:$i") {
                                     Row(
@@ -177,9 +232,20 @@ fun HomePage() {
                             }
                         }
 
+                        // Made For You personalized mixes shelf (Daily Mix 1–6, Discover Weekly, Release Radar...)
+                        if (facet.isEmpty() && Vinyl.profile != null) {
+                            item(key = "made-for-you") { MadeForYouShelf(excludeDailyUri = heroUri) }
+                        }
+
                         h.sections.forEachIndexed { i, s ->
                             if (s.items.isEmpty()) return@forEachIndexed
-                            item(key = "section:$i") { SectionTitle(s.title, showChevron = true) }
+                            item(key = "section:$i") {
+                                SectionTitle(
+                                    text = s.title,
+                                    showChevron = s.uri.isNotEmpty(),
+                                    onClick = if (s.uri.isNotEmpty()) ({ app.open(Page.Section(s.uri, s.title)) }) else null,
+                                )
+                            }
                             item(key = "row:$i") {
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = VinylDimens.ScreenHorizontal),
@@ -274,16 +340,7 @@ fun SearchPage() {
             }
 
             if (asked.isEmpty() || found == null) {
-                item(key = "hint") {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(Icons.Rounded.Search, null, tint = vc.textTertiary, modifier = Modifier.size(44.dp))
-                        Spacer(Modifier.height(10.dp))
-                        Text("输入关键词后按键盘搜索", color = vc.textSecondary, fontSize = 15.sp)
-                    }
-                }
+                item(key = "browse-categories") { BrowseCategoriesSection() }
             } else {
                 when (found) {
                     Remote.Loading -> item(key = "loading") { Loaded(key, found) {} }
