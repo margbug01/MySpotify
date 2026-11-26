@@ -151,7 +151,8 @@ fun SettingsPage() {
         }
     }
 
-    Surface(Modifier.fillMaxSize(), color = vc.background) {
+    val groupedBg = if (vc.dark) vc.background else vc.surface
+    Surface(Modifier.fillMaxSize(), color = groupedBg) {
         Column(
             Modifier
                 .fillMaxSize()

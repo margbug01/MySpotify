@@ -83,39 +83,39 @@ val LocalVinylColors = staticCompositionLocalOf { vinylColorsFor(dark = false, a
 fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark) {
     VinylColors(
         dark = true,
-        background = Color(0xFF100F0E),
-        surface = Color(0xFF1C1A18),
-        surfaceElevated = Color(0xFF262320),
-        textPrimary = Color(0xFFF5F3EE),
-        textSecondary = Color(0xA6EBE6DD),
-        textTertiary = Color(0x66EBE6DD),
-        divider = Color(0x24F5EDE3),
-        hairline = Color(0x26FFFFFF),
+        background = Color(0xFF000000),
+        surface = Color(0xFF1C1C1E),
+        surfaceElevated = Color(0xFF262629),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0x99EBEBF5),
+        textTertiary = Color(0x5CEBEBF5),
+        divider = Color(0x26FFFFFF),
+        hairline = Color(0x28FFFFFF),
         accent = accent.dark,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
-        glassFill = Color(0xBF1D1B18),
-        glassStroke = Color(0x36FFFFFF),
-        glassPillActive = Color(0x28FFFFFF),
-        chromeButtonFill = Color(0xD924211E),
+        glassFill = Color(0xBA1C1C1E),
+        glassStroke = Color(0x38FFFFFF),
+        glassPillActive = Color(0x2BFFFFFF),
+        chromeButtonFill = Color(0xD9242426),
         error = Color(0xFFFF6961),
     )
 } else {
     VinylColors(
         dark = false,
-        background = Color(0xFFF6F4EF),
-        surface = Color(0xFFECE8DF),
+        background = Color(0xFFFFFFFF),
+        surface = Color(0xFFF2F2F7),
         surfaceElevated = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF151311),
-        textSecondary = Color(0x993E3832),
-        textTertiary = Color(0x663E3832),
-        divider = Color(0x1C281E14),
+        textPrimary = Color(0xFF111114),
+        textSecondary = Color(0x993C3C43),
+        textTertiary = Color(0x593C3C43),
+        divider = Color(0x1C000000),
         hairline = Color(0x18000000),
         accent = accent.light,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
-        glassFill = Color(0xCCF4F0E8),
-        glassStroke = Color(0xC8FFFFFF),
-        glassPillActive = Color(0x16000000),
-        chromeButtonFill = Color(0xEBFFFFFF),
+        glassFill = Color(0xCCF7F7FA),
+        glassStroke = Color(0xD8FFFFFF),
+        glassPillActive = Color(0x14000000),
+        chromeButtonFill = Color(0xF2FFFFFF),
         error = Color(0xFFD93025),
     )
 }
@@ -124,10 +124,10 @@ object VinylDimens {
     val SleeveRadius = 6.dp
     val HeroSleeveRadius = 8.dp
     val CardRadius = 14.dp
-    val MiniPlayerRadius = 18.dp
-    val TabBarRadius = 22.dp
+    val MiniPlayerRadius = 24.dp
+    val TabBarRadius = 34.dp
     val ScreenHorizontal = 20.dp
-    val FloatingDockHeight = 148.dp
+    val FloatingDockHeight = 154.dp
 }
 
 private val VinylTypography = Typography(

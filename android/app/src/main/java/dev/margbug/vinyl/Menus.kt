@@ -67,10 +67,11 @@ fun TrackMenu(t: Track) {
         }
     }
 
+    val sheetBg = if (vc.dark) vc.background else vc.surface
     ModalBottomSheet(
         onDismissRequest = { app.menu = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = vc.background,
+        containerColor = sheetBg,
         dragHandle = null,
     ) {
         Column(

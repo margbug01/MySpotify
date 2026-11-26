@@ -334,7 +334,7 @@ fun SharedTransitionScope.FloatingBottomDock(
             shape = RoundedCornerShape(VinylDimens.TabBarRadius),
             backdropLayer = backdropLayer,
             elevation = 16.dp,
-            modifier = Modifier.fillMaxWidth().height(64.dp),
+            modifier = Modifier.fillMaxWidth().height(68.dp),
         ) {
             Row(
                 Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp),
@@ -343,7 +343,7 @@ fun SharedTransitionScope.FloatingBottomDock(
                 Tab.entries.forEach { t ->
                     val selected = activeTab == t
                     val pillColor = if (selected) vc.glassPillActive else Color.Transparent
-                    val tint = if (selected) vc.accent else vc.textPrimary.copy(alpha = 0.78f)
+                    val tint = if (selected) vc.accent else vc.textPrimary.copy(alpha = 0.84f)
                     Box(
                         Modifier
                             .weight(1f)
@@ -359,8 +359,8 @@ fun SharedTransitionScope.FloatingBottomDock(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(t.icon, null, tint = tint, modifier = Modifier.size(23.dp))
-                            Spacer(Modifier.height(1.dp))
+                            Icon(t.icon, null, tint = tint, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 t.label,
                                 fontSize = 11.sp,
@@ -430,9 +430,9 @@ fun SharedTransitionScope.MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                PlayButton(p, Modifier.size(42.dp))
-                IconButton(onClick = { Vinyl.next() }, modifier = Modifier.size(42.dp)) {
-                    Icon(Icons.Rounded.SkipNext, "下一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(26.dp))
+                PlayButton(p, Modifier.size(44.dp), iconSize = 30.dp)
+                IconButton(onClick = { Vinyl.next() }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Rounded.SkipNext, "下一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
                 }
             }
             // Subtle thin progress whisper along the bottom edge of the floating bar
