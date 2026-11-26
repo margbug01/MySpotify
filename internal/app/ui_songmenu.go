@@ -1,11 +1,14 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/lyrics"
 	"vinyl/internal/spotify"
 )
 
@@ -21,9 +24,10 @@ func (a *app) songMenu(c *ui.Context, tr *spotify.Track, size float32, color ui.
 
 // songItems builds the menu of what can be done with tr, behind its dots
 // or a right click on its row: playing it next or queueing it; copying its
-// title, its title with its artists, or the link to its page; going to its
-// artists or album; and, signed in, adding it to a playlist or taking it
-// out of pid, the playlist it is listed in, if set.
+// title, its title with its artists, the link to its page or, while it
+// plays, its lyrics; going to its artists or album; and, signed in, adding
+// it to a playlist or taking it out of pid, the playlist it is listed in,
+// if set.
 func (a *app) songItems(tr *spotify.Track, pid string) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		if tr.Playable() {
@@ -60,6 +64,18 @@ func (a *app) songItems(tr *spotify.Track, pid string) func(m *ui.Menu) {
 		if m.Item(l10n.T("复制链接")).Chosen() {
 			copyText(tr.URL())
 		}
+		// The lyrics are the playing song's alone: only it has them loaded.
+		if cur := a.pl.Current(); cur != nil && cur.ID == tr.ID {
+			if lines, _ := a.pl.Lyrics(); len(lines) > 0 {
+				name := "复制歌词"
+				if tr.Episode {
+					name = "复制字幕"
+				}
+				if m.Item(l10n.T(name)).Chosen() {
+					copyText(lyricsText(lines))
+				}
+			}
+		}
 		m.Separator()
 		if here := (route{page: pageTrack, track: tr.ID}); !tr.Episode && a.route != here && m.Item(l10n.T("查看歌曲")).Chosen() {
 			a.goTo(here)
@@ -81,4 +97,30 @@ func (a *app) songItems(tr *spotify.Track, pid string) func(m *ui.Menu) {
 		}
 		a.playlistItems(m, tr, pid)
 	}
+}
+
+// lyricsText is the lyrics as the lyrics pane shows them, in plain text: a
+// line to a line with its translation under it, no times, and the pauses
+// between stanzas kept as one blank line each.
+func lyricsText(lines []lyrics.Line) string {
+	var b strings.Builder
+	blank := false
+	for _, l := range lines {
+		t := strings.TrimSpace(l.Text)
+		if t == "" {
+			blank = b.Len() > 0
+			continue
+		}
+		if blank {
+			b.WriteString("\n")
+			blank = false
+		}
+		b.WriteString(t)
+		b.WriteString("\n")
+		if tl := strings.TrimSpace(l.Translation); tl != "" {
+			b.WriteString(tl)
+			b.WriteString("\n")
+		}
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }
