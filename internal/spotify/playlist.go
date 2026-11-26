@@ -137,3 +137,22 @@ func Radio(seed string) (string, error) {
 	}
 	return v.MediaItems[0].URI, nil
 }
+
+// RadioTracks returns the songs of Spotify's radio of seed that play.
+func RadioTracks(seed string) ([]Track, error) {
+	uri, err := Radio(seed)
+	if err != nil {
+		return nil, err
+	}
+	pl, err := PlaylistDetail(uri)
+	if err != nil {
+		return nil, err
+	}
+	var out []Track
+	for _, t := range pl.Tracks {
+		if t.Playable() {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}

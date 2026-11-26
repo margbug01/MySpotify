@@ -1,7 +1,8 @@
 // Package mobile is what the Android app calls, through gomobile: Spotify's
 // catalogue, the listener's sign-in and playback, as the desktop app has
 // them, with the app's own views instead of MyGo's. What crosses over is
-// strings: JSON for what has a shape.
+// strings: JSON for what has a shape. The calls that ask Spotify block on
+// the network, so the app makes them off its main thread.
 package mobile
 
 import (
@@ -11,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
@@ -29,34 +29,42 @@ type Host interface {
 }
 
 var (
-	host Host
-	dir  string
-	pl   *player.Player
-	loop = newSerial()
+	dir      string
+	cacheDir string
+	pl       *player.Player
+	loop     = newSerial()
+
+	meMu sync.Mutex
+	me   string // the username of who is signed in, "" for nobody
 )
 
 // Start sets up the app's Go side: dataDir is where it keeps the listener's
-// sign-in and what it learns of Spotify. It is called once, first.
-func Start(dataDir string, h Host) {
-	host, dir = h, dataDir
+// sign-in and what it learns of Spotify, cache where it keeps the parts of
+// tracks played, which the system may clear. It is called once, first.
+func Start(dataDir, cache string, h Host) {
+	dir, cacheDir = dataDir, cache
 	spotify.OpsFile = filepath.Join(dir, "queries.json")
 	spotify.LoadOps()
 	spotify.ClientTokenFile = filepath.Join(dir, "client-token")
 	spotify.Renew = renew
-	// Searching works signed out, as the desktop app's browsing does.
+	// Browsing works signed out, as the desktop app's does.
 	spotify.RenewGuest = spotify.AnonymousIdentity
 	loop.do(func() {
 		pl = player.New(loop.post)
 		pl.NewWeb = func() (*player.Web, error) {
-			return player.NewPageWeb(h.LoadPage, func() { h.LoadPage("") })
+			w, err := player.NewPageWeb(h.LoadPage, func() { h.LoadPage("") })
+			if err == nil {
+				w.Cache = pl.Cache
+			}
+			return w, err
 		}
 		pl.Changed = func() { h.Changed(state()) }
 	})
 }
 
-// SetProxy has Spotify's requests go through proxy, host:port or a URL, as
-// the network's settings name it; "" sends them direct. Android tells apps
-// its proxy, which Go does not read for itself.
+// SetProxy has Spotify's requests go through proxy, host:port or a URL;
+// "" sends them direct. Android tells apps its proxy, which Go does not read
+// for itself, and the listener may set their own.
 func SetProxy(proxy string) error {
 	u, err := spotify.ParseProxy(proxy)
 	if err != nil {
@@ -64,6 +72,25 @@ func SetProxy(proxy string) error {
 	}
 	spotify.SetProxy(u)
 	return nil
+}
+
+// SetHighQuality asks for the highest bitrate, Premium's, from the next
+// track on: a free account's tracks fall back to the lowest.
+func SetHighQuality(on bool) { spotify.SetHighQuality(on) }
+
+// SetCache keeps up to mb megabytes of the tracks played, to play them
+// again without the network; 0 keeps none.
+func SetCache(mb int) {
+	loop.do(func() {
+		var c *player.Cache
+		if mb > 0 {
+			c = player.NewCache(filepath.Join(cacheDir, "tracks"), int64(mb)<<20)
+		}
+		pl.Cache = c
+		if pl.Web != nil {
+			pl.Web.Cache = c
+		}
+	})
 }
 
 // cookiesFile keeps the cookies of the listener's sign-in, in the app's own
@@ -88,7 +115,7 @@ func renew() (spotify.Identity, error) {
 
 // SignIn signs in with the cookies the sign-in page left (the web view's
 // CookieManager for open.spotify.com), keeps them and returns who signed in,
-// as Profile's JSON. It blocks on the network.
+// as Profile's JSON.
 func SignIn(cookies string) (string, error) {
 	id, err := spotify.AccountIdentity(cookies)
 	if err != nil {
@@ -102,7 +129,7 @@ func SignIn(cookies string) (string, error) {
 }
 
 // Restore signs in as the listener did last time, returning who it is as
-// Profile's JSON, or "" when nobody is signed in. It blocks on the network.
+// Profile's JSON, or "" when nobody is signed in.
 func Restore() (string, error) {
 	if _, err := os.Stat(cookiesFile()); err != nil {
 		return "", nil
@@ -121,111 +148,33 @@ func profile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := json.Marshal(p)
-	return string(b), err
+	meMu.Lock()
+	me = p.UserID
+	meMu.Unlock()
+	return asJSON(p, nil)
+}
+
+func signedIn() string {
+	meMu.Lock()
+	defer meMu.Unlock()
+	return me
 }
 
 // SignOut forgets the listener and stops what plays.
 func SignOut() {
 	os.Remove(cookiesFile())
+	meMu.Lock()
+	me = ""
+	meMu.Unlock()
 	spotify.SignOut()
 	loop.do(func() { pl.CloseWeb() })
 }
 
-// Search returns the tracks q finds, as JSON of []spotify.Track. It blocks
-// on the network.
-func Search(q string) (string, error) {
-	tracks, err := spotify.Search(q, 30)
+// asJSON is v as JSON, or err.
+func asJSON(v any, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := json.Marshal(tracks)
+	b, err := json.Marshal(v)
 	return string(b), err
-}
-
-// Play plays tracks, JSON of []spotify.Track as Search gives, from start.
-func Play(tracks string, start int) error {
-	var list []spotify.Track
-	if err := json.Unmarshal([]byte(tracks), &list); err != nil {
-		return err
-	}
-	loop.do(func() { pl.PlayQueue(list, start) })
-	return nil
-}
-
-func TogglePlay()       { loop.do(func() { pl.TogglePlay() }) }
-func Next()             { loop.do(func() { pl.Next() }) }
-func Prev()             { loop.do(func() { pl.Prev() }) }
-func Seek(ms int64)     { loop.do(func() { pl.Seek(time.Duration(ms) * time.Millisecond) }) }
-func State() (s string) { loop.do(func() { s = state() }); return }
-
-// playback is what the app shows of what plays.
-type playback struct {
-	Track    *spotify.Track `json:"track"`
-	Playing  bool           `json:"playing"`
-	Loading  bool           `json:"loading"`
-	Position int64          `json:"positionMs"`
-	Duration int64          `json:"durationMs"`
-	Err      string         `json:"error"`
-}
-
-// state is playback as JSON. It runs on the loop.
-func state() string {
-	b, _ := json.Marshal(playback{
-		Track:    pl.Current(),
-		Playing:  pl.Playing(),
-		Loading:  pl.Loading(),
-		Position: pl.Position().Milliseconds(),
-		Duration: pl.Duration().Milliseconds(),
-		Err:      pl.Err(),
-	})
-	return string(b)
-}
-
-// serial runs what is posted to it one at a time, in order, on a goroutine
-// of its own: the player's main thread, which it takes everything it does
-// to be on. Posting never blocks, so the player may post from within.
-type serial struct {
-	mu   sync.Mutex
-	jobs []func()
-	wake chan struct{}
-}
-
-func newSerial() *serial {
-	s := &serial{wake: make(chan struct{}, 1)}
-	go s.run()
-	return s
-}
-
-func (s *serial) post(fn func()) {
-	s.mu.Lock()
-	s.jobs = append(s.jobs, fn)
-	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-
-// do runs fn on the loop and waits for it.
-func (s *serial) do(fn func()) {
-	done := make(chan struct{})
-	s.post(func() { fn(); close(done) })
-	<-done
-}
-
-func (s *serial) run() {
-	for range s.wake {
-		for {
-			s.mu.Lock()
-			if len(s.jobs) == 0 {
-				s.mu.Unlock()
-				break
-			}
-			fn := s.jobs[0]
-			s.jobs = s.jobs[1:]
-			s.mu.Unlock()
-			fn()
-		}
-	}
 }

@@ -24,23 +24,7 @@ func radioLabel(name string) string {
 
 // radioTracks loads the songs of Spotify's radio of seed, those that play.
 // It blocks, so it runs on a goroutine; tests replace it.
-var radioTracks = func(seed string) ([]spotify.Track, error) {
-	uri, err := spotify.Radio(seed)
-	if err != nil {
-		return nil, err
-	}
-	pl, err := spotify.PlaylistDetail(uri)
-	if err != nil {
-		return nil, err
-	}
-	var out []spotify.Track
-	for _, t := range pl.Tracks {
-		if t.Playable() {
-			out = append(out, t)
-		}
-	}
-	return out, nil
-}
+var radioTracks = spotify.RadioTracks
 
 // radioFeed gives the radio more songs, like the last one queued: on a
 // goroutine, to got on the main thread, none if it cannot.

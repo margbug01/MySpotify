@@ -1,0 +1,72 @@
+package mobile
+
+import (
+	"errors"
+	"sync"
+
+	"vinyl/internal/spotify"
+)
+
+// errNobody is what the listener's own pages fail with signed out.
+var errNobody = errors.New("signed out")
+
+// Home returns the home page, spotify.Home's JSON.
+func Home() (string, error) { return asJSON(spotify.HomeFeed("")) }
+
+// Library returns what the listener made, saved and follows, as
+// spotify.Library's JSON.
+func Library() (string, error) {
+	user := signedIn()
+	if user == "" {
+		return "", errNobody
+	}
+	return asJSON(spotify.UserLibrary(user))
+}
+
+// Detail returns the playlist, album, podcast or liked songs uri names, as
+// spotify.Playlist's JSON with its tracks.
+func Detail(uri string) (string, error) { return asJSON(spotify.PlaylistDetail(uri)) }
+
+// Artist returns the artist uri names, spotify.ArtistPage's JSON.
+func Artist(uri string) (string, error) { return asJSON(spotify.ArtistDetail(uri)) }
+
+// found is what a search finds, of every kind.
+type found struct {
+	Tracks    []spotify.Track      `json:"tracks"`
+	Artists   []spotify.ArtistCard `json:"artists"`
+	Albums    []spotify.Playlist   `json:"albums"`
+	Playlists []spotify.Playlist   `json:"playlists"`
+	Podcasts  []spotify.Playlist   `json:"podcasts"`
+}
+
+// Search returns what q finds: songs, artists, albums, playlists and
+// podcasts, asked for at once. It fails only if the songs could not be had.
+func Search(q string) (string, error) {
+	var f found
+	var wg sync.WaitGroup
+	var err error
+	wg.Add(3)
+	go func() { defer wg.Done(); f.Tracks, err = spotify.Search(q, 30) }()
+	go func() { defer wg.Done(); f.Artists, _ = spotify.SearchArtists(q, 10) }()
+	go func() { defer wg.Done(); f.Albums, f.Playlists, f.Podcasts, _ = spotify.SearchLists(q, 10) }()
+	wg.Wait()
+	return asJSON(f, err)
+}
+
+// LikedIDs returns the IDs of the songs the listener likes, as JSON.
+func LikedIDs() (string, error) {
+	if signedIn() == "" {
+		return "[]", nil
+	}
+	return asJSON(spotify.LikedIDs())
+}
+
+// Like likes the song of id, or stops liking it.
+func Like(id string, like bool) error { return spotify.Like(id, like) }
+
+// Save saves an album, playlist or podcast to the library, or follows an
+// artist; or takes it out, unfollows.
+func Save(uri string, save bool) error { return spotify.Save(uri, save) }
+
+// AddToPlaylist adds the song of id to the end of the playlist uri names.
+func AddToPlaylist(uri, id string) error { return spotify.AddToPlaylist(uri, id) }
