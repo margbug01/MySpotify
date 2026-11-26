@@ -2,6 +2,7 @@ package dev.margbug.vinyl
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,10 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,15 +39,21 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 
 // Remote is what a page asks Go for: on its way, in, or failed.
 sealed interface Remote<out T> {
@@ -65,7 +74,6 @@ object Pages {
 @Composable
 fun <T> remote(key: String, fetch: suspend () -> T): Remote<T> {
     val got = Pages.loaded[key]
-    // Until it is in: dropped, it is asked for again.
     if (got == null) {
         LaunchedEffect(key) {
             Pages.loaded[key] = try {
@@ -82,29 +90,99 @@ fun <T> remote(key: String, fetch: suspend () -> T): Remote<T> {
 // again, or content.
 @Composable
 fun <T> Loaded(key: String, r: Remote<T>, content: @Composable (T) -> Unit) {
+    val vc = LocalVinylColors.current
     when (r) {
         is Remote.Ok -> content(r.value)
-        Remote.Loading -> Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.TopCenter) {
-            CircularProgressIndicator()
+        Remote.Loading -> Box(Modifier.fillMaxSize().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
+            CircularProgressIndicator(color = vc.accent, strokeWidth = 2.5.dp)
         }
         is Remote.Failed -> Column(
             Modifier.fillMaxWidth().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("加载失败：${r.message}", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            Text("加载失败：${r.message}", color = vc.error, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { Pages.drop(key) }) { Text("重试") }
+            OutlinedButton(onClick = { Pages.drop(key) }) { Text("重试", color = vc.accent) }
         }
     }
 }
 
+// Cover renders an LP-sleeve-styled cover with optional hairline border, shadow,
+// and placeholderMemoryCacheKey to prevent flicker during shared-element transitions.
 @Composable
-fun Cover(url: String, size: Dp, shape: Shape = RoundedCornerShape(6.dp), modifier: Modifier = Modifier) {
+fun Cover(
+    url: String,
+    size: Dp,
+    shape: Shape = RoundedCornerShape(VinylDimens.SleeveRadius),
+    modifier: Modifier = Modifier,
+    elevation: Dp = 0.dp,
+    shadowColor: Color = Color.Black,
+    placeholderUrl: String? = null,
+) {
+    val vc = LocalVinylColors.current
+    val context = LocalContext.current
+    val request = if (url.isEmpty()) {
+        null
+    } else if (placeholderUrl != null && placeholderUrl.isNotEmpty()) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .placeholderMemoryCacheKey(placeholderUrl)
+            .build()
+    } else {
+        url
+    }
     AsyncImage(
-        model = url.ifEmpty { null },
+        model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier
+            .size(size)
+            .then(
+                if (elevation > 0.dp) {
+                    Modifier.shadow(elevation, shape, ambientColor = shadowColor, spotColor = shadowColor)
+                } else Modifier
+            )
+            .clip(shape)
+            .background(vc.surface)
+            .border(0.5.dp, vc.hairline, shape),
+    )
+}
+
+// CoverFill fills its container aspect box (e.g. responsive 2-column grid / Now Playing).
+@Composable
+fun CoverFill(
+    url: String,
+    shape: Shape = RoundedCornerShape(VinylDimens.SleeveRadius),
+    modifier: Modifier = Modifier,
+    elevation: Dp = 0.dp,
+    shadowColor: Color = Color.Black,
+    placeholderUrl: String? = null,
+) {
+    val vc = LocalVinylColors.current
+    val context = LocalContext.current
+    val request = if (url.isEmpty()) {
+        null
+    } else if (placeholderUrl != null && placeholderUrl.isNotEmpty()) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .placeholderMemoryCacheKey(placeholderUrl)
+            .build()
+    } else {
+        url
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .then(
+                if (elevation > 0.dp) {
+                    Modifier.shadow(elevation, shape, ambientColor = shadowColor, spotColor = shadowColor)
+                } else Modifier
+            )
+            .clip(shape)
+            .background(vc.surface)
+            .border(0.5.dp, vc.hairline, shape),
     )
 }
 
@@ -112,12 +190,20 @@ fun Cover(url: String, size: Dp, shape: Shape = RoundedCornerShape(6.dp), modifi
 // the colour Spotify gives them where they have none.
 @Composable
 fun Avatar(p: Profile, size: Dp) {
+    val vc = LocalVinylColors.current
     if (p.avatarUrl.isNotEmpty()) {
         Cover(p.avatarUrl, size, CircleShape)
         return
     }
-    val bg = if (p.avatarColor != 0) Color(0xFF000000.toInt() or p.avatarColor) else MaterialTheme.colorScheme.primary
-    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+    val bg = if (p.avatarColor != 0) Color(0xFF000000.toInt() or p.avatarColor) else vc.accent
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, vc.hairline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             p.name.take(1).uppercase(),
             color = if (bg.luminance() > 0.5f) Color.Black else Color.White,
@@ -130,78 +216,166 @@ fun Avatar(p: Profile, size: Dp) {
 private fun Color.luminance() = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
 @Composable
-fun SectionTitle(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-    )
-}
-
-// TrackRow is a song or an episode in a list: tapped it plays, held (or its
-// ⋮) it offers what else can be done with it.
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun TrackRow(t: Track, number: Int? = null, showCover: Boolean = true, onPlay: () -> Unit) {
-    val app = LocalApp.current
-    val current = Vinyl.playback.track?.id == t.id
-    val dim = if (t.unplayable) 0.4f else 1f
+fun SectionTitle(text: String, showChevron: Boolean = false) {
+    val vc = LocalVinylColors.current
     Row(
-        Modifier.fillMaxWidth()
-            .combinedClickable(enabled = !t.unplayable, onClick = onPlay, onLongClick = { app.menu = t })
-            .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = 24.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (number != null) {
-            Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
-                if (current) {
-                    Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                } else {
-                    Text("$number", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        Text(
+            text,
+            style = MaterialTheme.typography.titleLarge,
+            color = vc.textPrimary,
+        )
+        if (showChevron) {
+            Icon(Icons.Rounded.ChevronRight, null, tint = vc.textSecondary, modifier = Modifier.size(22.dp))
         }
-        if (showCover) {
-            Cover(t.album.picUrl, 48.dp)
-            Spacer(Modifier.width(12.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                t.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = dim),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (t.likeId in Vinyl.liked) {
-                    Icon(Icons.Rounded.Favorite, "已喜欢", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    if (t.episode) listOfNotNull(t.released, clock(t.duration)).joinToString(" · ") else t.artistNames,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim),
-                )
-            }
-        }
-        if (!t.episode) {
-            Text(clock(t.duration), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = { app.menu = t }) { Icon(Icons.Rounded.MoreVert, "更多") }
     }
 }
 
-// Card is a playlist, an album, an artist or a podcast in a row of them.
+// TrackRow is a song or an episode in a list: tapped it plays, long-pressed (with
+// haptic feedback) or via ⋯ it opens TrackMenu.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TrackRow(
+    t: Track,
+    number: Int? = null,
+    showCover: Boolean = true,
+    showDivider: Boolean = true,
+    onPlay: () -> Unit,
+) {
+    val app = LocalApp.current
+    val vc = LocalVinylColors.current
+    val haptic = LocalHapticFeedback.current
+    val current = Vinyl.playback.track?.id == t.id
+    val dim = if (t.unplayable) 0.38f else 1f
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    enabled = !t.unplayable,
+                    onClick = onPlay,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        app.menu = t
+                    },
+                )
+                .padding(start = VinylDimens.ScreenHorizontal, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (number != null) {
+                Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                    if (current) {
+                        Icon(Icons.Rounded.GraphicEq, null, tint = vc.accent, modifier = Modifier.size(18.dp))
+                    } else {
+                        Text(
+                            "$number",
+                            fontSize = 14.sp,
+                            color = vc.textSecondary,
+                        )
+                    }
+                }
+            }
+            if (showCover) {
+                Cover(t.album.picUrl, 46.dp, RoundedCornerShape(VinylDimens.SleeveRadius))
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t.name,
+                    fontSize = 16.sp,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (current) vc.accent else vc.textPrimary.copy(alpha = dim),
+                )
+                Spacer(Modifier.height(1.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (t.likeId in Vinyl.liked) {
+                        Icon(Icons.Rounded.Favorite, "已喜欢", tint = vc.accent, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        if (t.episode) listOfNotNull(t.released, clock(t.duration)).joinToString(" · ") else t.artistNames,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp,
+                        color = vc.textSecondary.copy(alpha = dim),
+                    )
+                }
+            }
+            if (!t.episode && t.duration > 0) {
+                Text(
+                    clock(t.duration),
+                    fontSize = 13.sp,
+                    color = vc.textSecondary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            IconButton(
+                onClick = { app.menu = t },
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(Icons.Rounded.MoreHoriz, "更多", tint = vc.textSecondary, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (showDivider) {
+            val startIndent = when {
+                showCover && number != null -> VinylDimens.ScreenHorizontal + 28.dp + 58.dp
+                showCover -> VinylDimens.ScreenHorizontal + 58.dp
+                number != null -> VinylDimens.ScreenHorizontal + 28.dp
+                else -> VinylDimens.ScreenHorizontal
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(start = startIndent, end = VinylDimens.ScreenHorizontal),
+                thickness = 0.5.dp,
+                color = vc.divider,
+            )
+        }
+    }
+}
+
+// Card is an LP-sleeve card for a playlist, album, artist or podcast in a horizontal rail.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Card(title: String, subtitle: String, image: String, round: Boolean = false, onClick: () -> Unit) {
+    val vc = LocalVinylColors.current
     Column(
-        Modifier.width(140.dp).clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = onClick).padding(4.dp),
+        Modifier
+            .width(150.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onClick)
+            .padding(2.dp),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
-        Cover(image, 132.dp, if (round) CircleShape else RoundedCornerShape(8.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Cover(
+            url = image,
+            size = 146.dp,
+            shape = if (round) CircleShape else RoundedCornerShape(VinylDimens.SleeveRadius),
+            elevation = if (vc.dark) 6.dp else 8.dp,
+            shadowColor = if (vc.dark) Color.Black else Color(0x4022180E),
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            title,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = vc.textPrimary,
+            textAlign = if (round) TextAlign.Center else TextAlign.Start,
+        )
         if (subtitle.isNotEmpty()) {
-            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 12.sp,
+                color = vc.textSecondary,
+                textAlign = if (round) TextAlign.Center else TextAlign.Start,
+            )
         }
     }
 }
@@ -211,7 +385,7 @@ fun LazyListScope.cards(title: String, lists: List<Playlist>, open: (Playlist) -
     if (lists.isEmpty()) return
     item(key = "title:$title") { SectionTitle(title) }
     item(key = "row:$title") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = VinylDimens.ScreenHorizontal), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(lists.distinctBy { it.uri }, key = { it.uri }) { p -> Card(p.name, p.byline, p.cover) { open(p) } }
         }
     }
@@ -221,7 +395,7 @@ fun LazyListScope.artistCards(title: String, artists: List<ArtistCard>, open: (A
     if (artists.isEmpty()) return
     item(key = "title:$title") { SectionTitle(title) }
     item(key = "row:$title") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = VinylDimens.ScreenHorizontal), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(artists.distinctBy { it.uri }, key = { it.uri }) { a -> Card(a.name, "艺人", a.avatar, round = true) { open(a) } }
         }
     }
@@ -229,4 +403,5 @@ fun LazyListScope.artistCards(title: String, artists: List<ArtistCard>, open: (A
 
 // Spinner is a small one, for a button whose action is on its way.
 @Composable
-fun Spinner() = CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+fun Spinner(color: Color = LocalVinylColors.current.accent) =
+    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = color)
