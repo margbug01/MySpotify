@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -103,6 +105,42 @@ func NewVideoWeb(host *mygo.Window) (*Web, error) {
 	keepAwake(host)
 	go w.run()
 	return w, nil
+}
+
+// NewPageWeb starts the page that plays for a web view the app keeps
+// itself, as Android's: load gets the page's address, and unload is called
+// once the page is to go. It runs on any goroutine.
+func NewPageWeb(load func(url string), unload func()) (*Web, error) {
+	w, err := listen()
+	if err != nil {
+		return nil, err
+	}
+	url, err := w.controlled()
+	if err != nil {
+		w.Close()
+		return nil, err
+	}
+	w.stopBrowser = func() {
+		w.cancel()
+		unload()
+	}
+	load(url)
+	return w, nil
+}
+
+// controlled has the page take its commands from /commands, with a key of
+// its own, as a browser MyGo does not drive does; it returns the page's
+// address, which carries the key.
+func (w *Web) controlled() (string, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	k := hex.EncodeToString(key)
+	w.mu.Lock()
+	w.browserKey = k
+	w.mu.Unlock()
+	return "http://" + w.addr + "/?ks=" + keySystem + "#control=" + k, nil
 }
 
 // View is the web view of NewVideoWeb's page, nil for NewWeb's.
