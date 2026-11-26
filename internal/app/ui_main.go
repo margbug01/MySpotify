@@ -172,9 +172,10 @@ func (a *app) leave() {
 	a.trackList, a.pageScroll = ui.ListState{}, ui.ScrollState{}
 	// A page left is found unfiltered, its filter closed, the next time:
 	// the filter was for finding songs there and then, not a habit of
-	// the page.
+	// the page; so is the sort.
 	a.plFilter = ""
 	a.filterOpen, a.filterHadFocus = false, false
+	a.plSort, a.plDesc = sortNone, false
 }
 
 // showAgain shows the page of r, one of the history, where it was left.

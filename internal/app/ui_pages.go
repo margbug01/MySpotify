@@ -2,9 +2,11 @@ package app
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -218,10 +220,11 @@ func (a *app) playlistPage(c *ui.Context) {
 		a.trackSkeleton(c, s, false, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
 		return
 	}
-	// The filter's matches as the indexes in the playlist they sit at, so
-	// that the rows keep the positions they have there; nil leaves the
-	// playlist whole, as when the filter holds nothing.
-	orig := filterTracks(pl.Tracks, a.plFilter)
+	// The filter's matches, in the order sorted, as the indexes in the
+	// playlist they sit at, so that the rows keep the positions they have
+	// there; nil leaves the playlist whole, as when the filter holds
+	// nothing and the sort is off.
+	orig := a.sortedOrder(pl.Tracks, filterTracks(pl.Tracks, a.plFilter))
 	var footer func(c *ui.Context)
 	if orig != nil && len(orig) == 0 {
 		footer = func(c *ui.Context) {
@@ -306,34 +309,178 @@ func (a *app) playlistHeader(c *ui.Context, pl *spotify.Playlist, orig []int) {
 						})
 					}
 				})
-				// The filter is the row's last: a quiet icon as high as the
-				// pills beside it, which opens its field in place. Left
-				// empty, the field closes as the focus leaves it, the row
-				// going back to its icon.
-				if a.filterable(pl) {
-					if a.filterOpen {
-						if c.FocusWithin(a.filterBox) {
-							a.filterHadFocus = true
-						} else if a.filterHadFocus && a.plFilter == "" {
-							a.filterOpen, a.filterHadFocus = false, false
+				// The sort and the filter are the row's last: quiet icons as
+				// high as the pills beside it.
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					a.sortButton(c, pl)
+					// The filter is the row's last: a quiet icon as high as the
+					// pills beside it, which opens its field in place. Left
+					// empty, the field closes as the focus leaves it, the row
+					// going back to its icon.
+					if a.filterable(pl) {
+						if a.filterOpen {
+							if c.FocusWithin(a.filterBox) {
+								a.filterHadFocus = true
+							} else if a.filterHadFocus && a.plFilter == "" {
+								a.filterOpen, a.filterHadFocus = false, false
+							}
+						}
+						if !a.filterOpen {
+							if iconButton(c.Key("filter"), iconSearch, 18, p.muted, l10n.T("筛选")).Clicked() {
+								a.filterOpen = true
+								a.filterBox.Focus(c)
+							}
+						} else {
+							ui.SearchField(c.Key("filterbox"), &a.plFilter).
+								Label(l10n.T("筛选")).
+								Placeholder(l10n.T("筛选")).Bind(&a.filterBox).
+								Radius(999).Height(32).Padding(6, 14, 6, 14).
+								Width(200).Shrink(1).MinWidth(86)
 						}
 					}
-					if !a.filterOpen {
-						if iconButton(c.Key("filter"), iconSearch, 18, p.muted, l10n.T("筛选")).Clicked() {
-							a.filterOpen = true
-							a.filterBox.Focus(c)
-						}
-					} else {
-						ui.SearchField(c.Key("filterbox"), &a.plFilter).
-							Label(l10n.T("筛选")).
-							Placeholder(l10n.T("筛选")).Bind(&a.filterBox).
-							Radius(999).Height(32).Padding(6, 14, 6, 14).
-							Width(200).Shrink(1).MinWidth(86)
-					}
-				}
+				})
 			})
 		})
 	})
+}
+
+// sortKey is what a playlist's songs are put in order by.
+type sortKey int
+
+const (
+	sortNone   sortKey = iota // the order Spotify lists them in
+	sortTitle                 // by song name
+	sortArtist                // by the first artist's name
+	sortAlbum                 // by album name
+	sortLength                // by how long they play
+)
+
+// sortKeys are the ways to sort, as the menu lists them.
+var sortKeys = []struct {
+	key   sortKey
+	label string
+}{
+	{sortNone, "原顺序"},
+	{sortTitle, "歌名"},
+	{sortArtist, "歌手"},
+	{sortAlbum, "专辑"},
+	{sortLength, "时长"},
+}
+
+// sortButton opens the menu to put the songs of pl in order. It only
+// changes how the page lists them: the playlist keeps its own order, which
+// the songs' numbers go on showing. Albums and podcasts have an order of
+// their own, which Spotify's client does not sort either: only playlists
+// and the liked songs get it.
+func (a *app) sortButton(c *ui.Context, pl *spotify.Playlist) {
+	if len(pl.Tracks) < 2 || strings.HasPrefix(pl.ID, "spotify:album:") || strings.HasPrefix(pl.ID, "spotify:show:") {
+		return
+	}
+	color := a.pal.muted
+	if a.plSort != sortNone {
+		color = a.pal.accent
+	}
+	b := iconButton(c.Key("sort"), iconSort, 18, color, l10n.T("排序"))
+	b.Menu(func(m *ui.Menu) {
+		for _, o := range sortKeys {
+			if m.Item(l10n.T(o.label)).Radio(a.plSort == o.key).Chosen() {
+				a.plSort = o.key
+				if o.key == sortNone {
+					a.plDesc = false
+				}
+			}
+		}
+		m.Separator()
+		if m.Item(l10n.T("倒序")).Checked(a.plDesc).Disabled(a.plSort == sortNone).Chosen() {
+			a.plDesc = !a.plDesc
+		}
+	})
+}
+
+// sortCache keeps the order worked out for a playlist, while the playlist,
+// the filter and the sort stay as they were: a long list is not sorted
+// again with every frame.
+type sortCache struct {
+	of  sortedOf
+	out []int
+}
+
+// sortedOf is what an order was worked out for.
+type sortedOf struct {
+	first  *spotify.Track
+	n      int
+	filter string
+	by     sortKey
+	desc   bool
+}
+
+// sortedOrder puts the tracks in the order the sort asks, among the matches
+// of the filter, orig, which nil makes all of them. With no sort it returns
+// orig itself.
+func (a *app) sortedOrder(tracks []spotify.Track, orig []int) []int {
+	if a.plSort == sortNone || len(tracks) < 2 || (orig != nil && len(orig) < 2) {
+		return orig
+	}
+	of := sortedOf{&tracks[0], len(tracks), a.plFilter, a.plSort, a.plDesc}
+	if a.plOrder.out == nil || a.plOrder.of != of {
+		a.plOrder = sortCache{of, sortTracks(tracks, orig, a.plSort, a.plDesc)}
+	}
+	return a.plOrder.out
+}
+
+// sortTracks returns the indexes of the tracks orig keeps, nil for all of
+// them, in the order by asks, last first if desc. Songs that tie stay in the
+// order they are listed in.
+func sortTracks(tracks []spotify.Track, orig []int, by sortKey, desc bool) []int {
+	if orig == nil {
+		orig = make([]int, len(tracks))
+		for i := range orig {
+			orig[i] = i
+		}
+	} else {
+		orig = slices.Clone(orig)
+	}
+	slices.SortStableFunc(orig, func(x, y int) int {
+		tx, ty := &tracks[x], &tracks[y]
+		var c int
+		switch by {
+		case sortTitle:
+			c = foldCompare(tx.Name, ty.Name)
+		case sortArtist:
+			c = foldCompare(firstArtist(tx), firstArtist(ty))
+		case sortAlbum:
+			c = foldCompare(tx.Album.Name, ty.Album.Name)
+		case sortLength:
+			c = cmp.Compare(tx.Duration, ty.Duration)
+		}
+		if desc {
+			return -c
+		}
+		return c
+	})
+	return orig
+}
+
+// firstArtist is the name of the track's first artist, empty with none.
+func firstArtist(t *spotify.Track) string {
+	if len(t.Artists) == 0 {
+		return ""
+	}
+	return t.Artists[0].Name
+}
+
+// foldCompare orders x and y, case aside. Both fold as their runes pass,
+// without a copy.
+func foldCompare(x, y string) int {
+	for x != "" && y != "" {
+		rx, nx := utf8.DecodeRuneInString(x)
+		ry, ny := utf8.DecodeRuneInString(y)
+		if rx, ry = unicode.ToLower(rx), unicode.ToLower(ry); rx != ry {
+			return cmp.Compare(rx, ry)
+		}
+		x, y = x[nx:], y[ny:]
+	}
+	return cmp.Compare(len(x), len(y))
 }
 
 // filterMinTracks is the length from which a list is worth filtering: a
