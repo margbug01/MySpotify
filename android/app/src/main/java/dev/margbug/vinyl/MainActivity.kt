@@ -10,15 +10,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is dark whatever the system is: light icons over it.
-        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        enableEdgeToEdge(
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
+        ThemePrefs.init(this)
         Vinyl.start(this)
         // The notification is where what plays is paused or skipped with the
         // app out of sight: Android 13 on asks the listener first.
@@ -27,7 +31,21 @@ class MainActivity : ComponentActivity() {
         ) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        setContent { MaterialTheme(colorScheme = colors) { App() } }
+        setContent {
+            val systemDark = isSystemInDarkTheme()
+            VinylTheme(dark = systemDark) {
+                App(
+                    onSystemBarLightIcons = { forceDarkBars ->
+                        val style = if (forceDarkBars || systemDark) {
+                            SystemBarStyle.dark(Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                        }
+                        enableEdgeToEdge(style, style)
+                    },
+                )
+            }
+        }
     }
 
     override fun onResume() {
