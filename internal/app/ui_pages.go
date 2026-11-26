@@ -421,6 +421,13 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		pid = a.route.playlist
 	}
 	isShow := strings.HasPrefix(pid, "spotify:show:")
+	// The songs of the listener's own playlist are dragged to where they
+	// should be, when nothing narrows or sorts the list: its rows are then
+	// the playlist's, in its order.
+	a.trackList.Reorder = nil
+	if pid != "" && orig == nil && a.editable(pid) != nil {
+		a.trackList.Reorder = func(rows []int, to int) { a.moveTracks(pid, rows, to) }
+	}
 	timeWidth := float32(44)
 	if isShow {
 		timeWidth = 148
@@ -463,7 +470,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		tr := &tracks[at]
 		playing := cur != nil && cur.ID == tr.ID
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
-			ContextMenu(a.songItems(tr, pid))
+			ContextMenu(a.rowItems(tr, pid, at, len(tracks)))
 		hovered := row.Hovered()
 		bg := ui.Transparent
 		switch {
@@ -605,6 +612,28 @@ func tracksAt(tracks []spotify.Track, orig []int) []spotify.Track {
 		out[j] = tracks[i]
 	}
 	return out
+}
+
+// rowItems is the menu of the song at the place at of n in the playlist pid:
+// the song's own (songItems), and, where the songs can be dragged, moving it
+// up or down.
+func (a *app) rowItems(tr *spotify.Track, pid string, at, n int) func(m *ui.Menu) {
+	items := a.songItems(tr, pid)
+	if a.trackList.Reorder == nil {
+		return items
+	}
+	return func(m *ui.Menu) {
+		if at > 0 && m.Item(l10n.T("上移")).Chosen() {
+			a.moveTracks(pid, []int{at + 1}, at)
+		}
+		if at+1 < n && m.Item(l10n.T("下移")).Chosen() {
+			a.moveTracks(pid, []int{at + 1}, at+3)
+		}
+		if at > 0 || at+1 < n {
+			m.Separator()
+		}
+		items(m)
+	}
 }
 
 // nowPlayingBars dance in the row of the track playing.

@@ -37,6 +37,31 @@ func RemoveFromPlaylist(uri string, uids ...string) error {
 	return query("removeFromPlaylist", map[string]any{"playlistUri": uri, "uids": uids}, &res)
 }
 
+// MoveInPlaylist moves the items uids, each a track's place in the playlist
+// uri, to after the item after, or to the top of it if after is empty, where
+// first, the item now at the top, is what they go before.
+func MoveInPlaylist(uri string, uids []string, after, first string) error {
+	move := func(kind string, from any) error {
+		var res json.RawMessage
+		return query("moveItemsInPlaylist", map[string]any{
+			"playlistUri": uri, "uids": uids,
+			"newPosition": map[string]any{"moveType": kind, "fromUid": from},
+		}, &res)
+	}
+	if after != "" {
+		return move("AFTER_UID", after)
+	}
+	// The web player's own words for the top are not known: the one the
+	// bottom of the list suggests is tried if before an item is not taken.
+	if err := move("BEFORE_UID", first); err != nil {
+		if err2 := move("TOP_OF_PLAYLIST", nil); err2 == nil {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
 // CreatePlaylist makes a playlist named name, first among the listener
 // user's, and returns it, empty.
 func CreatePlaylist(user, name string) (*Playlist, error) {

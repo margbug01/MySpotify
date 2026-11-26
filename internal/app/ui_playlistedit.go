@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
 
@@ -19,6 +20,7 @@ var (
 	renamePlaylist     = spotify.RenamePlaylist
 	addToPlaylist      = spotify.AddToPlaylist
 	removeFromPlaylist = spotify.RemoveFromPlaylist
+	moveInPlaylist     = spotify.MoveInPlaylist
 	deletePlaylist     = spotify.DeletePlaylist
 )
 
@@ -233,6 +235,69 @@ func (a *app) removeFrom(pid string, tr *spotify.Track) {
 			}
 		})
 	}()
+}
+
+// moveTracks moves songs of the listener's playlist pid, at once in the app
+// and then with Spotify, which may refuse: the songs go back then. Rows are
+// those of the list that shows the playlist, its header the first, and to the
+// row they go before, as ListState.Reorder says.
+func (a *app) moveTracks(pid string, rows []int, to int) {
+	pl := a.playlists[pid]
+	if pl == nil {
+		return
+	}
+	n := len(pl.Tracks)
+	var from []int
+	for _, r := range rows {
+		if r >= 1 && r <= n {
+			from = append(from, r-1)
+		}
+	}
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	order = player.MovedOrder(order, -1, from, min(max(to-1, 0), n))
+	if order == nil {
+		return
+	}
+	for _, i := range from {
+		if pl.Tracks[i].UID == "" {
+			a.toast = l10n.T("移动失败，请稍后再试")
+			return
+		}
+	}
+	// The songs moved are together in the new order, from where the first of
+	// them is.
+	at := slices.IndexFunc(order, func(i int) bool { return slices.Contains(from, i) })
+	moved := make([]string, len(from))
+	for k := range moved {
+		moved[k] = pl.Tracks[order[at+k]].UID
+	}
+	after, first := "", ""
+	if at > 0 {
+		after = pl.Tracks[order[at-1]].UID
+	} else {
+		first = pl.Tracks[order[len(from)]].UID
+	}
+	// A new list: the player may be playing the old one.
+	before := pl.Tracks
+	pl.Tracks = tracksAt(before, order)
+	go func() {
+		if err := moveInPlaylist(pid, moved, after, first); err != nil {
+			a.post(func() { a.moveRefused(pid, pl, before) })
+		}
+	}()
+}
+
+// moveRefused puts the songs of pl, the playlist pid, back as they were
+// before a move Spotify turned down, and says so: a move is never lost
+// silently. A playlist loaded again since is Spotify's own and stays.
+func (a *app) moveRefused(pid string, pl *spotify.Playlist, before []spotify.Track) {
+	if a.playlists[pid] == pl {
+		pl.Tracks = before
+	}
+	a.toast = l10n.T("移动失败，请稍后再试")
 }
 
 // playlistItems are the items of a song's menu that put it in the
