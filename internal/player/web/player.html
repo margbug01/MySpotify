@@ -183,14 +183,40 @@ function native(a, handlers, close) {
 // eq is the equalizer once turned on: one filter a band, between every
 // track and the speakers. Turned off, the filters go flat but stay: an element
 // feeds one source for good.
+// Songs come mastered close to full scale, so any boost clipped them, and the
+// bands overlap: R&B's 5 and 7 dB at 60 and 150 Hz add up to 7.4 dB, three
+// bass bands at 12 dB to 14.7. pre turns the whole curve down by its highest
+// point, measured on probe filters set to the same gains; limit, a limiter
+// at full scale, catches what phase shifts and overlapping songs still push
+// past it, and leaves anything below alone.
 const eqHz = [60, 150, 400, 1000, 2400, 15000];
+const eqProbeHz = Float32Array.from({ length: 256 }, (_, i) => 20 * Math.pow(1000, i / 255));
 let eq = null;
+function eqFilters(ctx) {
+  return eqHz.map((f, i) => {
+    const b = ctx.createBiquadFilter();
+    b.type = i === 0 ? 'lowshelf' : i === eqHz.length - 1 ? 'highshelf' : 'peaking';
+    b.frequency.value = f;
+    return b;
+  });
+}
 function eqAttach(t) {
   if (!eq || t.src) return;
   try {
     t.src = eq.ctx.createMediaElementSource(t.a);
-    t.src.connect(eq.filters[0]);
+    t.src.connect(eq.pre);
   } catch {}
+}
+// eqPeak is the curve's highest gain, as a factor.
+function eqPeak(gains) {
+  const total = new Float32Array(eqProbeHz.length).fill(1);
+  const mag = new Float32Array(eqProbeHz.length), phase = new Float32Array(eqProbeHz.length);
+  eq.probes.forEach((b, i) => {
+    b.gain.value = gains[i] || 0;
+    b.getFrequencyResponse(eqProbeHz, mag, phase);
+    for (let k = 0; k < mag.length; k++) total[k] *= mag[k];
+  });
+  return Math.max(1, ...total);
 }
 
 window.vinyl = {
@@ -199,16 +225,25 @@ window.vinyl = {
     if (!eq) {
       if (!gains) return;
       const ctx = new AudioContext();
-      const filters = eqHz.map((f, i) => {
-        const b = ctx.createBiquadFilter();
-        b.type = i === 0 ? 'lowshelf' : i === eqHz.length - 1 ? 'highshelf' : 'peaking';
-        b.frequency.value = f;
-        return b;
-      });
-      filters.forEach((b, i) => b.connect(filters[i + 1] || ctx.destination));
-      eq = { ctx, filters };
+      const pre = ctx.createGain();
+      const filters = eqFilters(ctx);
+      const limit = ctx.createDynamicsCompressor();
+      // At 0 dB the compressor adds no makeup gain of its own.
+      limit.threshold.value = 0;
+      limit.knee.value = 0;
+      limit.ratio.value = 20;
+      limit.attack.value = 0.002;
+      limit.release.value = 0.1;
+      pre.connect(filters[0]);
+      filters.forEach((b, i) => b.connect(filters[i + 1] || limit));
+      limit.connect(ctx.destination);
+      eq = { ctx, pre, filters, limit, probes: eqFilters(ctx) };
     }
-    eq.filters.forEach((b, i) => { b.gain.value = gains ? gains[i] || 0 : 0; });
+    // Gains glide over a few milliseconds: set at once, as a point is
+    // dragged, each step clicked.
+    const now = eq.ctx.currentTime;
+    eq.filters.forEach((b, i) => b.gain.setTargetAtTime(gains ? gains[i] || 0 : 0, now, 0.01));
+    eq.pre.gain.setTargetAtTime(gains ? 1 / eqPeak(gains) : 1, now, 0.01);
     eq.ctx.resume();
     if (cur) eqAttach(cur);
   },
