@@ -976,7 +976,7 @@ func reorderedQueue(cluster spotify.ConnectCluster, queue []spotify.Track, order
 	return map[string]any{
 		"next_tracks":    next,
 		"prev_tracks":    prev,
-		"queue_revision": cluster.Player.QueueRevision.String(),
+		"queue_revision": cluster.Player.QueueRevision,
 		"logging_params": map[string]any{"command_id": hex.EncodeToString(id)},
 	}
 }

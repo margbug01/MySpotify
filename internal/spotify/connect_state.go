@@ -30,9 +30,8 @@ type ConnectCluster struct {
 		// Prev is what played before Track.
 		Prev []ConnectTrack `json:"prev_tracks"`
 		// QueueRevision names the queue as Spotify has it, which a new
-		// queue answers (set_queue). A string, or a number as big as 64
-		// bits that a decoder would round.
-		QueueRevision json.Number    `json:"queue_revision"`
+		// queue answers (set_queue).
+		QueueRevision string         `json:"queue_revision"`
 		Playing       bool           `json:"is_playing"`
 		Paused        bool           `json:"is_paused"`
 		Position      looseInt       `json:"position_as_of_timestamp"`

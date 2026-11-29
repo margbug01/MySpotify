@@ -139,6 +139,15 @@ func TestConnectModels(t *testing.T) {
 	}
 }
 
+// An empty queue revision still parses: read as a json.Number, "" failed the
+// whole cluster, and Connect lost what was playing.
+func TestConnectEmptyQueueRevision(t *testing.T) {
+	cluster, err := ParseConnectCluster([]byte(`{"active_device_id":"phone","player_state":{"queue_revision":"","track":{"uri":"spotify:track:abc"}}}`))
+	if err != nil || cluster.Active != "phone" || cluster.Track().ID != "abc" {
+		t.Fatalf("cluster with an empty revision: %v", err)
+	}
+}
+
 // Receiver registration sends 0 when SetInitialVolume(0) was called and defaults to 52428 only when unset.
 func TestConnectRegisterReceiverInitialVolume(t *testing.T) {
 	oldClient := Client
