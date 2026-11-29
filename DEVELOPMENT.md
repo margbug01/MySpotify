@@ -82,7 +82,7 @@ Linux 附件包括 `.deb`、`.tar.gz`、`update-linux-amd64.json` 及 `install-l
 - `NM_SHOTS=<目录> NM_SCENE=identity`：把当前登录身份导出成 `identity.json`，给下面的 LIVE 测试用。
 - `NM_SHOTS=<目录> NM_SCENE=renewal`：只验证登录迁移和续期，不导出身份、不请求媒体许可证；输出 `identity ready true` 后退出。
 - `LIVE=<identity.json> go test -run TestLive ./internal/spotify`：用真身份把每个接口打一遍，只读。
-- `LIVE=<identity.json> LIVE_EDIT=1 go test -run TestLiveEdit ./internal/spotify`：在这个账号上建歌单、加歌、删歌、改名、删歌单，收藏专辑/歌单/播客、点喜欢、关注艺人，每步读回来核对，最后全部恢复原样。会真改账号。
+- `LIVE=<identity.json> LIVE_EDIT=1 go test -run TestLiveEdit ./internal/spotify`：在这个账号上建歌单、加歌、调整顺序、删歌、改名、删歌单，收藏专辑/歌单/播客、点喜欢、关注艺人，每步读回来核对，最后全部恢复原样。会真改账号。
 - `LIVE=1 go test -run TestLiveScriptHashes ./internal/spotify`：检查现在用的查询哈希是否都还能在线上脚本里找到。
 
 不带 `-H windowsgui` 编出来的版本能在控制台看到这些场景的输出。
