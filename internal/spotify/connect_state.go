@@ -26,13 +26,19 @@ type ConnectCluster struct {
 	Player    struct {
 		Track ConnectTrack `json:"track"`
 		// Next is what plays after Track, as Spotify's apps list it.
-		Next      []ConnectTrack `json:"next_tracks"`
-		Playing   bool           `json:"is_playing"`
-		Paused    bool           `json:"is_paused"`
-		Position  looseInt       `json:"position_as_of_timestamp"`
-		Timestamp looseInt       `json:"timestamp"`
-		Duration  looseInt       `json:"duration"`
-		Options   ConnectOptions `json:"options"`
+		Next []ConnectTrack `json:"next_tracks"`
+		// Prev is what played before Track.
+		Prev []ConnectTrack `json:"prev_tracks"`
+		// QueueRevision names the queue as Spotify has it, which a new
+		// queue answers (set_queue). A string, or a number as big as 64
+		// bits that a decoder would round.
+		QueueRevision json.Number    `json:"queue_revision"`
+		Playing       bool           `json:"is_playing"`
+		Paused        bool           `json:"is_paused"`
+		Position      looseInt       `json:"position_as_of_timestamp"`
+		Timestamp     looseInt       `json:"timestamp"`
+		Duration      looseInt       `json:"duration"`
+		Options       ConnectOptions `json:"options"`
 	} `json:"player_state"`
 }
 
@@ -57,6 +63,9 @@ type ConnectTrack struct {
 	URI      string            `json:"uri"`
 	UID      string            `json:"uid"`
 	Metadata map[string]string `json:"metadata"`
+	// Provider is what put it in the queue: the context it plays from, or
+	// the listener's queue.
+	Provider string `json:"provider,omitempty"`
 }
 
 func (c ConnectCluster) Track() Track {

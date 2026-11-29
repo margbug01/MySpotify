@@ -776,6 +776,29 @@ func MovedOrder(order []int, at int, from []int, to int) []int {
 	return moved
 }
 
+// QueueMove is a move of songs in the queue, which Spotify is asked to make
+// when it holds the queue (MoveInQueue): the places in the play order to
+// move, and the place they go before.
+type QueueMove struct {
+	From []int
+	To   int
+}
+
+// MoveInQueue moves the songs at the places from of the play order, as
+// PlayOrder lists them, to before the place to (MovedOrder), and reports
+// whether it moved any here. Played through Spotify Connect, Spotify holds
+// the queue and is asked to move them: they move as it says so, and this
+// reports none.
+func (p *Player) MoveInQueue(from []int, to int) bool {
+	order := MovedOrder(p.order, p.at, from, to)
+	if order == nil || p.control("reorder", QueueMove{from, to}) {
+		return false
+	}
+	p.order = order
+	p.sync()
+	return true
+}
+
 // shuffleOrder shuffles the order, with first first.
 func (p *Player) shuffleOrder(first int) {
 	rand.Shuffle(len(p.order), func(i, j int) { p.order[i], p.order[j] = p.order[j], p.order[i] })
