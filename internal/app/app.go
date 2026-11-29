@@ -155,6 +155,9 @@ type app struct {
 	filterBox      ui.Handle // the playlist filter's field, for focusing it
 	filterOpen     bool      // the filter shows its field, rather than its icon
 	filterHadFocus bool      // the field has had the focus since it opened
+	plSort         sortKey   // how the playlist's songs are ordered
+	plDesc         bool      // the sort runs from last to first
+	plOrder        sortCache // the order last worked out, kept while it holds
 
 	nowPlaying  bool
 	npOpen      bool      // Now Playing as it last showed: open or not
