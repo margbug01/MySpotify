@@ -147,6 +147,7 @@ type app struct {
 	searched  string
 	results   []spotify.Track
 	found     []spotify.ArtistCard // the artists matching the search
+	songsOpen bool                 // the search lists all its songs, not the first few
 	searching bool
 	searchErr string
 	searchBox ui.Handle

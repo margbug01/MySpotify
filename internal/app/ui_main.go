@@ -629,7 +629,7 @@ func (a *app) search(q string) {
 
 // runSearch loads the results of q, wherever the listener is.
 func (a *app) runSearch(q string) {
-	a.searched, a.searching, a.searchErr, a.results, a.found = q, true, "", nil, nil
+	a.searched, a.searching, a.searchErr, a.results, a.found, a.songsOpen = q, true, "", nil, nil, false
 	a.foundAlbums, a.foundLists, a.foundShows = nil, nil, nil
 	go func() {
 		var found []spotify.ArtistCard

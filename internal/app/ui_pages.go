@@ -506,40 +506,65 @@ func (a *app) searchPage(c *ui.Context) {
 		})
 		return
 	}
-	a.trackRows(c, a.results, true, func(c *ui.Context) {
-		a.heading(c, "“"+a.searched+"”", l10n.T("搜索"))
-		if len(a.found)+len(a.foundAlbums)+len(a.foundLists)+len(a.foundShows) == 0 {
-			return
+	// The artists first, then the songs, the most relevant few of them
+	// unless asked for all, then a row of albums, playlists and podcasts.
+	// The songs shown are the songs a click plays.
+	songs := a.results
+	if !a.songsOpen {
+		songs = songs[:min(len(songs), searchSongs)]
+	}
+	title := func(s string) {
+		ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
+	}
+	var footer func(c *ui.Context)
+	if len(a.foundAlbums)+len(a.foundLists)+len(a.foundShows) > 0 {
+		footer = func(c *ui.Context) {
+			// A row of each, the best: the rest a search more precise finds.
+			cols := a.columns(c, 150)
+			ui.Column(c).PaddingX(12).Margin(30, 0, 0, 0).Children(func() {
+				for _, s := range []struct {
+					name  string
+					lists []spotify.Playlist
+				}{{l10n.T("专辑"), a.foundAlbums}, {l10n.T("歌单"), a.foundLists}, {l10n.T("播客"), a.foundShows}} {
+					if len(s.lists) == 0 {
+						continue
+					}
+					title(s.name)
+					ui.Grid(c.Key(s.name)).Columns(cols).GapX(20).Margin(0, 0, 26, 0).Children(func() {
+						for i := range s.lists[:min(len(s.lists), cols)] {
+							a.playlistCard(c.Key(s.lists[i].ID), &s.lists[i])
+						}
+					})
+				}
+			})
 		}
+	}
+	a.trackRows(c, songs, true, func(c *ui.Context) {
+		a.heading(c, "“"+a.searched+"”", l10n.T("搜索"))
 		ui.Column(c).PaddingX(12).Margin(0, 0, 8, 0).Children(func() {
-			title := func(s string) {
-				ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
-			}
 			if len(a.found) > 0 {
 				title(l10n.T("艺人"))
 				a.artistRow(c, a.found)
 				ui.Box(c).Height(26)
 			}
-			// A row of each, the best: the rest a search more precise finds.
-			cols := a.columns(c, 150)
-			for _, s := range []struct {
-				name  string
-				lists []spotify.Playlist
-			}{{l10n.T("专辑"), a.foundAlbums}, {l10n.T("歌单"), a.foundLists}, {l10n.T("播客"), a.foundShows}} {
-				if len(s.lists) == 0 {
-					continue
-				}
-				title(s.name)
-				ui.Grid(c.Key(s.name)).Columns(cols).GapX(20).Margin(0, 0, 26, 0).Children(func() {
-					for i := range s.lists[:min(len(s.lists), cols)] {
-						a.playlistCard(c.Key(s.lists[i].ID), &s.lists[i])
+			ui.Row(c).AlignItems(ui.Center).Margin(4, 0, 6, 0).Children(func() {
+				ui.Text(c, l10n.T("歌曲")).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Grow(1)
+				if len(a.results) > searchSongs {
+					label := l10n.T("显示全部")
+					if a.songsOpen {
+						label = l10n.T("收起")
 					}
-				})
-			}
-			ui.Text(c, l10n.T("歌曲")).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 6, 0)
+					if ui.Button(c.Key("songs"), label).Clicked() {
+						a.songsOpen = !a.songsOpen
+					}
+				}
+			})
 		})
-	}, nil, nil)
+	}, footer, nil)
 }
+
+// searchSongs is how many songs a search lists until asked for all of them.
+const searchSongs = 10
 
 // trackRows lists tracks under a header, and over a footer if any, which
 // scroll with them; a click plays the list from the track clicked. A filter
