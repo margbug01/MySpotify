@@ -2,14 +2,17 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -868,6 +871,23 @@ func (a *app) connectControl(action string, value any) bool {
 		action = "add_to_queue"
 		track := value.(spotify.Track)
 		extra["track"] = map[string]any{"uri": track.URI(), "metadata": map[string]string{"is_queued": "true"}, "provider": "queue"}
+	case "reorder":
+		// Played through Connect, the queue is Spotify's: moved here, it
+		// would be put back at its next word. Spotify is given the queue as
+		// it should be, and says so to everyone.
+		if state.ref == nil && !a.pl.IsRemote() {
+			return false
+		}
+		state.mu.RLock()
+		cluster := state.cluster
+		state.mu.RUnlock()
+		order, at := a.pl.PlayOrder()
+		body := reorderedQueue(cluster, a.pl.Queue(), order, at, value.(player.QueueMove))
+		if body == nil {
+			a.toast = l10n.T("这个播放队列无法调整顺序")
+			return true
+		}
+		action, extra = "set_queue", body
 	case "skip_next", "skip_prev":
 	default:
 		return false
@@ -884,6 +904,81 @@ func connectMessage(err error) string {
 		return fmt.Sprintf(l10n.T("Spotify 没有接受这个操作（%d），原因已写进日志"), turned.Status)
 	}
 	return err.Error()
+}
+
+// reorderedQueue is the body of the command that gives Spotify the queue
+// with the move made (set_queue): what is to come, in the new order, and
+// what played, as the cluster has them, each track as Spotify gave it. It
+// is nil when the queue shown is not the cluster's, as the places of the
+// move would not be its places.
+func reorderedQueue(cluster spotify.ConnectCluster, queue []spotify.Track, order []int, at int, move player.QueueMove) map[string]any {
+	// The places in Next of the songs the queue shows (ConnectCluster.Queue):
+	// not its hidden repeats, nor the delimiters between them, which stay
+	// where they are.
+	var shown []int
+	for k, next := range cluster.Player.Next {
+		if next.Metadata["hidden"] != "true" && next.URI != "" && !strings.HasPrefix(next.URI, "spotify:delimiter") {
+			shown = append(shown, k)
+		}
+	}
+	if at != 0 || len(order) != len(shown)+1 {
+		return nil
+	}
+	for k := 1; k < len(order); k++ {
+		if queue[order[k]].URI() != cluster.Player.Next[shown[k-1]].URI {
+			return nil
+		}
+	}
+	places := make([]int, len(order))
+	for k := range places {
+		places[k] = k
+	}
+	moved := player.MovedOrder(places, at, move.From, move.To)
+	if moved == nil {
+		return nil
+	}
+	next := slices.Clone(cluster.Player.Next)
+	// As the web player does, a song of the context moved in among the
+	// listener's queued songs at the head of what is to come is queued
+	// itself: provider queue and is_queued, its uid and metadata kept. A
+	// queued song moved down among the context's stays queued.
+	var landed []int
+	head := true
+	for j, k := range moved[1:] {
+		tr := cluster.Player.Next[shown[k-1]]
+		switch {
+		case slices.Contains(move.From, k):
+			if tr.Provider == "context" && head {
+				landed = append(landed, shown[j])
+			}
+		case tr.Provider == "queue" && head:
+			for _, l := range landed {
+				q := next[l]
+				q.Provider, q.Metadata = "queue", maps.Clone(q.Metadata)
+				if q.Metadata == nil {
+					q.Metadata = map[string]string{}
+				}
+				q.Metadata["is_queued"] = "true"
+				next[l] = q
+			}
+			landed = nil
+		default:
+			head = false
+		}
+		next[shown[j]] = tr
+	}
+	prev := cluster.Player.Prev
+	if prev == nil {
+		prev = []spotify.ConnectTrack{}
+	}
+	id := make([]byte, 16)
+	rand.Read(id)
+	return map[string]any{
+		"next_tracks":    next,
+		"prev_tracks":    prev,
+		"queue_revision": cluster.Player.QueueRevision,
+		"logging_params": map[string]any{"command_id": hex.EncodeToString(id)},
+	}
 }
 
 func (a *app) connectQueueBody(state *connectState, target string, request player.QueueRequest) map[string]any {

@@ -652,12 +652,26 @@ func (a *app) queuePane(c *ui.Context) {
 		a.queueAt = at
 	}
 	a.queueList.Key = func(row int) any { return order[row] }
+	// Dragged, rows of what is to come move; the song playing and those
+	// played stay.
+	a.queueList.Reorder = func(rows []int, to int) { pl.MoveInQueue(rows, to) }
 	ui.List(c.Key("queue"), &a.queueList, len(order), func(r int) {
 		i := order[r]
 		tr := &pl.Queue()[i]
 		playing := r == at
 		row := ui.ButtonBase(c.Key(i)).Height(58).PaddingX(10).Gap(14).Radius(12).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
-			ContextMenu(a.songItems(tr, ""))
+			ContextMenu(func(m *ui.Menu) {
+				if r > at+1 && m.Item(l10n.T("上移")).Chosen() {
+					pl.MoveInQueue([]int{r}, r-1)
+				}
+				if r > at && r+1 < len(order) && m.Item(l10n.T("下移")).Chosen() {
+					pl.MoveInQueue([]int{r}, r+2)
+				}
+				if r > at+1 || r > at && r+1 < len(order) {
+					m.Separator()
+				}
+				a.songItems(tr, "")(m)
+			})
 		switch {
 		case playing:
 			row.Background(white.Alpha(0.12))
