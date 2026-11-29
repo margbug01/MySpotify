@@ -81,7 +81,7 @@ Logs (including stack traces from crashes) go to `vinyl.log` in the settings fol
 - `NM_SHOTS=<dir> NM_SCENE=connect`: a probe for Connect registration that plays no audio and unregisters the test device at the end.
 - `NM_SHOTS=<dir> NM_SCENE=identity`: exports the current signed-in identity to `identity.json`, for the LIVE tests below.
 - `LIVE=<identity.json> go test -run TestLive ./internal/spotify`: hits every interface with a real identity, read-only.
-- `LIVE=<identity.json> LIVE_EDIT=1 go test -run TestLiveEdit ./internal/spotify`: on this account, creates a playlist, adds and removes songs, renames and deletes it, saves albums, playlists and podcasts, likes a song and follows an artist, reading back after each step and finally restoring everything. It really changes the account.
+- `LIVE=<identity.json> LIVE_EDIT=1 go test -run TestLiveEdit ./internal/spotify`: on this account, creates a playlist, adds, reorders and removes songs, renames and deletes it, saves albums, playlists and podcasts, likes a song and follows an artist, reading back after each step and finally restoring everything. It really changes the account.
 - `LIVE=1 go test -run TestLiveScriptHashes ./internal/spotify`: checks that the query hashes in use can all still be found in the live scripts.
 
 A version built without `-H windowsgui` shows these scenes' output in the console.

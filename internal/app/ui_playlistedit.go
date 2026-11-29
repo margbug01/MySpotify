@@ -274,17 +274,15 @@ func (a *app) moveTracks(pid string, rows []int, to int) {
 	for k := range moved {
 		moved[k] = pl.Tracks[order[at+k]].UID
 	}
-	after, first := "", ""
+	after := ""
 	if at > 0 {
 		after = pl.Tracks[order[at-1]].UID
-	} else {
-		first = pl.Tracks[order[len(from)]].UID
 	}
 	// A new list: the player may be playing the old one.
 	before := pl.Tracks
 	pl.Tracks = tracksAt(before, order)
 	go func() {
-		if err := moveInPlaylist(pid, moved, after, first); err != nil {
+		if err := moveInPlaylist(pid, moved, after); err != nil {
 			a.post(func() { a.moveRefused(pid, pl, before) })
 		}
 	}()

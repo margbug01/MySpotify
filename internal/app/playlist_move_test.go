@@ -11,11 +11,11 @@ import (
 )
 
 // move is a move asked of Spotify: the songs' places, and the place they
-// go after, or before the first, at the top.
+// go after, none for the top.
 type move struct {
-	pid          string
-	uids         []string
-	after, first string
+	pid   string
+	uids  []string
+	after string
 }
 
 // moveApp is editTestApp with three songs in playlist 10, and the moves
@@ -23,8 +23,8 @@ type move struct {
 func moveApp(t *testing.T) (*app, chan move) {
 	t.Helper()
 	calls := make(chan move, 4)
-	moveInPlaylist = func(pid string, uids []string, after, first string) error {
-		calls <- move{pid, uids, after, first}
+	moveInPlaylist = func(pid string, uids []string, after string) error {
+		calls <- move{pid, uids, after}
 		return nil
 	}
 	t.Cleanup(func() { moveInPlaylist = spotify.MoveInPlaylist })
@@ -61,19 +61,19 @@ func TestMoveSongFromMenu(t *testing.T) {
 		tt.Frame()
 	}
 	pick("一张相片", "下移")
-	if got, want := <-calls, (move{pl10, []string{"u1"}, "u2", ""}); !slices.Equal(got.uids, want.uids) || got.pid != want.pid || got.after != want.after {
+	if got, want := <-calls, (move{pl10, []string{"u1"}, "u2"}); !slices.Equal(got.uids, want.uids) || got.pid != want.pid || got.after != want.after {
 		t.Errorf("moving a song down asked %+v, want %+v", got, want)
 	}
 	if got, want := listed(a), []string{"宝船", "一张相片", "晴天"}; !slices.Equal(got, want) {
 		t.Fatalf("listed %v, want %v", got, want)
 	}
 	pick("晴天", "上移")
-	if got, want := <-calls, (move{pl10, []string{"u3"}, "u2", ""}); !slices.Equal(got.uids, want.uids) || got.after != want.after {
+	if got, want := <-calls, (move{pl10, []string{"u3"}, "u2"}); !slices.Equal(got.uids, want.uids) || got.after != want.after {
 		t.Errorf("moving a song up asked %+v, want %+v", got, want)
 	}
 	pick("晴天", "上移")
-	if got := <-calls; got.after != "" || got.first != "u2" || !slices.Equal(got.uids, []string{"u3"}) {
-		t.Errorf("moving a song to the top asked %+v, want it before u2", got)
+	if got := <-calls; got.after != "" || !slices.Equal(got.uids, []string{"u3"}) {
+		t.Errorf("moving a song to the top asked %+v, want it at the top", got)
 	}
 	if got, want := listed(a), []string{"晴天", "宝船", "一张相片"}; !slices.Equal(got, want) {
 		t.Errorf("listed %v, want %v", got, want)
