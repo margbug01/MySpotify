@@ -281,7 +281,7 @@ func TestConnectCastClearsStaleErrorOnSwitch(t *testing.T) {
 	}
 	tt.Frame()
 
-	for _, label := range []string{l10n.T("此电脑 · ") + appName, "Living Room · Nest Audio", "✓ Phone"} {
+	for _, label := range []string{l10n.T("此电脑") + " · " + appName, "Living Room · Nest Audio", "Phone"} {
 		a.connect.err = "stale error"
 		a.connect.open = true
 		tt.Frame()
@@ -372,8 +372,12 @@ func TestConnectCastClusterDeviceMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("✓ Living Room · Nest Audio") {
+	if !tt.HasText("Living Room") || !tt.HasText("Nest Audio") {
 		t.Fatalf("expected active ID-matched Cast speaker in menu, got %q", tt.Texts())
+	}
+	item, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "Living Room · Nest Audio")
+	if !ok || !item.Checked {
+		t.Fatalf("expected Living Room Cast speaker menu item to be checked, got ok=%v checked=%v", ok, item.Checked)
 	}
 	if tt.HasText("Kitchen") || tt.HasText("Bedroom") {
 		t.Fatalf("menu displayed hidden or non-playable device: %q", tt.Texts())

@@ -187,21 +187,45 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color) {
 		const arrow = 7
 		panel.AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, arrow+3, 0).Width(52).Padding(11, 0, 12, 0).
 			Radius(12).Background(pop.fill).Border(0.5, pop.edge).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).
-			AlignItems(ui.Center).Gap(8).Label(l10n.T("音量"))
+			AlignItems(ui.Center).Gap(8).Label(l10n.T("音量")).
+			TransformOrigin(0.5, 1).
+			Transition(popoverTransition)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			// The arrow pointing at the speaker, its sides edged as the
-			// panel is, over the panel's border.
-			cx, foot := r.X+r.W/2, r.Y+r.H
-			tip := (&ui.Path{}).MoveTo(cx-arrow-1, foot-0.75).LineTo(cx-1.2, foot+arrow-1.2).
-				QuadTo(cx, foot+arrow, cx+1.2, foot+arrow-1.2).LineTo(cx+arrow+1, foot-0.75).Close()
-			p.FillPath(tip, pop.fill)
-			edge := (&ui.Path{}).MoveTo(cx-arrow-1, foot).LineTo(cx-1.2, foot+arrow-1.2).
-				QuadTo(cx, foot+arrow, cx+1.2, foot+arrow-1.2).LineTo(cx+arrow+1, foot)
-			p.StrokePath(edge, 0.5, pop.edge)
+			drawPopoverArrow(p, r.X+r.W/2, r.Y+r.H, arrow, pop.fill, pop.edge)
 		})
 		ui.Textf(c, "%d%%", int(a.volume*100+0.5)).FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(a.pal.muted)
 		a.nativeVolumeSlider(c, pop)
 	})
+}
+
+// drawPopoverArrow draws a downward arrow centered at cx along a popover's
+// bottom edge (foot), bridged cleanly over its hairline border.
+func drawPopoverArrow(p *ui.Painter, cx, foot, arrow float32, fill, edge ui.Color) {
+	tip := (&ui.Path{}).
+		MoveTo(cx-arrow-1, foot-1.5).
+		LineTo(cx-arrow-1, foot).
+		LineTo(cx-1.2, foot+arrow-1.2).
+		QuadTo(cx, foot+arrow, cx+1.2, foot+arrow-1.2).
+		LineTo(cx+arrow+1, foot).
+		LineTo(cx+arrow+1, foot-1.5).
+		Close()
+	p.FillPath(tip, fill)
+	stroke := (&ui.Path{}).
+		MoveTo(cx-arrow-1, foot).
+		LineTo(cx-1.2, foot+arrow-1.2).
+		QuadTo(cx, foot+arrow, cx+1.2, foot+arrow-1.2).
+		LineTo(cx+arrow+1, foot)
+	p.StrokePath(stroke, 0.5, edge)
+}
+
+// popoverTransition is the pop-out entrance and quick shrink exit shared by
+// the bar and Now Playing popovers.
+var popoverTransition = ui.ElementTransition{
+	Duration:     180 * time.Millisecond,
+	ExitDuration: 120 * time.Millisecond,
+	Position:     true,
+	Enter:        &ui.Motion{Scale: 0.96, Y: 4},
+	Exit:         &ui.Motion{Scale: 0.98},
 }
 
 // popover holds the colors of a popover as AppKit draws them.
@@ -295,23 +319,36 @@ func (a *app) muteButton(c *ui.Context, color ui.Color) {
 
 // volumeSlider is a slim slider with the speaker before it, which mutes.
 func (a *app) volumeSlider(c *ui.Context, color, track ui.Color, width float32) {
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		a.muteButton(c, color)
-		s := ui.SliderBase(c.Key("volume"), &a.volume, 0, 1).Width(width).Height(16).FocusRing(false).Label(l10n.T("音量"))
+		s := ui.SliderBase(c.Key("volume"), &a.volume, 0, 1).Width(width).Height(16).FocusRing(false).Label(l10n.T("音量")).Cursor(ui.CursorPointer)
 		if s.Changed() {
 			a.setVolume(a.volume)
 		}
 		hot := s.Hovered() || s.Pressed()
 		thick := float32(4)
 		if hot {
-			thick = 5
+			thick = 6
 		}
 		thick = s.AnimateTo("thick", thick, ui.Snappy)
+		knob := float32(0)
+		if hot {
+			knob = 1
+		}
+		knob = s.AnimateTo("knob", knob, ui.Snappy)
 		v := float32(a.volume)
+		knobColor := color
+		knobColor.A = max(knobColor.A, 235)
 		s.Draw(func(p *ui.Painter, r ui.Rect) {
 			y := r.Y + (r.H-thick)/2
+			head := r.X + r.W*v
 			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
-			p.Fill(ui.Rect{X: r.X, Y: y, W: max(thick, r.W*v), H: thick}, color, thick/2)
+			p.Fill(ui.Rect{X: r.X, Y: y, W: max(thick, head-r.X), H: thick}, color, thick/2)
+			if knob > 0.01 {
+				k := 12 * knob
+				p.Shadow(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, k/2, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.3))
+				p.Fill(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, knobColor, k/2)
+			}
 		})
 	})
 }
