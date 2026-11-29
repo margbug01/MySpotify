@@ -45,6 +45,9 @@ type settings struct {
 	DeskSize  string `json:"deskSize,omitempty"`
 	DeskColor string `json:"deskColor,omitempty"`
 	DeskUnder string `json:"deskUnder,omitempty"`
+	// DeskStyle is the id of the way the desktop lyrics show the line sung
+	// (deskStyles), empty for words rising and dissolving.
+	DeskStyle string `json:"deskStyle,omitempty"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
 	// MyPlaylistGrid shows the listener's own and saved playlists in the

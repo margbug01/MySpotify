@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -228,17 +229,75 @@ func TestDeskHidePaused(t *testing.T) {
 }
 
 // The desktop lyrics ask for frames at the display's rate only as a line
-// rises in: not once it has, its words lighting up on timers, nor between
-// lines. They float over every app all day.
+// comes in: not once it has, its words lighting up on timers, nor between
+// lines, in any style. They float over every app all day.
 func TestDeskFrameBudget(t *testing.T) {
 	a, d, _ := deskApp(t)
 	d.hover = false
-	tt := ui.NewTester(d.view, deskW, deskH)
-	if n := framesAt(a, tt, 12*time.Second); n > 1 {
-		t.Errorf("a line sung: %d frames a second", n)
+	for _, st := range deskStyles {
+		a.settings.DeskStyle = st.id
+		tt := ui.NewTester(d.view, deskW, deskH)
+		if n := framesAt(a, tt, 12*time.Second); n > 1 {
+			t.Errorf("%q, a line sung: %d frames a second", st.id, n)
+		}
+		if n := framesAt(a, tt, 18*time.Second); n > 1 {
+			t.Errorf("%q, between lines: %d frames a second", st.id, n)
+		}
 	}
-	if n := framesAt(a, tt, 18*time.Second); n > 1 {
-		t.Errorf("between lines: %d frames a second", n)
+}
+
+// The style chosen in the settings is kept for the next launch, and two
+// rows taking turns keep a line where it waited as it is sung: the line
+// after the one sung waits in the other row, at the left over a line sung
+// at the right, and is sung there, the row of the line before taking the
+// line after it.
+func TestDeskAlternatingStyle(t *testing.T) {
+	a, d, _ := deskApp(t)
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.open(route{page: pageSettings})
+	st := ui.NewTester(a.view, 1200, 2000)
+	st.Frame()
+	if err := st.Click("双行交替"); err != nil {
+		t.Fatal(err)
+	}
+	st.Frame()
+	b, err := os.ReadFile(a.settings.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if err := json.Unmarshal(b, &saved); err != nil || saved.DeskStyle != "alternate" {
+		t.Fatalf("saved style %q, %v", saved.DeskStyle, err)
+	}
+
+	lines, _ := a.pl.Lyrics()
+	for i, text := range []string{1: "甲乙丙", 2: "丁戊己", 3: "庚辛壬"} {
+		if text != "" {
+			lines[i].Text, lines[i].Words = text, lyrics.SpreadWords(text, lines[i].At, lines[i].End)
+		}
+	}
+	d.hover = false
+	at := func(pos time.Duration, word string) ui.Rect {
+		a.pl.Seek(pos)
+		tt := ui.NewTester(d.view, deskW, deskH)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		r, ok := tt.Find(word)
+		if !ok {
+			t.Fatalf("at %v, no %q in %q", pos, word, tt.Texts())
+		}
+		return r
+	}
+	sung, waiting := at(12500*time.Millisecond, "甲"), at(12500*time.Millisecond, "丁")
+	if waiting.Y >= sung.Y || waiting.X >= sung.X {
+		t.Errorf("the line waiting at %v, not over and left of the line sung at %v", waiting, sung)
+	}
+	if now := at(22500*time.Millisecond, "丁"); now.X != waiting.X || now.Y != waiting.Y {
+		t.Errorf("sung, the line moved from %v to %v", waiting, now)
+	}
+	if after := at(22500*time.Millisecond, "庚"); after.Y != sung.Y {
+		t.Errorf("the line after shows at %v, not in the row of the line before, at %v", after, sung)
 	}
 }
 
@@ -286,6 +345,13 @@ func TestDeskFrames(t *testing.T) {
 	save("large-white-long", 12500*time.Millisecond)
 	a.settings.DeskSize, a.settings.DeskColor, a.settings.DeskUnder = "small", "pink", "next"
 	save("small-pink-next", 12500*time.Millisecond)
+	a.settings.DeskSize, a.settings.DeskColor, a.settings.DeskUnder = "", "", ""
+	for _, st := range deskStyles[1:] {
+		a.settings.DeskStyle = st.id
+		save(st.id+"-sung", 12500*time.Millisecond)
+		save(st.id+"-break", 18*time.Second)
+	}
+	a.settings.DeskStyle = "alternate" // the settings without the second row's
 
 	a.open(route{page: pageSettings})
 	tt := ui.NewTester(a.view, 1000, 1000)
@@ -370,9 +436,9 @@ func TestDeskLastLineStays(t *testing.T) {
 	}
 }
 
-// With NM_FRAMES set, saves a strip of the desktop lyrics, a frame every
-// 100 ms, as a line dissolves and the next comes in word by word: a Chinese
-// line after another, and an English one after it.
+// With NM_FRAMES set, saves a strip of the desktop lyrics in each style, a
+// frame every 100 ms, as a line goes and the next comes in: a Chinese line
+// after another, and an English one after it.
 func TestDeskChangeFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {
@@ -387,6 +453,18 @@ func TestDeskChangeFrames(t *testing.T) {
 		l.Words = lyrics.SpreadWords(text, l.At, l.At+5*time.Second)
 	}
 	lines[1].End = lines[2].At
+	for _, st := range deskStyles {
+		a.settings.DeskStyle = st.id
+		changeFrames(t, a, d, dir, st.id)
+	}
+}
+
+// changeFrames saves the strips of TestDeskChangeFrames in the style chosen,
+// named after it.
+func changeFrames(t *testing.T, a *app, d *desk, dir, style string) {
+	if style != "" {
+		style += "-"
+	}
 	for _, at := range []time.Duration{20 * time.Second, 30 * time.Second} {
 		const n = 27
 		img := image.NewRGBA(image.Rect(0, 0, deskW, deskH*n))
@@ -403,7 +481,7 @@ func TestDeskChangeFrames(t *testing.T) {
 			tt.Frame()
 			draw.Draw(img, image.Rect(0, f*deskH, deskW, (f+1)*deskH), tt.Image(), image.Point{}, draw.Over)
 		}
-		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("desk-change-%ds.png", at/time.Second)))
+		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("desk-change-%s%ds.png", style, at/time.Second)))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -234,11 +234,10 @@ func (d *desk) tools(c *ui.Context, shown float32) {
 	})
 }
 
-// lyrics shows the line sung and the one under it, or dimmed, the line
-// coming through a break or the last after it; without timed lyrics the
-// song's name and artists, or nothing playing, the app's name. A line sung
-// comes in word by word out of a blur, and as its time runs out dissolves
-// word by word, the next coming in where it was (deskFade).
+// lyrics shows the line sung and what goes with it, as the style chosen
+// lays them out and moves them (deskStyles), or dimmed, the line coming
+// through a break or the last after it; without timed lyrics the song's
+// name and artists, or nothing playing, the app's name.
 func (d *desk) lyrics(c *ui.Context) {
 	a := d.a
 	pl := a.pl
@@ -265,50 +264,183 @@ func (d *desk) lyrics(c *ui.Context) {
 			fade.enters = sungLine(lines, lines[cur].At-time.Millisecond) >= 0
 		}
 	}
-	text, under, size := appName, "", float32(26)
+	style := a.settings.deskStyle()
+	main, under, layout := deskTitle(appName), "", deskStacked
 	switch {
 	case cur >= 0:
-		text, under, size = lines[cur].Text, deskUnder(lines, cur, a.settings.DeskUnder), 36
+		l := &lines[cur]
+		main = deskRow{line: cur, text: l.Text, words: deskWords(l), color: func(int) ui.Color { return white }, size: 36}
+		if len(l.Words) > 0 {
+			main.color = d.wordColors(c, l, pos, playing)
+		}
+		under, layout = deskUnder(lines, cur, a.settings.DeskUnder), style.layout
 	case tr != nil:
-		text, under = tr.Name, tr.ArtistNames()
+		main, under = deskTitle(tr.Name), tr.ArtistNames()
 	}
+	fade.n = len(main.words)
+	rows := layout(lines, cur, main, under)
 	w, _ := c.Size()
 	scale := a.settings.deskScale()
-	size = fitFont(c, text, size*scale, 800, w-64)
-	underSize := fitFont(c, under, 18*scale, 600, w-64)
 
-	// The words of a line and the line under it go as their keys do: the
-	// line shown dimmed through the break before it only brightens.
 	col := ui.Column(c.Key("lyrics")).Absolute().Top(deskTop + deskTool).Left(32).Right(32).Bottom(12).Center().Gap(6)
 	lit := col.AnimateTo("lit", 1-0.45*b2f(resting), ui.Animation{Duration: 300 * time.Millisecond})
 	col.Opacity(lit).PassThrough().Children(func() {
-		// As wide as the window, the words going stay where they were, the
-		// line coming centered over them.
-		ui.Row(c.Key("line")).FillWidth().Justify(ui.Center).PassThrough().Children(func() {
-			words, color := lyrics.SpreadWords(text, 0, 0), func(int) ui.Color { return white }
-			if cur >= 0 && len(lines[cur].Words) > 0 {
-				words, color = lines[cur].Words, d.wordColors(c, &lines[cur], pos, playing)
-			}
-			// The space after a word, which its text alone loses at its end.
-			aa, _ := c.MeasureText(0, ui.Span{Text: "aa", Size: size, Weight: 800})
-			asa, _ := c.MeasureText(0, ui.Span{Text: "a a", Size: size, Weight: 800})
-			fade.n = len(words)
-			for i, wd := range words {
-				e := deskShadow(ui.Text(c.Key(deskBit{cur, text, i}), wd.Text).FontSize(size).FontWeight(800).TextColor(color(i)).SingleLine().PassThrough())
-				if strings.HasSuffix(wd.Text, " ") {
-					e.Margin(0, asa-aa, 0, 0)
-				}
-				fade.style(e, i, wd.End)
-			}
-		})
-		if under != "" {
-			e := deskShadow(ui.Text(c.Key(deskBit{cur, under, -1}), under).FontSize(underSize).FontWeight(600).TextColor(white.Alpha(0.78)).SingleLine().PassThrough())
-			fade.style(e, fade.n/2, 0)
+		for r, row := range rows {
+			// As wide as the window, the words going stay where they were,
+			// the line coming over them where its row puts it.
+			ui.Row(c.Key(r)).FillWidth().Justify(row.justify).PassThrough().Children(func() {
+				d.row(c, row, fade, style.motion, row.size*scale, w-64)
+			})
 		}
 	})
 	if playing {
-		fade.frames(c)
+		style.motion.frames(fade, c)
 	}
+}
+
+// row shows a row of the lyrics at size, or smaller to fit in width: a
+// line's words, each its own text coming and going as motion has it, the
+// text under a line, or with neither, the room a line takes, which keeps
+// the other row where it is.
+func (d *desk) row(c *ui.Context, row deskRow, fade deskFade, motion deskMotion, size, width float32) {
+	switch {
+	case row.words != nil:
+		size = fitFont(c, row.text, size, 800, width)
+		// The space after a word, which its text alone loses at its end.
+		aa, _ := c.MeasureText(0, ui.Span{Text: "aa", Size: size, Weight: 800})
+		asa, _ := c.MeasureText(0, ui.Span{Text: "a a", Size: size, Weight: 800})
+		for i, wd := range row.words {
+			e := deskShadow(ui.Text(c.Key(deskBit{row.line, row.text, i}), wd.Text).FontSize(size).FontWeight(800).TextColor(row.color(i)).SingleLine().PassThrough())
+			if strings.HasSuffix(wd.Text, " ") {
+				e.Margin(0, asa-aa, 0, 0)
+			}
+			motion.style(fade, e, i, wd.End)
+		}
+	case row.text != "":
+		size = fitFont(c, row.text, size, 600, width)
+		e := deskShadow(ui.Text(c.Key(deskBit{row.line, row.text, -1}), row.text).FontSize(size).FontWeight(600).TextColor(white.Alpha(0.78)).SingleLine().PassThrough())
+		motion.style(fade, e, fade.n/2, 0)
+	default:
+		_, h := c.MeasureText(0, ui.Span{Text: "一", Size: size, Weight: 800})
+		ui.Box(c).Height(h)
+	}
+}
+
+// deskStyle is a way the desktop lyrics can show the line sung: the rows
+// its layout puts it and what goes with it in, and how a line comes and
+// goes. under says the second row is what the listener chose (DeskUnder).
+type deskStyle struct {
+	id, label, note string
+	layout          func(lines []lyrics.Line, cur int, main deskRow, under string) []deskRow
+	motion          deskMotion
+	under           bool
+}
+
+// deskStyles are the styles the listener can choose, the first theirs
+// until they do: a line sung rising word by word out of a blur and
+// dissolving as smoke; fading in and out in place, whole; or two rows
+// taking turns, the line sung in one and the next waiting in the other,
+// as desktop lyrics have long done, nothing moving but the colors.
+var deskStyles = []deskStyle{
+	{"", "消散", "歌词逐字浮现，唱完向上飘散", deskStacked, deskMotion{deskFade.style, deskFade.frames}, true},
+	{"fade", "淡入淡出", "整句在原地淡入淡出，不移动", deskStacked, deskCrossfade, true},
+	{"alternate", "双行交替", "两行轮流：一行在唱，另一行先显示下一句", deskAlternating, deskCrossfade, false},
+}
+
+// deskStyle is the style of the desktop lyrics the listener chose.
+func (s settings) deskStyle() deskStyle {
+	for _, st := range deskStyles {
+		if st.id == s.DeskStyle {
+			return st
+		}
+	}
+	return deskStyles[0]
+}
+
+// deskMotion is how the words of a line come in and go: style sets the
+// i-th word, sung by sung, where it is in coming and going, and frames
+// asks for the frames that takes.
+type deskMotion struct {
+	style  func(f deskFade, e ui.Element, i int, sung time.Duration)
+	frames func(f deskFade, c *ui.Context)
+}
+
+// deskCrossfade fades a line in and out where it shows, the words all at
+// once, and moves nothing; the transitions ask for their own frames.
+var deskCrossfade = deskMotion{
+	style: func(_ deskFade, e ui.Element, _ int, _ time.Duration) {
+		e.Transition(ui.ElementTransition{
+			Position:     true, // not the words' colors, which change as they are sung
+			Duration:     350 * time.Millisecond,
+			Ease:         deskOut,
+			Enter:        &ui.Motion{},
+			Exit:         &ui.Motion{},
+			ExitDuration: 350 * time.Millisecond,
+		})
+	},
+	frames: func(deskFade, *ui.Context) {},
+}
+
+// deskRow is a row of the desktop lyrics: the words of line, or with no
+// words, text under a line, or with no text either, room for a line.
+type deskRow struct {
+	line    int // keys its words (deskBit)
+	text    string
+	words   []lyrics.Word
+	color   func(int) ui.Color // the i-th word's
+	size    float32
+	justify ui.Align
+}
+
+// deskTitle is a row of a name, in white, as the lyrics show between songs.
+func deskTitle(text string) deskRow {
+	return deskRow{line: -1, text: text, words: lyrics.SpreadWords(text, 0, 0), color: func(int) ui.Color { return white }, size: 26}
+}
+
+// deskWords are line l's words, timed, or without times, its text spread.
+func deskWords(l *lyrics.Line) []lyrics.Word {
+	if len(l.Words) > 0 {
+		return l.Words
+	}
+	return lyrics.SpreadWords(l.Text, 0, 0)
+}
+
+// deskStacked lays out the main line large, centered, over what shows
+// under it, smaller.
+func deskStacked(_ []lyrics.Line, _ int, main deskRow, under string) []deskRow {
+	main.justify = ui.Center
+	rows := []deskRow{main}
+	if under != "" {
+		rows = append(rows, deskRow{line: main.line, text: under, size: 18, justify: ui.Center})
+	}
+	return rows
+}
+
+// deskAlternating lays out line cur and the next in two rows of a size,
+// the first at the left and the second at the right, the lines taking them
+// in turn: a line shows waiting, dimmed, in the row it is then sung in, and
+// the row of the line before takes the line after it.
+func deskAlternating(lines []lyrics.Line, cur int, main deskRow, _ string) []deskRow {
+	main.size = 30
+	next := deskRow{line: -1, size: 30}
+	for j := cur + 1; j < len(lines); j++ {
+		if lines[j].Text != "" {
+			next = deskRow{line: j, text: lines[j].Text, words: deskWords(&lines[j]), color: func(int) ui.Color { return white.Alpha(0.6) }, size: 30}
+			break
+		}
+	}
+	rows := []deskRow{main, next}
+	nth := 0 // the lines with words before cur
+	for j := range cur {
+		if lines[j].Text != "" {
+			nth++
+		}
+	}
+	if nth%2 == 1 {
+		rows[0], rows[1] = next, main
+	}
+	rows[0].justify, rows[1].justify = ui.Start, ui.End
+	return rows
 }
 
 // deskGoes returns when line cur, sung at pos, dissolves, the lyrics
@@ -469,8 +601,8 @@ func (d *desk) tint() ui.Color {
 }
 
 // deskSettings are the desktop lyrics' part of the settings: showing them,
-// their size, the color of words sung and what shows under the line, the
-// lyrics changing as they are chosen.
+// their style, size, the color of words sung and what shows under the
+// line, the lyrics changing as they are chosen.
 func (a *app) deskSettings(c *ui.Context, group func(string, func()), row func(string, string, func())) {
 	p := a.pal
 	s := &a.settings
@@ -484,6 +616,19 @@ func (a *app) deskSettings(c *ui.Context, group func(string, func()), row func(s
 			if ui.Switch(c.Key("desk-hide-paused"), &s.DeskHidePaused).Label(l10n.T("暂停时隐藏")).Changed() {
 				s.save()
 				a.syncDesk()
+			}
+		})
+		style := s.deskStyle()
+		row(l10n.T("显示形式"), l10n.T(style.note), func() {
+			i := slices.IndexFunc(deskStyles, func(st deskStyle) bool { return st.id == style.id })
+			labels := make([]string, len(deskStyles))
+			for j, st := range deskStyles {
+				labels[j] = l10n.T(st.label)
+			}
+			if segmented(c.Key("desk-style"), &i, labels...) {
+				s.DeskStyle = deskStyles[i].id
+				s.save()
+				a.redraw()
 			}
 		})
 		row(l10n.T("字号"), "", func() {
@@ -529,6 +674,9 @@ func (a *app) deskSettings(c *ui.Context, group func(string, func()), row func(s
 				}
 			})
 		})
+		if !style.under {
+			return
+		}
 		under := ""
 		if s.DeskUnder == "" {
 			under = l10n.T("没有翻译的歌，第二行显示下一句")
