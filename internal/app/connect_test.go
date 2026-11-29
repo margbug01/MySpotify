@@ -152,24 +152,31 @@ func TestConnectDeviceMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if dir := os.Getenv("NM_FRAMES"); dir != "" {
-		file, err := os.Create(filepath.Join(dir, "connect-menu.png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(file, tt.Image()); err != nil {
-			file.Close()
-			t.Fatal(err)
-		}
-		file.Close()
-	}
-	if err := tt.Click(l10n.T("此电脑 · ") + appName); err != nil {
+	saveConnectFrame(t, tt, "connect-menu.png")
+	if err := tt.Click(l10n.T("此电脑") + " · " + appName); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if len(a.connect.jobs) != 1 || a.connect.open {
 		t.Fatal("device selection did not queue transfer and close menu")
 	}
+}
+
+func saveConnectFrame(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	dir := os.Getenv("NM_FRAMES")
+	if dir == "" {
+		return
+	}
+	file, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, tt.Image()); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	file.Close()
 }
 
 type connectTransport func(*http.Request) (*http.Response, error)
@@ -460,5 +467,161 @@ func TestConnectReportsTheSpeed(t *testing.T) {
 	a.pl.Cue([]spotify.Track{{ID: "song", Name: "Song", Duration: 200000}})
 	if got := report(); got != 1 {
 		t.Fatalf("song: reported %v", got)
+	}
+}
+
+// Now Playing shows the playback device button beside the volume slider in both
+// lyrics and queue panes (not stage), opens the dark popover to transfer playback,
+// closes the popover on Now Playing transitions, and stays within bounds when narrow.
+func TestNowPlayingConnectDeviceButton(t *testing.T) {
+	flatGenie(t)
+	a := testConnectApp(t)
+	a.settings = defaultSettings()
+	a.volume = 0.75
+	a.npArt = &artwork{tint: ui.RGB(145, 115, 68)}
+	a.pl.Cue([]spotify.Track{
+		{ID: "one", Name: "一樣美麗", Artists: []spotify.Artist{{Name: "Eric Chou"}}, Duration: 277000},
+		{ID: "two", Name: "以後別做朋友", Artists: []spotify.Artist{{Name: "Eric Chou"}}, Duration: 260000},
+	})
+	a.pl.SetLyrics(nil)
+	a.speakersRegistry().Seed(
+		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "speaker-1", Name: "Living Room", Model: "Nest Audio", IP: "192.0.2.10", Port: 8009, ExpiresAt: time.Now().Add(time.Minute)},
+	)
+	cluster, err := spotify.ParseConnectCluster([]byte(`{"active_device_id":"phone-1","devices":{"local":{"name":"Vinyl","device_type":"COMPUTER"},"speaker-1":{"name":"Living Room","device_type":"SPEAKER"},"phone-1":{"name":"iPhone","device_type":"SMARTPHONE"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.connect.cluster = cluster
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(false)
+	tt.Frame()
+
+	// Opening the popover on the main bar closes it automatically when entering Now Playing.
+	if err := tt.Click(l10n.T("播放设备")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if !a.connect.open {
+		t.Fatal("main bar connect popover did not open")
+	}
+	saveConnectFrame(t, tt, "bar-connect-light.png")
+
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	saveConnectFrame(t, tt, "bar-connect-dark.png")
+	tt.SetDark(false)
+
+	for _, pane := range []struct {
+		name string
+		id   int
+	}{
+		{"lyrics", paneLyrics},
+		{"queue", paneQueue},
+	} {
+		a.nowPlaying, a.npPane = true, pane.id
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if a.connect.open {
+			t.Fatalf("%s: entering Now Playing left connect popover open", pane.name)
+		}
+
+		muteRect, ok := tt.Find(l10n.T("静音"))
+		if !ok {
+			t.Fatalf("%s: mute button not found", pane.name)
+		}
+		volRect, ok := tt.Find(l10n.T("音量"))
+		if !ok {
+			t.Fatalf("%s: volume slider not found", pane.name)
+		}
+		devRect, ok := tt.Find(l10n.T("播放设备"))
+		if !ok {
+			t.Fatalf("%s: connect device button not found", pane.name)
+		}
+		if devRect.X < volRect.X+volRect.W {
+			t.Fatalf("%s: device button %+v should sit to the right of volume slider %+v", pane.name, devRect, volRect)
+		}
+		if muteRect.W != devRect.W || muteRect.Y != devRect.Y {
+			t.Fatalf("%s: device button %+v should align symmetrically with mute button %+v", pane.name, devRect, muteRect)
+		}
+
+		if pane.id == paneQueue {
+			saveConnectFrame(t, tt, "np-connect-queue.png")
+		}
+
+		if err := tt.Click(l10n.T("播放设备")); err != nil {
+			t.Fatalf("%s: click device button: %v", pane.name, err)
+		}
+		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		if !a.connect.open {
+			t.Fatalf("%s: connect popover did not open", pane.name)
+		}
+		if !tt.HasText("iPhone") || !tt.HasText("Living Room") || !tt.HasText("Nest Audio") {
+			t.Fatalf("%s: expected devices in popover, got %q", pane.name, tt.Texts())
+		}
+		if pane.id == paneLyrics {
+			saveConnectFrame(t, tt, "np-connect-lyrics.png")
+		}
+
+		if err := tt.Click("Living Room · Nest Audio"); err != nil {
+			t.Fatalf("%s: click Cast speaker: %v", pane.name, err)
+		}
+		tt.Frame()
+		if len(a.connect.jobs) != 1 || a.connect.open {
+			t.Fatalf("%s: selecting Cast speaker did not queue transfer and close popover (jobs=%d open=%v)", pane.name, len(a.connect.jobs), a.connect.open)
+		}
+		<-a.connect.jobs
+
+		// Reopen, then leave Now Playing to verify automatic close on exit.
+		if err := tt.Click(l10n.T("播放设备")); err != nil {
+			t.Fatalf("%s: reopen device popover: %v", pane.name, err)
+		}
+		tt.Frame()
+		a.nowPlaying = false
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if a.connect.open {
+			t.Fatalf("%s: leaving Now Playing left connect popover open", pane.name)
+		}
+	}
+
+	// Stage pane keeps its minimal foot bar without the device button.
+	a.nowPlaying, a.npPane = true, paneStage
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find(l10n.T("播放设备")); ok {
+		t.Fatal("stage pane should not show the playback device button")
+	}
+
+	// Narrow window keeps mute, slider, and device button non-overlapping and in bounds.
+	a.npPane = paneLyrics
+	tn := ui.NewTester(a.view, 700, 600)
+	tn.Frame()
+	tn.Advance(time.Second)
+	tn.Frame()
+	muteR, okM := tn.Find(l10n.T("静音"))
+	volR, okV := tn.Find(l10n.T("音量"))
+	devR, okD := tn.Find(l10n.T("播放设备"))
+	if !okM || !okV || !okD {
+		t.Fatalf("narrow window missing controls: mute=%v vol=%v dev=%v", okM, okV, okD)
+	}
+	if muteR.X < 0 || muteR.X+muteR.W > volR.X || volR.X+volR.W > devR.X || devR.X+devR.W > 700 {
+		t.Fatalf("narrow window controls overlap or clip: mute=%+v vol=%+v dev=%+v", muteR, volR, devR)
+	}
+
+	// Without Connect, the button stays hidden in Now Playing.
+	a.connect = nil
+	tt.Frame()
+	if _, ok := tt.Find(l10n.T("播放设备")); ok {
+		t.Fatal("device button shown when Connect is nil")
 	}
 }

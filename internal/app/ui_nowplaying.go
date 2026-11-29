@@ -31,6 +31,9 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 	if open != a.npOpen {
 		a.npFrom = a.genieAmount(now)
 		a.npOpen, a.npChangedAt = open, now
+		if a.connect != nil {
+			a.connect.open = false
+		}
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.
 		c.After(npSettle)
@@ -113,11 +116,11 @@ func (a *app) nowPlayingView(c *ui.Context) {
 		a.backdrop(c, shown, tint)
 		// Over the backdrop, which is positioned too: positioned elements
 		// paint over those in the flow.
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { a.nowPlayingBody(c, tr, art, accent, w, h, pointerIn) })
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { a.nowPlayingBody(c, tr, art, tint, accent, w, h, pointerIn) })
 	})
 }
 
-func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool) {
+func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, tint, accent ui.Color, w, h float32, pointerIn bool) {
 	pl := a.pl
 	if a.npPane != paneQueue {
 		a.queueAt = -1
@@ -190,8 +193,15 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, acc
 				ui.Box(c).Margin(14, 0, 18, 0).Children(func() {
 					a.transport(c, white, white.Alpha(0.45), a.pal.accent, 28)
 				})
-				ui.Row(c).Justify(ui.Center).Children(func() {
-					a.volumeSlider(c, white.Alpha(0.7), white.Alpha(0.18), 180)
+				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
+					sliderW := float32(180)
+					if a.connect != nil {
+						sliderW = min(180, max(100, side-88))
+					}
+					a.volumeSlider(c, white.Alpha(0.7), white.Alpha(0.18), sliderW)
+					if a.connect != nil {
+						a.nowPlayingConnectButton(c, tint)
+					}
 				})
 			})
 

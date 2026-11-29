@@ -430,7 +430,7 @@ func TestConnectLocalRowClickDefersVolumeRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(l10n.T("此电脑 · ") + appName); err != nil {
+	if err := tt.Click(l10n.T("此电脑") + " · " + appName); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -467,7 +467,7 @@ func TestConnectLocalRowClickDefersVolumeRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	tb.Frame()
-	if err := tb.Click(l10n.T("此电脑 · ") + appName); err != nil {
+	if err := tb.Click(l10n.T("此电脑") + " · " + appName); err != nil {
 		t.Fatal(err)
 	}
 	tb.Frame()
