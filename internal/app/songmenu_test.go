@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/lyrics"
 	"vinyl/internal/spotify"
 )
 
@@ -106,5 +107,54 @@ func TestSongMenuQueues(t *testing.T) {
 	}
 	if want := []string{"正在放", "一张相片", "接着放", "宝船"}; !slices.Equal(got, want) {
 		t.Errorf("plays %v, want %v", got, want)
+	}
+}
+
+// TestSongMenuCopiesLyrics: the playing song's menu copies its lyrics as
+// plain text, a line to a line with its translation under it, a blank line
+// where the song pauses; a song that is not playing has no lyrics to copy.
+func TestSongMenuCopiesLyrics(t *testing.T) {
+	var copied string
+	real := copyText
+	copyText = func(s string) error { copied = s; return nil }
+	defer func() { copyText = real }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]spotify.Track{{ID: "1", Name: "一张相片", Duration: 200000}})
+	a.pl.SetLyrics([]lyrics.Line{
+		{At: time.Second, Text: "first"},
+		{At: 2 * time.Second, Text: "second", Translation: "secondo"},
+		{At: 3 * time.Second},
+		{At: 4 * time.Second},
+		{At: 5 * time.Second, Text: " third "},
+		{At: 6 * time.Second},
+	})
+	a.playlists["42"] = &spotify.Playlist{ID: "42", Name: "飙升榜", Tracks: []spotify.Track{
+		{ID: "1", Name: "一张相片", Duration: 200000},
+		{ID: "2", Name: "宝船", Duration: 200000},
+	}}
+	a.route = route{page: pagePlaylist, playlist: "42"}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	if err := tt.RightClick("宝船"); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(tt.Menu(), "复制歌词") {
+		t.Errorf("a song that is not playing offers its lyrics: %q", tt.Menu())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	if err := tt.RightClick("一张相片"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("复制歌词"); err != nil {
+		t.Fatalf("%v; the menu shows %q", err, tt.Menu())
+	}
+	tt.Frame()
+	if want := "first\nsecond\nsecondo\n\nthird"; copied != want {
+		t.Errorf("copied %q, want %q", copied, want)
 	}
 }
