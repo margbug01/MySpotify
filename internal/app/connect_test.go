@@ -603,14 +603,14 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 	}
 
 	// Narrow window keeps mute, slider, and device button non-overlapping and in bounds.
+	// Reuse tt rather than creating a second Tester so the virtual clock stays monotonic
+	// relative to a.npChangedAt regardless of machine speed.
 	a.npPane = paneLyrics
-	tn := ui.NewTester(a.view, 700, 600)
-	tn.Frame()
-	tn.Advance(time.Second)
-	tn.Frame()
-	muteR, okM := tn.Find(l10n.T("静音"))
-	volR, okV := tn.Find(l10n.T("音量"))
-	devR, okD := tn.Find(l10n.T("播放设备"))
+	tt.SetSize(700, 600)
+	tt.Frame()
+	muteR, okM := tt.Find(l10n.T("静音"))
+	volR, okV := tt.Find(l10n.T("音量"))
+	devR, okD := tt.Find(l10n.T("播放设备"))
 	if !okM || !okV || !okD {
 		t.Fatalf("narrow window missing controls: mute=%v vol=%v dev=%v", okM, okV, okD)
 	}

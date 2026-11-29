@@ -68,7 +68,7 @@ func connectSurfaceForNowPlaying(tint ui.Color) connectSurface {
 	// system theme, so render dark Liquid Glass with the dark palette's accent.
 	accent := paletteFor(ui.DarkTheme()).accent
 	return connectSurface{
-		material:  glass.Glass{Tint: tint.Mix(ui.Hex("#101014"), 0.72).Alpha(0.16), Clarity: 0.3},
+		material:  glass.Glass{Tint: tint.Mix(ui.Hex("#101014"), 0.72).Alpha(0.45)},
 		text:      white.Alpha(0.96),
 		muted:     white.Alpha(0.62),
 		hover:     white.Alpha(0.12),

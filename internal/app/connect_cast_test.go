@@ -375,15 +375,9 @@ func TestConnectCastClusterDeviceMatching(t *testing.T) {
 	if !tt.HasText("Living Room") || !tt.HasText("Nest Audio") {
 		t.Fatalf("expected active ID-matched Cast speaker in menu, got %q", tt.Texts())
 	}
-	entries := buildRemoteConnectEntries(a.connect.cluster, a.speakersRegistry().Speakers(), a.connect.client.ID)
-	var matchedActive bool
-	for _, e := range entries {
-		if e.title == "Living Room" && e.subtitle == "Nest Audio" && e.active {
-			matchedActive = true
-		}
-	}
-	if !matchedActive {
-		t.Fatalf("expected Living Room Cast speaker to be marked active, got %+v", entries)
+	item, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "Living Room · Nest Audio")
+	if !ok || !item.Checked {
+		t.Fatalf("expected Living Room Cast speaker menu item to be checked, got ok=%v checked=%v", ok, item.Checked)
 	}
 	if tt.HasText("Kitchen") || tt.HasText("Bedroom") {
 		t.Fatalf("menu displayed hidden or non-playable device: %q", tt.Texts())
