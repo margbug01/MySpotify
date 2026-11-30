@@ -97,6 +97,10 @@ func (a *app) view(c *ui.Context) {
 		c.AddToast(ui.Toast{ID: "lyrics-nudge", Title: a.lyricsToast})
 		a.lyricsToast = ""
 	}
+	if u := a.undo; u.undo != nil {
+		c.ToastAction(u.message, l10n.T("撤销"), u.undo)
+		a.undo = undoToast{}
+	}
 	if r := a.next; r != nil {
 		a.next = nil
 		a.open(*r)
@@ -176,6 +180,7 @@ func (a *app) leave() {
 	}
 	a.spots[a.route] = pageSpot{a.trackList, a.pageScroll}
 	a.trackList, a.pageScroll = ui.ListState{}, ui.ScrollState{}
+	a.chosen.Clear()
 	// A page left is found unfiltered, its filter closed, the next time:
 	// the filter was for finding songs there and then, not a habit of
 	// the page; so is the sort.

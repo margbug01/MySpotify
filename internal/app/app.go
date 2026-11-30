@@ -140,6 +140,10 @@ type app struct {
 	loading   map[string]bool                  // what fetch loads, by key
 	loadErr   map[string]string                // why it did not, by key
 	trackList ui.ListState
+	// chosen are the songs of the list shown picked with Cmd- or
+	// Shift-click, by chosenKey; chosenFrom is the one Shift chooses from.
+	chosen     ui.Selection[string]
+	chosenFrom string
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
 	pageScroll ui.ScrollState
@@ -205,6 +209,7 @@ type app struct {
 	mvMoved        bool      // the pointer moved over the video since the last frame
 	mvMovedAt      time.Time // when the pointer last moved over the video
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
+	undo           undoToast // a toast with an Undo button, to show
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set

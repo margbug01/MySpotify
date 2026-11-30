@@ -95,7 +95,7 @@ func (a *app) songItems(tr *spotify.Track, pid string) func(m *ui.Menu) {
 		if tr.Album.ID != "" && a.route != (route{page: pagePlaylist, playlist: tr.Album.ID}) && m.Item(album+tr.Album.Name).Chosen() {
 			a.goTo(route{page: pagePlaylist, playlist: tr.Album.ID})
 		}
-		a.playlistItems(m, tr, pid)
+		a.playlistItems(m, []spotify.Track{*tr}, pid)
 	}
 }
 

@@ -81,6 +81,24 @@ func TestLiveEdit(t *testing.T) {
 	if err != nil || len(got.Tracks) != 1 || got.Tracks[0].ID != two {
 		t.Fatalf("after removing the first: %v, %+v", err, got)
 	}
+	// Undoing a removal puts songs back where they were: at the top, or
+	// after the song above them.
+	if err := PutInPlaylist(pl.ID, []string{one}, ""); err != nil {
+		t.Fatal("put back at the top:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 2 || got.Tracks[0].ID != one {
+		t.Fatalf("after putting the first back at the top: %v, %+v", err, got)
+	}
+	// The end would list one, two, one.
+	if err := PutInPlaylist(pl.ID, []string{one}, got.Tracks[0].UID); err != nil {
+		t.Fatal("put back after:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 3 || got.Tracks[1].ID != one || got.Tracks[2].ID != two {
+		t.Fatalf("after putting one in after the first: %v, %+v", err, got)
+	}
+	if err := RemoveFromPlaylist(pl.ID, got.Tracks[1].UID); err != nil {
+		t.Fatal("remove:", err)
+	}
 	if err := RenamePlaylist(pl.ID, "Vinyl 测试 改名"); err != nil {
 		t.Fatal("rename:", err)
 	}

@@ -598,7 +598,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	// the playlist's, in its order.
 	a.trackList.Reorder = nil
 	if pid != "" && orig == nil && a.editable(pid) != nil {
-		a.trackList.Reorder = func(rows []int, to int) { a.moveTracks(pid, rows, to) }
+		a.trackList.Reorder = func(rows []int, to int) { a.moveTracks(pid, a.chosenRows(tracks, rows), to) }
 	}
 	timeWidth := float32(44)
 	if isShow {
@@ -613,6 +613,20 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	if footer != nil {
 		n++
 	}
+	// The keys of the rows shown, in order, for choosing a run of them or
+	// all: made then only, not every frame.
+	keys := func() []string {
+		keys := make([]string, rows)
+		for i := range keys {
+			at := i
+			if orig != nil {
+				at = orig[i]
+			}
+			keys[i] = chosenKey(&tracks[at], at)
+		}
+		return keys
+	}
+	a.chooseKeys(c, keys)
 	ui.List(c.Key(a.route), &a.trackList, n, func(i int) {
 		if i == 0 {
 			ui.Column(c).Children(func() {
@@ -641,11 +655,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		}
 		tr := &tracks[at]
 		playing := cur != nil && cur.ID == tr.ID
+		key := chosenKey(tr, at)
+		chosen := a.chosen.Has(key)
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
-			ContextMenu(a.rowItems(tr, pid, at, len(tracks)))
+			ContextMenu(a.rowItems(tracks, pid, at, key))
 		hovered := row.Hovered()
 		bg := ui.Transparent
 		switch {
+		case chosen:
+			bg = p.accent.Alpha(0.16)
 		case playing:
 			bg = p.accent.Alpha(0.09)
 		case hovered:
@@ -709,7 +727,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 				ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.faint)
 			})
 		})
-		if row.Clicked() && tr.Playable() {
+		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
 			a.playFrom(a.routeItem(), shown(), i)
 		}
 	}).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
@@ -786,15 +804,24 @@ func tracksAt(tracks []spotify.Track, orig []int) []spotify.Track {
 	return out
 }
 
-// rowItems is the menu of the song at the place at of n in the playlist pid:
-// the song's own (songItems), and, where the songs can be dragged, moving it
-// up or down.
-func (a *app) rowItems(tr *spotify.Track, pid string, at, n int) func(m *ui.Menu) {
+// rowItems is the menu of the song at the place at of tracks, listed in the
+// playlist pid and keyed key: that of the songs chosen, if it is one of
+// several (chosenItems), else the song's own (songItems), and, where the
+// songs can be dragged, moving it up or down. A song not chosen is the one
+// the menu is for: the choice is over.
+func (a *app) rowItems(tracks []spotify.Track, pid string, at int, key string) func(m *ui.Menu) {
+	tr, n := &tracks[at], len(tracks)
 	items := a.songItems(tr, pid)
-	if a.trackList.Reorder == nil {
-		return items
-	}
 	return func(m *ui.Menu) {
+		if a.chosen.Has(key) && a.chosen.Len() > 1 {
+			a.chosenItems(a.chosenSongs(tracks), pid)(m)
+			return
+		}
+		a.chosen.Clear()
+		if a.trackList.Reorder == nil {
+			items(m)
+			return
+		}
 		if at > 0 && m.Item(l10n.T("上移")).Chosen() {
 			a.moveTracks(pid, []int{at + 1}, at)
 		}
