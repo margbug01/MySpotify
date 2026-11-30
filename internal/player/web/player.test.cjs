@@ -256,4 +256,51 @@ async function checkEndings() {
   }
   console.log('player lifecycle, ending and crossfade JS tests passed');
 }
-checkEndings().catch(error => { console.error(error); process.exitCode = 1; });
+// The equalizer turns the sound down by its curve's highest point, which
+// bands boosted side by side raise past either one, so a boost doesn't clip:
+// once it fed the filters at full level and every boost broke up. Cuts alone,
+// or turning it off, leave the level as it was; the chain ends in a limiter.
+function checkEqualizer() {
+  const nodes = [];
+  const node = (kind, params) => {
+    const n = { kind, outs: [], connect(to) { this.outs.push(to); }, disconnect() {} };
+    for (const p of params) n[p] = { value: 0, setTargetAtTime(v) { this.value = v; } };
+    nodes.push(n);
+    return n;
+  };
+  context.AudioContext = class {
+    constructor() { this.currentTime = 0; this.destination = node('destination', []); }
+    resume() {}
+    createGain() { const g = node('gain', ['gain']); g.gain.value = 1; return g; }
+    createDynamicsCompressor() { return node('limiter', ['threshold', 'knee', 'ratio', 'attack', 'release']); }
+    // A band boosts by its gain within half an octave of its frequency, a
+    // shelf everything past it, and the two lowest overlap.
+    createBiquadFilter() {
+      const b = node('biquad', ['frequency', 'gain']);
+      b.getFrequencyResponse = (hz, mag) => {
+        const f = b.frequency.value;
+        hz.forEach((h, k) => {
+          const on = b.type === 'lowshelf' ? h < f * 2 : b.type === 'highshelf' ? h > f / 1.41 : h > f / 1.41 && h < f * 1.41;
+          mag[k] = on ? Math.pow(10, b.gain.value / 20) : 1;
+        });
+      };
+      return b;
+    }
+    createMediaElementSource(a) { return node('source', []); }
+  };
+  player.eq([5, 7, 0, 0, 0, -3]);
+  const pre = nodes.find(n => n.kind === 'gain');
+  assert.ok(Math.abs(pre.gain.value - Math.pow(10, -12 / 20)) < 1e-6, 'down by 5 + 7 dB where they overlap');
+  const chain = [pre];
+  while (chain.at(-1).outs.length && chain.length < 10) chain.push(chain.at(-1).outs[0]);
+  assert.deepEqual(chain.slice(-2).map(n => n.kind), ['limiter', 'destination']);
+  player.eq([-6, -3, 0, 0, 0, 0]);
+  assert.equal(pre.gain.value, 1);
+  player.eq([0, 0, 0, 12, 0, 0]);
+  assert.ok(Math.abs(pre.gain.value - Math.pow(10, -12 / 20)) < 1e-6);
+  player.eq(null);
+  assert.equal(pre.gain.value, 1);
+  assert.ok(nodes.filter(n => n.kind === 'biquad' && n.outs.length).every(b => b.gain.value === 0));
+  console.log('equalizer headroom JS tests passed');
+}
+checkEndings().then(checkEqualizer).catch(error => { console.error(error); process.exitCode = 1; });
