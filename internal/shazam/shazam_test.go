@@ -140,7 +140,7 @@ func TestRecognizeReadsTheAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Match{Title: "Song", Artist: "Artist feat. Other", Album: "Record", Year: "2017", ISRC: "USUM71703861", Cover: "https://is1.example/cover.jpg", Key: "5933917", Offset: 83520 * time.Millisecond}
+	want := Match{Title: "Song", Artist: "Artist feat. Other", Album: "Record", Year: "2017", Cover: "https://is1.example/cover.jpg"}
 	if *m != want {
 		t.Fatalf("got %+v", *m)
 	}

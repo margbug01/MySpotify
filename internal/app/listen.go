@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"slices"
@@ -54,13 +55,20 @@ type heard struct {
 // errSilent is a recording that heard next to nothing.
 var errSilent = errors.New("silent")
 
+// errRecording is the recording failing: the device busy, gone, or in a
+// format it can't be read in.
+var errRecording = errors.New("recording")
+
+// record is shazam.Record; a variable, for the tests.
+var record = shazam.Record
+
 // recognize records from src, has Shazam say what song it is, and looks
 // for it on Spotify. recorded is called as the recording ends. A variable,
 // so tests can do without the microphone and the network.
 var recognize = func(ctx context.Context, src shazam.Source, level func(float32), recorded func()) heard {
-	samples, rate, channels, err := shazam.Record(ctx, src, listenFor, level)
+	samples, rate, channels, err := record(ctx, src, listenFor, level)
 	if err != nil {
-		return heard{err: err}
+		return heard{err: fmt.Errorf("%w: %w", errRecording, err)}
 	}
 	if ctx.Err() != nil {
 		return heard{err: ctx.Err()}
@@ -198,6 +206,8 @@ func listenError(err error, src shazam.Source) string {
 		return l10n.T("没有找到播放设备")
 	case errors.Is(err, shazam.ErrNoRecording):
 		return l10n.T("这个系统暂不支持录音")
+	case errors.Is(err, errRecording):
+		return l10n.T("录音失败，请检查声音设备后再试")
 	case errors.As(err, &busy):
 		return l10n.T("Shazam 暂时繁忙，请稍后再试")
 	}

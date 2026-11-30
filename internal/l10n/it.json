@@ -545,5 +545,6 @@
   "没有找到播放设备": "Nessun dispositivo di riproduzione trovato",
   "这个系统暂不支持录音": "La registrazione non è ancora supportata su questo sistema",
   "Shazam 暂时繁忙，请稍后再试": "Shazam è occupato. Riprova più tardi.",
-  "识别失败，请检查网络后再试": "Riconoscimento non riuscito. Controlla la connessione e riprova."
+  "识别失败，请检查网络后再试": "Riconoscimento non riuscito. Controlla la connessione e riprova.",
+  "录音失败，请检查声音设备后再试": "Registrazione non riuscita. Controlla il dispositivo audio e riprova."
 }

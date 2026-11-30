@@ -40,7 +40,7 @@ Sono disponibili build sperimentali per Linux (`.deb` / `.tar.gz`). Su amd64 il 
 | **Passaggio tra telefono e computer (sperimentale)** | Il tuo computer compare nell'elenco dispositivi di Spotify sul telefono: toccalo e la musica passa lì. Mentre il telefono riproduce, il computer lo vede e può controllarlo. [Dettagli](#passaggio-tra-telefono-e-computer-sperimentale) |
 | **Gli errori non lo bloccano** | Una licenza scaduta ottiene una nuova identità e un nuovo tentativo. Con il limite di richieste attende il tempo chiesto da Spotify e riprende da dove era. Se cade la rete, riprende quando torna. Quando un aggiornamento del web player ritira una vecchia query, MySpotify trova da solo la nuova negli script online. |
 | **Mai scaricare un brano due volte** | I brani già ascoltati restano sul computer nei segmenti cifrati in cui sono arrivati, quindi partono prima e non consumano dati. Il limite si sceglie nelle impostazioni, e si possono cancellare tutti. |
-| **I tuoi dati restano sul tuo computer** | Nessuna analisi, nessun tracciamento. Si connette solo a Spotify, Gravatar (per l'avatar dell'email dell'account), NetEase e LRCLIB per i testi (ricevono solo titolo, artista, album e durata) e GitHub per cercare aggiornamenti. [Dove sono salvati i dati](#dove-sono-salvati-impostazioni-e-accesso) |
+| **I tuoi dati restano sul tuo computer** | Nessuna analisi, nessun tracciamento. Si connette solo a Spotify, Gravatar (per l'avatar dell'email dell'account), NetEase e LRCLIB per i testi (ricevono solo titolo, artista, album e durata), Shazam quando riconosci un brano su Windows (riceve solo l'impronta audio, nessun account) e GitHub per cercare aggiornamenti. [Dove sono salvati i dati](#dove-sono-salvati-impostazioni-e-accesso) |
 
 ## Schermate
 

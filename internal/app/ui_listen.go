@@ -123,8 +123,9 @@ func (a *app) listenButton(c *ui.Context, busy bool) {
 	})
 }
 
-// listenMatch is the song Shazam named: its cover, as Spotify has it,
-// its title and artists, and buttons to play it and open its page.
+// listenMatch is the song Shazam named: its cover, as Spotify has it or
+// else as Shazam does, its title and artists, and buttons to play it and
+// open its page.
 func (a *app) listenMatch(c *ui.Context) {
 	p, l := a.pal, &a.listen
 	m := l.match
@@ -133,7 +134,7 @@ func (a *app) listenMatch(c *ui.Context) {
 		best = &l.tracks[0]
 	}
 	ui.Row(c).Gap(20).Padding(16).Radius(14).Background(p.hover).AlignItems(ui.Center).Margin(0, 12, 0, 12).Children(func() {
-		url := ""
+		url := m.Cover
 		if best != nil {
 			url = best.Album.PicURL
 		}

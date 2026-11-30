@@ -40,7 +40,7 @@ Experimental Linux `.deb` / `.tar.gz` builds are available. On amd64, Qt WebEngi
 | **Hand off between phone and computer (experimental)** | Your computer appears in the device list of Spotify on your phone: tap it and the music moves over. While the phone plays, the computer can see it and control it. [Details](#hand-off-between-phone-and-computer-experimental) |
 | **Errors don't leave it stuck** | An expired license gets a new identity and a retry. When rate limited, it waits as long as Spotify asks and resumes where it was. When the network drops, it picks up once the network is back. When an update to the web player retires an old query, MySpotify finds the new one in the live scripts by itself. |
 | **No downloading a song twice** | Songs you've played stay on your computer as the encrypted segments they arrived in, so they start faster and use no data. Choose the limit in settings, or clear them all. |
-| **Your data stays on your computer** | No analytics or tracking. It connects only to Spotify, Gravatar (for your account email's avatar), NetEase and LRCLIB for lyrics (they receive just the title, artist, album and length), and GitHub to check for updates. [Where data is kept](#where-are-settings-and-the-sign-in-kept) |
+| **Your data stays on your computer** | No analytics or tracking. It connects only to Spotify, Gravatar (for your account email's avatar), NetEase and LRCLIB for lyrics (they receive just the title, artist, album and length), Shazam when you identify a song on Windows (it receives just the audio fingerprint, no account), and GitHub to check for updates. [Where data is kept](#where-are-settings-and-the-sign-in-kept) |
 
 ## Screenshots
 

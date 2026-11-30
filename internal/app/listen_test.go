@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -57,6 +58,22 @@ func TestListenButtonRecordsAndStops(t *testing.T) {
 	a.heard(gen, shazam.Microphone, heard{match: &shazam.Match{Title: "迟到的"}})
 	if a.listen.match != nil {
 		t.Fatal("a stopped recording's song showed")
+	}
+}
+
+// A recording that fails says so: it once read as a lost connection, as
+// any failure but a missing device did.
+func TestRecordingFailureSaysSo(t *testing.T) {
+	old := record
+	defer func() { record = old }()
+	record = func(context.Context, shazam.Source, time.Duration, func(float32)) ([]float32, int, int, error) {
+		return nil, 0, 0, errors.New("shazam: Initialize: 0x88890004")
+	}
+	a := newTestApp()
+	a.listen.gen = 1
+	a.heard(1, shazam.Microphone, recognize(context.Background(), shazam.Microphone, nil, func() {}))
+	if a.listen.err != "录音失败，请检查声音设备后再试" {
+		t.Fatalf("says %q", a.listen.err)
 	}
 }
 

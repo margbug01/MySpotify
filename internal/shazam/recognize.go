@@ -22,11 +22,7 @@ type Match struct {
 	Artist string // as Shazam credits it, artists joined: "A & B", "A feat. B"
 	Album  string // "" when Shazam doesn't say
 	Year   string // the year it came out, "" when Shazam doesn't say
-	ISRC   string // "" when Shazam doesn't say
 	Cover  string // the cover's URL, "" for none
-	Key    string // Shazam's own id of the song
-	// Offset is where in the song the recording starts.
-	Offset time.Duration
 }
 
 // ErrNoMatch is Shazam knowing no song the recording is.
@@ -81,14 +77,9 @@ func Recognize(ctx context.Context, sig *Signature) (*Match, error) {
 
 // answer is what of Shazam's answer counts.
 type answer struct {
-	Matches []struct {
-		Offset float64 `json:"offset"` // seconds
-	} `json:"matches"`
 	Track *struct {
-		Key      string `json:"key"`
 		Title    string `json:"title"`
 		Subtitle string `json:"subtitle"`
-		ISRC     string `json:"isrc"`
 		Images   struct {
 			Cover string `json:"coverart"`
 		} `json:"images"`
@@ -112,10 +103,7 @@ func parse(r io.Reader) (*Match, error) {
 		return nil, ErrNoMatch
 	}
 	t := a.Track
-	m := &Match{Title: t.Title, Artist: t.Subtitle, ISRC: t.ISRC, Cover: t.Images.Cover, Key: t.Key}
-	if len(a.Matches) > 0 {
-		m.Offset = time.Duration(a.Matches[0].Offset * float64(time.Second))
-	}
+	m := &Match{Title: t.Title, Artist: t.Subtitle, Cover: t.Images.Cover}
 	for _, s := range t.Sections {
 		if s.Type != "SONG" {
 			continue
