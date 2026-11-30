@@ -62,7 +62,8 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	p.Control = nil
 	defer func() { p.Control = control }()
 	_, remote := p.out.(*remoteOutput)
-	if p.track != nil && p.track.URI() == track.URI() && !remote && (p.out != nil || p.loading) {
+	same := p.track != nil && p.track.URI() == track.URI() && !remote
+	if same && (p.out != nil || p.loading) {
 		if position >= 0 {
 			p.Seek(position)
 		}
@@ -75,6 +76,10 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 			p.out.Play()
 		}
 		return
+	}
+	if position < 0 && same {
+		// Its page let go after a long pause: it goes on from where it was.
+		position = p.Position()
 	}
 	p.endRadio()
 	p.queue = []spotify.Track{track}

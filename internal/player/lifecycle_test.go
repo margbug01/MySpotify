@@ -44,6 +44,29 @@ func TestIdleReleaseAndResume(t *testing.T) {
 	}
 }
 
+// Resumed through Spotify Connect after a long pause, the song goes on from
+// where it was: Spotify's state names no position to keep it, and with the
+// page let go it started again from 0 (#75).
+func TestConnectResumeAfterIdleRelease(t *testing.T) {
+	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
+	defer p.CloseWeb()
+	p.NewWeb = func() (*Web, error) {
+		return &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}, nil
+	}
+	p.out.Seek(23 * time.Second)
+	p.out.Pause()
+	p.playing = false
+	p.sync()
+	p.releaseIdle(p.idleGen)
+	p.ApplyConnect(*p.Current(), -1, false)
+	for p.Loading() {
+		next(t, ch)
+	}
+	if !p.Playing() || !p.Ready() || p.Position() != 23*time.Second {
+		t.Fatalf("resumed at %v, playing %v", p.Position(), p.Playing())
+	}
+}
+
 // Resuming invalidates a pause timeout even when it has already been posted.
 func TestIdleTimeoutCancelled(t *testing.T) {
 	_, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
