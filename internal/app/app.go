@@ -37,6 +37,7 @@ const (
 	pageSection
 	pageSettings
 	pageListen
+	pageStats
 )
 
 type route struct {
@@ -211,6 +212,11 @@ type app struct {
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
 	undo           undoToast // a toast with an Undo button, to show
 
+	hear      hearing // the song playing, and how long it was heard, for the stats
+	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
+	statsSpan int     // the span the stats page shows, of statsSpans
+	statsOf   []stats // the stats of each span, nil till added up
+
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
 	proxyErr    string          // why what was typed cannot be set
@@ -235,6 +241,7 @@ type app struct {
 // playbackChanged follows what the player did to what plays.
 func (a *app) playbackChanged() {
 	a.notePlayed()
+	a.heardNow()
 	// The app may be killed before any timer comes due: the track playing
 	// is kept as it changes, so that a start made after finds it; the
 	// position is kept every little while instead.
@@ -479,6 +486,7 @@ func Run() error {
 		// scenes show what loads.
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && shotHook == nil {
 			a.homeFile = filepath.Join(dir, "home.json")
+			a.playsFile = filepath.Join(dir, "plays.jsonl")
 			a.restoreHome()
 			a.redraw()
 		}
@@ -530,6 +538,12 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
+		// The song playing counts as far as it was heard.
+		if n, ok := a.hear.hear(time.Now(), nil, false); ok && a.playsFile != "" {
+			if err := writePlay(a.playsFile, n); err != nil {
+				log.Printf("plays: %v", err)
+			}
+		}
 		if a.pl != nil {
 			a.pl.CloseWeb()
 		}

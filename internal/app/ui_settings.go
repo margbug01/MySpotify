@@ -334,6 +334,11 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.clearCache()
 				}
 			})
+			row(l10n.T("清除听歌统计"), l10n.T("删除本机记下的听歌记录，听歌统计从头算起"), func() {
+				if ui.Button(c.Key("clear-plays"), l10n.T("清除")).Clicked() {
+					a.forgetPlays()
+				}
+			})
 		})
 
 		group(l10n.T("关于"), func() { a.aboutRows(c, row) })

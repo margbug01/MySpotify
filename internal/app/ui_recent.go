@@ -177,7 +177,13 @@ func (a *app) recentPage(c *ui.Context) {
 		ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
 	}
 	header := func(c *ui.Context) {
-		a.heading(c, l10n.T("最近播放"), "")
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Grow(1).Children(func() { a.heading(c, l10n.T("最近播放"), "") })
+			p := a.pal
+			if pillButton(c.Key("stats"), nil, l10n.T("听歌统计"), p.hover.Over(p.bg), p.text).Margin(0, 0, 18, 0).Clicked() {
+				a.goTo(route{page: pageStats})
+			}
+		})
 		if !elsewhere {
 			return
 		}

@@ -214,6 +214,8 @@ func (a *app) show(r route) {
 		a.loadArtist(r.artist)
 	case pageRecent:
 		a.loadRecent()
+	case pageStats:
+		a.loadStats()
 	case pageTrack:
 		a.loadTrack(r.track)
 		a.loadCredits(r.track)
@@ -466,6 +468,8 @@ func (a *app) content(c *ui.Context) {
 		a.settingsPage(c)
 	case pageListen:
 		a.listenPage(c)
+	case pageStats:
+		a.statsPage(c)
 	}
 }
 
