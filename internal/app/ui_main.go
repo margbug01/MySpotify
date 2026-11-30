@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/shazam"
 	"vinyl/internal/spotify"
 )
 
@@ -99,6 +100,11 @@ func (a *app) view(c *ui.Context) {
 	if r := a.next; r != nil {
 		a.next = nil
 		a.open(*r)
+		c.AnimationFrame()
+	}
+	if q := a.nextSearch; q != "" {
+		a.nextSearch = ""
+		a.search(q)
 		c.AnimationFrame()
 	}
 	a.syncWindows()
@@ -283,6 +289,9 @@ func (a *app) sidebar(c *ui.Context) {
 			if a.searched != "" {
 				a.navItem(c, iconSearch, l10n.T("搜索结果"), route{page: pageSearch})
 			}
+			if shazam.CanRecord {
+				a.navItem(c, iconListen, l10n.T("听歌识曲"), route{page: pageListen})
+			}
 			a.myPlaylists(c, l10n.T("我的歌单"), a.mine, true)
 			a.myPlaylists(c, l10n.T("我的收藏"), a.saved, false)
 			a.followedArtists(c)
@@ -450,6 +459,8 @@ func (a *app) content(c *ui.Context) {
 		a.sectionPage(c)
 	case pageSettings:
 		a.settingsPage(c)
+	case pageListen:
+		a.listenPage(c)
 	}
 }
 

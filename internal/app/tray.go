@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/shazam"
 )
 
 // trayIcon is the record, as small as the notification area shows it, and
@@ -47,6 +48,13 @@ func (a *app) newTray() *mygo.Tray {
 			{Label: l10n.T("上一首"), Disabled: idle, Click: run(func() { a.pl.Prev() })},
 			{Label: l10n.T("下一首"), Disabled: idle, Click: run(func() { a.pl.Next() })},
 			mygo.Separator(),
+		}
+		if shazam.CanRecord {
+			listen := l10n.T("听歌识曲")
+			if a.listen.busy() {
+				listen = l10n.T("停止识别")
+			}
+			items = append(items, &mygo.MenuItem{Label: listen, Click: run(a.listenFromTray)}, mygo.Separator())
 		}
 		if desk := a.deskMenu(run); desk != nil {
 			items = append(append(items, desk...), mygo.Separator())

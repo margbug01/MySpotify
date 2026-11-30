@@ -36,6 +36,7 @@ const (
 	pageUser
 	pageSection
 	pageSettings
+	pageListen
 )
 
 type route struct {
@@ -80,6 +81,7 @@ type app struct {
 	mine, saved                         []spotify.Playlist   // the listener's playlists: made, and saved
 	followed                            []spotify.ArtistCard // the artists the listener follows
 	next                                *route               // the page to open once the frame is built (goTo)
+	nextSearch                          string               // a search to run once the frame is built, as goTo opens a page
 	signin                              signin               // the web player's window, which signs the listener in
 	accountOpen                         bool                 // the dropdown of the account row shows
 	liked                               map[string]bool      // the songs the listener likes
@@ -211,6 +213,7 @@ type app struct {
 	recording   string          // the action whose global shortcut the settings wait for
 	recFocused  bool            // and its button has had the focus since
 	eqDrag      eqDrag          // the band of the equalizer's curve being dragged
+	listen      listening       // the song recognition page's recording and what it found
 	hotkeyErr   map[string]bool // the actions whose shortcut the system would not take
 	cacheUsed   int64           // the bytes the cache of tracks takes, -1 until measured
 	cacheDirErr string          // why the folder chosen for it was not taken
