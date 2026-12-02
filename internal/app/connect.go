@@ -52,6 +52,10 @@ type connectState struct {
 	// volLocal is when the listener last turned the volume here: Spotify
 	// sends what it was told back, a step behind.
 	volLocal time.Time
+	// handoff is the URI of the song playing here given Spotify again, to
+	// play on (upnext): the state that comes back seeks to where it was
+	// then, which it has played on from meanwhile.
+	handoff string
 	// options are shuffle and repeat as Spotify last said; shuffle and
 	// repeat what the listener set since, which it may not say yet.
 	options spotify.ConnectOptions
@@ -634,6 +638,10 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	if seek != nil {
 		position = time.Duration(max(0, *seek)) * time.Millisecond
 	}
+	if state.handoff == track.URI() {
+		position = -1
+	}
+	state.handoff = ""
 	state.applying = true
 	a.connectOptions(state.machine.Attributes.Options)
 	a.pl.ApplyConnect(track, position, ref.Paused)
@@ -871,6 +879,22 @@ func (a *app) connectControl(action string, value any) bool {
 		action = "add_to_queue"
 		track := value.(spotify.Track)
 		extra["track"] = map[string]any{"uri": track.URI(), "metadata": map[string]string{"is_queued": "true"}, "provider": "queue"}
+	case "upnext":
+		// Played through Connect, what comes next is Spotify's: a radio's
+		// songs, or none on leaving it, made the queue here only were put
+		// back at its next word. Spotify is given the song playing, on from
+		// where it is, with them after.
+		if state.ref == nil && !a.pl.IsRemote() || a.pl.Current() == nil {
+			return false
+		}
+		queue := append([]spotify.Track{*a.pl.Current()}, value.([]spotify.Track)...)
+		action, extra = "play", connectPlayBody(player.QueueRequest{Tracks: queue})
+		options := extra["options"].(map[string]any)
+		options["seek_to"] = a.pl.Position().Milliseconds()
+		options["initially_paused"] = !a.pl.Playing()
+		if !a.pl.IsRemote() {
+			state.handoff = queue[0].URI()
+		}
 	case "reorder":
 		// Played through Connect, the queue is Spotify's: moved here, it
 		// would be put back at its next word. Spotify is given the queue as

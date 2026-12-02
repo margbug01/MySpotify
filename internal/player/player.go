@@ -89,11 +89,13 @@ type Player struct {
 
 	// A radio goes on with the tracks its feed gives, as the queue nears
 	// its end, for as long as nothing else is played.
-	radio    string
-	feed     func(got func([]spotify.Track))
-	radioGen int  // counts radios, to drop what an old one gives
-	feeding  bool // the feed is asked
-	awaiting bool // at the queue's end, for what the feed gives
+	radio      string
+	feed       func(got func([]spotify.Track))
+	radioSongs map[string]bool // the IDs of the songs it gave
+	fedAfter   string          // the ID of the last song when it was last asked
+	radioGen   int             // counts radios, to drop what an old one gives
+	feeding    bool            // the feed is asked
+	awaiting   bool            // at the queue's end, for what the feed gives
 
 	track *spotify.Track
 	out   Output
@@ -561,14 +563,19 @@ func (p *Player) skip(at, skipped int) {
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
 func (p *Player) PlayQueue(tracks []spotify.Track, start int) {
-	if len(tracks) > 0 && p.control("play", QueueRequest{tracks, min(max(start, 0), len(tracks)-1)}) {
-		return
-	}
 	if len(tracks) == 0 {
 		return
 	}
-	p.endRadio()
 	start = min(max(start, 0), len(tracks)-1)
+	p.endRadio()
+	if p.control("play", QueueRequest{tracks, start}) {
+		return
+	}
+	p.playQueue(tracks, start)
+}
+
+// playQueue makes tracks the queue here and plays the one at start.
+func (p *Player) playQueue(tracks []spotify.Track, start int) {
 	p.queue = append([]spotify.Track(nil), tracks...)
 	p.order = make([]int, len(p.queue))
 	for i := range p.order {
@@ -591,28 +598,49 @@ func (p *Player) PlayRadio(name string, tracks []spotify.Track, feed func(got fu
 	}
 	shuffle := p.shuffle
 	p.shuffle = false
-	p.PlayQueue(tracks, 0)
+	if !p.control("play", QueueRequest{tracks, 0}) {
+		p.endRadio()
+		p.playQueue(tracks, 0)
+	}
 	p.shuffle = shuffle
-	p.AttachRadio(name, feed)
+	p.tune(name, tracks, feed)
 }
 
 // RadioFrom makes the track playing the first of a radio's queue, which
 // goes on with tracks, then with those feed gives: without starting it
-// over.
+// over. Played through Spotify Connect, the queue is Spotify's, and is
+// given it: made here only, it was put back at Spotify's next word.
 func (p *Player) RadioFrom(name string, tracks []spotify.Track, feed func(got func([]spotify.Track))) {
 	if p.track == nil {
 		return
 	}
-	p.queue, p.order, p.at = []spotify.Track{*p.track}, []int{0}, 0
-	p.appendTracks(tracks)
-	p.AttachRadio(name, feed)
+	queue := []spotify.Track{*p.track}
+	next := newTracks(queue, tracks)
+	queue = append(queue, next...)
+	if !p.control("upnext", next) {
+		p.queue, p.order, p.at = queue, make([]int, len(queue)), 0
+		for i := range p.order {
+			p.order[i] = i
+		}
+	}
+	p.tune(name, queue, feed)
 }
 
 // AttachRadio makes the queue the radio name's, which feed goes on with,
 // as after restoring a session that played it.
 func (p *Player) AttachRadio(name string, feed func(got func([]spotify.Track))) {
+	p.tune(name, p.queue, feed)
+}
+
+// tune makes the radio name, which gave tracks, the one playing, and feed
+// what it goes on with.
+func (p *Player) tune(name string, tracks []spotify.Track, feed func(got func([]spotify.Track))) {
 	p.endRadio()
 	p.radio, p.feed = name, feed
+	p.radioSongs = make(map[string]bool, len(tracks))
+	for _, t := range tracks {
+		p.radioSongs[t.ID] = true
+	}
 	p.refill()
 }
 
@@ -624,7 +652,7 @@ func (p *Player) EndRadio() {
 	}
 	awaiting := p.awaiting
 	p.endRadio()
-	if p.at >= 0 && p.at+1 < len(p.order) {
+	if p.at >= 0 && p.at+1 < len(p.order) && !p.control("upnext", []spotify.Track{}) {
 		kept := make([]spotify.Track, p.at+1)
 		for i, k := range p.order[:p.at+1] {
 			kept[i] = p.queue[k]
@@ -643,24 +671,48 @@ func (p *Player) EndRadio() {
 
 func (p *Player) endRadio() {
 	p.radioGen++
-	p.radio, p.feed, p.feeding, p.awaiting = "", nil, false, false
+	p.radio, p.feed, p.radioSongs, p.fedAfter, p.feeding, p.awaiting = "", nil, nil, "", false, false
+}
+
+// endRadioUnless ends the radio, unless track is one of its songs: Spotify
+// playing another, from here or another device, played something else.
+func (p *Player) endRadioUnless(track spotify.Track) {
+	if !p.radioSongs[track.ID] {
+		p.endRadio()
+	}
 }
 
 // Radio returns the name of the radio playing, or "".
 func (p *Player) Radio() string { return p.radio }
 
-// refill asks the radio for more once the queue is near its end.
+// refill asks the radio for more once the queue it gave nears its end: its
+// last song still to come, once for each last song, or the queue at its
+// end, waiting. Spotify Connect shows, until it has the radio's queue, the
+// queue before, the song playing alone, or the radio's before more were
+// added, none of them near the radio's end. Played through Connect, the
+// songs to come go to Spotify with the new ones after.
 func (p *Player) refill() {
-	if p.feed == nil || p.feeding || p.at < len(p.order)-2 {
+	if p.feed == nil || p.feeding || len(p.order) == 0 || p.at < len(p.order)-2 {
 		return
 	}
-	p.feeding = true
+	last := p.queue[len(p.queue)-1]
+	if !p.awaiting && (!p.radioSongs[last.ID] || p.track != nil && p.track.ID == last.ID || p.fedAfter == last.ID) {
+		return
+	}
+	p.feeding, p.fedAfter = true, last.ID
 	gen := p.radioGen
 	p.feed(func(more []spotify.Track) {
 		if gen != p.radioGen {
 			return
 		}
 		p.feeding = false
+		more = newTracks(p.queue, more)
+		for _, t := range more {
+			p.radioSongs[t.ID] = true
+		}
+		if len(more) > 0 && p.control("upnext", append(p.upcoming(), more...)) {
+			return
+		}
 		p.appendTracks(more)
 		switch {
 		case !p.awaiting:
@@ -684,17 +736,35 @@ func (p *Player) awaitFeed() {
 
 // appendTracks adds tracks to the end of the queue, but those in it.
 func (p *Player) appendTracks(tracks []spotify.Track) {
-	in := make(map[string]bool, len(p.queue))
-	for _, t := range p.queue {
+	for _, t := range newTracks(p.queue, tracks) {
+		p.order = append(p.order, len(p.queue))
+		p.queue = append(p.queue, t)
+	}
+}
+
+// newTracks is tracks without those in queue, each once.
+func newTracks(queue, tracks []spotify.Track) []spotify.Track {
+	in := make(map[string]bool, len(queue)+len(tracks))
+	for _, t := range queue {
 		in[t.ID] = true
 	}
+	var out []spotify.Track
 	for _, t := range tracks {
 		if !in[t.ID] {
 			in[t.ID] = true
-			p.order = append(p.order, len(p.queue))
-			p.queue = append(p.queue, t)
+			out = append(out, t)
 		}
 	}
+	return out
+}
+
+// upcoming is what plays after the track playing, in order.
+func (p *Player) upcoming() []spotify.Track {
+	var out []spotify.Track
+	for _, k := range p.order[p.at+1:] {
+		out = append(out, p.queue[k])
+	}
+	return out
 }
 
 // PlayNext puts tr after the track playing, to play next: moved there if

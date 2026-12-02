@@ -29,6 +29,7 @@ func (p *Player) ConnectQueue(tracks []spotify.Track) {
 	}
 	// What comes next may be known only now.
 	p.lyricsAhead()
+	p.refill()
 }
 
 func (p *Player) ConnectOptions(options spotify.ConnectOptions) {
@@ -81,7 +82,7 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 		// Its page let go after a long pause: it goes on from where it was.
 		position = p.Position()
 	}
-	p.endRadio()
+	p.endRadioUnless(track)
 	p.queue = []spotify.Track{track}
 	p.order = []int{0}
 	p.loadSkipping(0, 0, !paused, max(0, position))
@@ -90,7 +91,7 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, playing bool) {
 	output, remote := p.out.(*remoteOutput)
 	if !remote || p.track == nil || p.track.URI() != track.URI() {
-		p.endRadio()
+		p.endRadioUnless(track)
 		p.queue = []spotify.Track{track}
 		p.order = []int{0}
 		p.cue(0, false, 0)
