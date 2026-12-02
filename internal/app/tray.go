@@ -28,6 +28,12 @@ func (a *app) newTray() *mygo.Tray {
 		log.Printf("tray: %v", err)
 		return nil
 	}
+	// The taskbar preview's buttons are drawn for the taskbar's mode.
+	a.thumbDark = t.Dark()
+	t.OnAppearanceChange(func() {
+		a.thumbDark = t.Dark()
+		a.redraw()
+	})
 	t.OnClick(a.showMain)
 	t.OnRightClick(func() {
 		run := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
