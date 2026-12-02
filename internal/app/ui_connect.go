@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
@@ -68,13 +67,13 @@ func connectSurfaceForNowPlaying(tint ui.Color) connectSurface {
 	// system theme, so render dark Liquid Glass with the dark palette's accent.
 	accent := paletteFor(ui.DarkTheme()).accent
 	return connectSurface{
-		material:  glass.Glass{Tint: tint.Mix(ui.Hex("#101014"), 0.72).Alpha(0.45)},
-		text:      white.Alpha(0.96),
-		muted:     white.Alpha(0.62),
-		hover:     white.Alpha(0.12),
+		material:  nowPlayingGlass(tint),
+		text:      npGlassText,
+		muted:     npGlassMuted,
+		hover:     npGlassHover,
 		activeBg:  accent.Alpha(0.22),
 		accent:    accent,
-		divider:   white.Alpha(0.14),
+		divider:   npGlassDivider,
 		iconColor: white.Alpha(0.7),
 	}
 }
@@ -276,9 +275,7 @@ func (a *app) connectButton(c *ui.Context) {
 // slider in Now Playing, wearing a dark Liquid Glass popover surface.
 func (a *app) nowPlayingConnectButton(c *ui.Context, tint ui.Color) {
 	// Keep Now Playing's Liquid Glass dark in light mode while preserving appFont.
-	theme := *ui.DarkTheme()
-	theme.Font = appFont()
-	ui.Themed(c.Key("connect-np-theme"), &theme).Background(ui.Transparent).Children(func() {
+	ui.Themed(c.Key("connect-np-theme"), nowPlayingDarkTheme()).Background(ui.Transparent).Children(func() {
 		a.renderConnectButton(c, "np", connectSurfaceForNowPlaying(tint), a.nowPlaying)
 	})
 }

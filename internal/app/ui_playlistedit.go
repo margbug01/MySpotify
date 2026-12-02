@@ -405,13 +405,17 @@ func (a *app) moveRefused(pid string, pl *spotify.Playlist, before []spotify.Tra
 // that put them in the listener's playlists, or take them out of pid, the
 // one they are listed in, if set.
 func (a *app) playlistItems(m *ui.Menu, songs []spotify.Track, pid string) {
+	a.buildPlaylistItems(nativeMenu(m), songs, pid)
+}
+
+func (a *app) buildPlaylistItems(b menuBuilder, songs []spotify.Track, pid string) {
 	// Episodes go in no playlist of Vinyl's: it lists their songs only.
 	if a.profile == nil || slices.ContainsFunc(songs, func(t spotify.Track) bool { return t.Episode }) {
 		return
 	}
-	m.Separator()
-	m.Submenu(l10n.T("添加到歌单"), func(m *ui.Menu) {
-		if m.Item(l10n.T("新建歌单…")).Chosen() {
+	b.separator()
+	b.submenu(l10n.T("添加到歌单"), func(b menuBuilder) {
+		if b.item(l10n.T("新建歌单…")) {
 			a.newPlaylist(songs)
 		}
 		var to []*spotify.Playlist
@@ -421,16 +425,16 @@ func (a *app) playlistItems(m *ui.Menu, songs []spotify.Track, pid string) {
 			}
 		}
 		if len(to) > 0 {
-			m.Separator()
+			b.separator()
 		}
 		for _, pl := range to {
-			if m.Item(pl.Name).Chosen() {
+			if b.item(pl.Name) {
 				a.addTo(pl.ID, songs)
 			}
 		}
 	})
 	placed := !slices.ContainsFunc(songs, func(t spotify.Track) bool { return t.UID == "" })
-	if placed && a.editable(pid) != nil && m.Item(l10n.T("从歌单中移除")).Chosen() {
+	if placed && a.editable(pid) != nil && b.item(l10n.T("从歌单中移除")) {
 		a.removeFrom(pid, songs)
 	}
 }

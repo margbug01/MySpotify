@@ -35,10 +35,14 @@ func TestSongMenuCopies(t *testing.T) {
 		if err := tt.Click("更多"); err != nil {
 			t.Fatal(err)
 		}
-		if err := tt.ChooseMenuItem(c.item); err != nil {
-			t.Fatalf("%v; the menu shows %q", err, tt.Menu())
+		tt.Frame()
+		if err := tt.Click(c.item); err != nil {
+			t.Fatalf("click %s: %v; texts %q", c.item, err, tt.Texts())
 		}
 		tt.Frame()
+		if a.npSongMenuOpen {
+			t.Errorf("%s left Now Playing song menu open", c.item)
+		}
 		if copied != c.want {
 			t.Errorf("%s copied %q, want %q", c.item, copied, c.want)
 		}
@@ -156,5 +160,148 @@ func TestSongMenuCopiesLyrics(t *testing.T) {
 	tt.Frame()
 	if want := "first\nsecond\nsecondo\n\nthird"; copied != want {
 		t.Errorf("copied %q, want %q", copied, want)
+	}
+}
+
+// Now Playing's song menu opens, keeps its submenu open when earlier items
+// appear (lyrics loading), closes on Escape/pane switch/leaving Now Playing,
+// and works in the stage bar too.
+func TestNowPlayingSongMenuGlass(t *testing.T) {
+	flatGenie(t)
+	var copied string
+	realCopy := copyText
+	copyText = func(s string) error { copied = s; return nil }
+	defer func() { copyText = realCopy }()
+
+	type addCall struct {
+		pid string
+		ids []string
+	}
+	added := make(chan addCall, 1)
+	realAdd := addToPlaylist
+	addToPlaylist = func(pid string, ids ...string) error {
+		added <- addCall{pid: pid, ids: ids}
+		return nil
+	}
+	defer func() { addToPlaylist = realAdd }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &spotify.Profile{UserID: "u1"}
+	a.mine = []spotify.Playlist{{ID: "pl1", Name: "睡前"}}
+	a.npArt = &artwork{tint: ui.RGB(145, 115, 68)}
+	tr := spotify.Track{ID: "1859245776", Name: "宝船", Artists: []spotify.Artist{{Name: "DOUDOU"}}, Duration: 200000}
+	a.pl.Cue([]spotify.Track{tr})
+	a.pl.SetLyrics(nil)
+	a.nowPlaying = true
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !a.npSongMenuOpen {
+		t.Fatal("Now Playing song menu did not open")
+	}
+	saveTestFrame(t, tt, "np-songmenu-glass.png")
+
+	if err := tt.Click("添加到歌单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("睡前") {
+		t.Fatalf("playlist submenu did not open; texts %q", tt.Texts())
+	}
+	saveTestFrame(t, tt, "np-songmenu-submenu-glass.png")
+
+	// Lyrics arriving inserts an item above the submenu; stable keys keep it open.
+	a.pl.SetLyrics([]lyrics.Line{{Text: "line"}})
+	tt.Frame()
+	if !tt.HasText("睡前") {
+		t.Fatalf("playlist submenu closed when lyrics loaded; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("睡前"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.npSongMenuOpen {
+		t.Fatal("choosing submenu item left song menu open")
+	}
+	select {
+	case got := <-added:
+		if got.pid != "pl1" || !slices.Equal(got.ids, []string{"1859245776"}) {
+			t.Fatalf("addToPlaylist(%q, %v), want (pl1, [1859245776])", got.pid, got.ids)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for addToPlaylist")
+	}
+
+	// Escape closes the open menu.
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.npSongMenuOpen {
+		t.Fatal("Escape did not close Now Playing song menu")
+	}
+
+	// Switching panes closes the open menu.
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.npSongMenuOpen {
+		t.Fatal("switching Now Playing pane left song menu open")
+	}
+
+	// Leaving Now Playing closes the open menu.
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.nowPlaying = false
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.npSongMenuOpen {
+		t.Fatal("leaving Now Playing left song menu open")
+	}
+
+	// Stage pane also opens and closes the Liquid Glass song menu.
+	a.nowPlaying, a.npPane = true, paneStage
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !a.npSongMenuOpen || !tt.HasText("复制歌名") {
+		t.Fatalf("stage song menu did not open (open=%v)", a.npSongMenuOpen)
+	}
+	if err := tt.Click("复制歌名"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.npSongMenuOpen || copied != "宝船" {
+		t.Fatalf("stage song menu item failed: open=%v copied=%q", a.npSongMenuOpen, copied)
 	}
 }
