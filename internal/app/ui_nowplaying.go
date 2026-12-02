@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
@@ -16,6 +17,23 @@ import (
 )
 
 var white = ui.RGB(255, 255, 255)
+
+var (
+	npGlassText    = white.Alpha(0.96)
+	npGlassMuted   = white.Alpha(0.62)
+	npGlassHover   = white.Alpha(0.12)
+	npGlassDivider = white.Alpha(0.14)
+)
+
+func nowPlayingGlass(tint ui.Color) glass.Glass {
+	return glass.Glass{Tint: tint.Mix(ui.Hex("#101014"), 0.72).Alpha(0.45)}
+}
+
+func nowPlayingDarkTheme() *ui.Theme {
+	theme := *ui.DarkTheme()
+	theme.Font = appFont()
+	return &theme
+}
 
 var npSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 450 * time.Millisecond, Bounce: 0.08}}
 
@@ -34,6 +52,7 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 		if a.connect != nil {
 			a.connect.open = false
 		}
+		a.npSongMenuOpen = false
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.
 		c.After(npSettle)
@@ -147,7 +166,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, tin
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
 			a.stage(c, tr, accent)
-			a.stageBar(c, tr, art, accent)
+			a.stageBar(c, tr, art, tint, accent)
 			return
 		}
 
@@ -178,7 +197,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, tin
 						a.mvButton(c)
 					}
 					a.likeButton(c.Key("like"), tr, 22, white.Alpha(0.7))
-					a.songMenu(c.Key("more"), tr, 22, white.Alpha(0.7)).Margin(0, -8, 0, 0)
+					a.nowPlayingSongMenu(c.Key("more"), tr, 22, white.Alpha(0.7), tint).Margin(0, -8, 0, 0)
 				})
 				a.scrubber(c.Key("np-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 16, accent.Mix(white, 0.35))
 				ui.Row(c).Children(func() {
@@ -262,7 +281,7 @@ func (a *app) paneTabs(c *ui.Context) {
 
 // stageBar is the slim bar along the foot of the stage: what plays, where
 // it is, and the controls.
-func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, accent ui.Color) {
+func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, tint, accent ui.Color) {
 	pl := a.pl
 	ui.Column(c).Padding(0, 48, 28, 48).Gap(10).Children(func() {
 		a.scrubber(c.Key("stage-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 14, accent.Mix(white, 0.35))
@@ -278,7 +297,7 @@ func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, accent ui
 					a.artistLinks(c.Key("by"), tr.Artists, 12, white.Alpha(0.55), white)
 				})
 				a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.6))
-				a.songMenu(c.Key("more"), tr, 17, white.Alpha(0.6)).Margin(0, 0, 0, -10)
+				a.nowPlayingSongMenu(c.Key("more"), tr, 17, white.Alpha(0.6), tint).Margin(0, 0, 0, -10)
 			})
 			a.transport(c, white, white.Alpha(0.45), a.pal.accent, 22)
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).Children(func() {
@@ -302,6 +321,9 @@ func (a *app) paneTab(c *ui.Context, i int, label string) {
 		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
 	})
 	if b.Clicked() {
+		if a.npPane != i {
+			a.npSongMenuOpen = false
+		}
 		a.npPane = i
 		if (i == paneLyrics || i == paneStage) && a.settings.LyricsStage != (i == paneStage) {
 			a.settings.LyricsStage = i == paneStage

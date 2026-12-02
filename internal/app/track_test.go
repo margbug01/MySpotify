@@ -88,8 +88,9 @@ func TestCreditsDialog(t *testing.T) {
 	if err := tt.Click("更多"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("查看制作人员"); err != nil {
-		t.Fatalf("%v; the menu shows %q", err, tt.Menu())
+	tt.Frame()
+	if err := tt.Click("查看制作人员"); err != nil {
+		t.Fatalf("%v; texts %q", err, tt.Texts())
 	}
 	tt.Frame()
 	if _, loading := tt.Find("正在加载…"); !a.creditsOf.open || <-asked != "1" || !loading {

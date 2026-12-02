@@ -101,9 +101,15 @@ func playPause(c *ui.Context, b ui.Element, playing bool, size float32) {
 
 // roundButton is the button of iconButton, without its icon.
 func roundButton(c *ui.Context, size float32, color ui.Color, label string) ui.Element {
-	b := ui.ButtonBase(c).Size(size+16, size+16).Center().Radius(999).Label(label).TextColor(color)
+	return styleRoundButton(ui.ButtonBase(c), size, color, label, false)
+}
+
+// styleRoundButton gives a button the soft circular hover, active state, and
+// snappy press scale shared by iconButton and Now Playing's menu trigger.
+func styleRoundButton(b ui.Element, size float32, color ui.Color, label string, active bool) ui.Element {
+	b.Size(size+16, size+16).Center().Radius(999).Label(label).TextColor(color)
 	bg := ui.Transparent
-	if b.Hovered() {
+	if active || b.Hovered() {
 		bg = ui.RGBA(128, 128, 128, 0.14)
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))

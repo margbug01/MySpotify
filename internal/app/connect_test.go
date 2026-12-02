@@ -3,11 +3,8 @@ package app
 import (
 	"encoding/json"
 	"github.com/egoist/mygo/ui"
-	"image/png"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,7 +149,7 @@ func TestConnectDeviceMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	saveConnectFrame(t, tt, "connect-menu.png")
+	saveTestFrame(t, tt, "connect-menu.png")
 	if err := tt.Click(l10n.T("此电脑") + " · " + appName); err != nil {
 		t.Fatal(err)
 	}
@@ -160,23 +157,6 @@ func TestConnectDeviceMenu(t *testing.T) {
 	if len(a.connect.jobs) != 1 || a.connect.open {
 		t.Fatal("device selection did not queue transfer and close menu")
 	}
-}
-
-func saveConnectFrame(t *testing.T, tt *ui.Tester, name string) {
-	t.Helper()
-	dir := os.Getenv("NM_FRAMES")
-	if dir == "" {
-		return
-	}
-	file, err := os.Create(filepath.Join(dir, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := png.Encode(file, tt.Image()); err != nil {
-		file.Close()
-		t.Fatal(err)
-	}
-	file.Close()
 }
 
 type connectTransport func(*http.Request) (*http.Response, error)
@@ -507,13 +487,13 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 	if !a.connect.open {
 		t.Fatal("main bar connect popover did not open")
 	}
-	saveConnectFrame(t, tt, "bar-connect-light.png")
+	saveTestFrame(t, tt, "bar-connect-light.png")
 
 	tt.SetDark(true)
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	saveConnectFrame(t, tt, "bar-connect-dark.png")
+	saveTestFrame(t, tt, "bar-connect-dark.png")
 	tt.SetDark(false)
 
 	for _, pane := range []struct {
@@ -551,7 +531,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 		}
 
 		if pane.id == paneQueue {
-			saveConnectFrame(t, tt, "np-connect-queue.png")
+			saveTestFrame(t, tt, "np-connect-queue.png")
 		}
 
 		if err := tt.Click(l10n.T("播放设备")); err != nil {
@@ -567,7 +547,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 			t.Fatalf("%s: expected devices in popover, got %q", pane.name, tt.Texts())
 		}
 		if pane.id == paneLyrics {
-			saveConnectFrame(t, tt, "np-connect-lyrics.png")
+			saveTestFrame(t, tt, "np-connect-lyrics.png")
 		}
 
 		if err := tt.Click("Living Room · Nest Audio"); err != nil {

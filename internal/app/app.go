@@ -85,6 +85,7 @@ type app struct {
 	nextSearch                          string               // a search to run once the frame is built, as goTo opens a page
 	signin                              signin               // the web player's window, which signs the listener in
 	accountOpen                         bool                 // the dropdown of the account row shows
+	npSongMenuOpen                      bool                 // the Liquid Glass song menu in Now Playing shows
 	liked                               map[string]bool      // the songs the listener likes
 	liking                              map[string]*liking   // the songs liked or unliked here, by ID
 	toast                               string               // a message to show once

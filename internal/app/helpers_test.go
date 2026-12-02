@@ -2,6 +2,12 @@ package app
 
 import (
 	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
@@ -32,4 +38,21 @@ func testSections(n int) []spotify.HomeSection {
 		out = append(out, s)
 	}
 	return out
+}
+
+func saveTestFrame(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	dir := os.Getenv("NM_FRAMES")
+	if dir == "" {
+		return
+	}
+	file, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, tt.Image()); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	file.Close()
 }
