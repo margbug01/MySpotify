@@ -4,7 +4,7 @@ MySpotify 自己的许可证（AGPL-3.0）是上一层的 LICENSE。
 Go 标准库                         go1.27.3     go-LICENSE、go-PATENTS
 github.com/coder/websocket        v1.8.15      github.com_coder_websocket-LICENSE.txt
 github.com/ebitengine/purego      v0.11.1      github.com_ebitengine_purego-LICENSE
-github.com/egoist/mygo            v0.6.5 预发布 github.com_egoist_mygo-LICENSE
+github.com/egoist/mygo            v0.11.1      github.com_egoist_mygo-LICENSE
   其中 internal/shader、internal/shaderir 来自 Ebitengine 的 Kage 编译器
                                                github.com_egoist_mygo_internal_shader-LICENSE（Apache-2.0）
 github.com/go-text/typesetting    v0.3.5       github.com_go-text_typesetting-LICENSE
