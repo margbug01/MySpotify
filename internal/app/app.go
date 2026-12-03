@@ -96,6 +96,7 @@ type app struct {
 	playedFrom                          []spotify.HomeItem   // the lists, artists and podcasts Vinyl played them from
 	searches                            []string             // the listener's searches, the latest first
 	queuedFrom                          *queued              // what the queue was played from, until it plays
+	playSource                          playSource           // the list, artist or podcast the current queue came from
 	recentLists                         []spotify.Playlist   // what the listener played in Spotify's apps
 	recentArtists                       []spotify.ArtistCard
 	recentLoading                       bool
@@ -191,7 +192,8 @@ type app struct {
 	volumeOpen     bool // the volume popover of the player bar shows
 	mutedFrom      float64
 
-	rowBars barState
+	rowBars  barState
+	homeBars barState
 	// underTop and underBottom say whether the page has content under its
 	// bars, which show their scroll edges then.
 	underTop, underBottom bool

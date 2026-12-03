@@ -18,6 +18,7 @@ func (a *app) playQueue(tracks []spotify.Track, start int) bool {
 	if !a.canPlay() {
 		return false
 	}
+	a.playSource = playSource{}
 	a.pl.PlayQueue(tracks, start)
 	return true
 }
@@ -27,6 +28,7 @@ func (a *app) playRadio(name string, tracks []spotify.Track) bool {
 	if !a.canPlay() {
 		return false
 	}
+	a.playSource = playSource{}
 	a.pl.PlayRadio(name, tracks, a.radioFeed())
 	return true
 }

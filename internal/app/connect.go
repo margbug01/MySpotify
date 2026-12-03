@@ -264,6 +264,7 @@ func (a *app) stopConnect() {
 			if a.pl != nil {
 				a.pl.StopConnect()
 			}
+			a.playSource = playSource{}
 			state.mu.Lock()
 			state.cluster.Active = ""
 			state.mu.Unlock()
@@ -520,14 +521,17 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				state.applying = true
 				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, cluster.Player.Playing && !cluster.Player.Paused)
 				state.applying = false
+				a.syncConnectSource(track, cluster.Player.ContextURI)
 				a.showConnectQueue(cluster.Queue())
 			} else {
 				a.pl.StopConnect()
+				a.playSource = playSource{}
 			}
 		} else if cluster.Active == state.client.ID || cluster.Active == "" {
 			wasRemote := a.isRemote() || (oldActive != "" && oldActive != state.client.ID)
 			if a.pl.IsRemote() {
 				a.pl.StopConnect()
+				a.playSource = playSource{}
 			}
 			if wasRemote {
 				a.restoreLocalVolume()
@@ -577,6 +581,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				state.ref = nil
 				if !a.pl.IsRemote() {
 					a.pl.StopConnect()
+					a.playSource = playSource{}
 				}
 				a.connectJob(func() error { return state.client.Report(nil, 0, 0, 0) })
 				return
@@ -611,6 +616,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		case "log_out":
 			state.ref = nil
 			a.pl.StopConnect()
+			a.playSource = playSource{}
 		case "ping":
 			a.reportConnect()
 		}
@@ -625,6 +631,7 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 		a.toast = state.err
 		state.ref = nil
 		a.pl.StopConnect()
+		a.playSource = playSource{}
 		return
 	}
 	state.err = ""
@@ -633,6 +640,7 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	wasRemote := a.isRemote()
 	state.mu.Lock()
 	state.cluster.Active = state.client.ID
+	ctxURI := state.cluster.Player.ContextURI
 	state.mu.Unlock()
 	position := time.Duration(-1)
 	if seek != nil {
@@ -645,12 +653,39 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	state.applying = true
 	a.connectOptions(state.machine.Attributes.Options)
 	a.pl.ApplyConnect(track, position, ref.Paused)
+	a.syncConnectSource(track, ctxURI)
 	a.connectQueue(ref.Index)
 	state.applying = false
 	if wasRemote {
 		a.restoreLocalVolume()
 	}
 	a.reportConnect()
+}
+
+// syncConnectSource keeps playSource aligned with Connect state: a non-empty
+// context URI takes over when it differs or the track no longer belongs to the
+// local source, while an empty context URI preserves a local source whose track
+// list contains track and clears anything else.
+func (a *app) syncConnectSource(track spotify.Track, contextURI string) {
+	inTracks := func() bool {
+		return a.playSource.tracks != nil &&
+			(a.playSource.tracks[track.ID] || (track.LinkedFrom != "" && a.playSource.tracks[track.LinkedFrom]))
+	}
+	if ctx := normalizeSourceID(contextURI); ctx != "" {
+		if a.playSource.id != ctx || (a.playSource.tracks != nil && !inTracks()) {
+			a.playSource = playSource{id: ctx}
+		}
+		return
+	}
+	if a.playSource.tracks != nil {
+		if !inTracks() {
+			a.playSource = playSource{}
+		}
+		return
+	}
+	if a.playSource.id != "" {
+		a.playSource = playSource{}
+	}
 }
 
 // connectQueue shows what follows the machine's state index as Spotify's
@@ -801,6 +836,7 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		if next == nil {
 			a.pl.StopConnect()
+			a.playSource = playSource{}
 			return true
 		}
 		zero := int64(0)

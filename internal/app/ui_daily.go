@@ -509,8 +509,13 @@ func (a *app) dailyPage(c *ui.Context) {
 				}
 				ui.Text(c, l10n.Count("songCount", len(songs))+" · "+a.dailyBlurb()).FontSize(13).TextColor(p.muted)
 				ui.Row(c).Gap(10).Margin(8, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, l10n.T("播放全部"), p.accent, p.onAccent).Clicked() {
-						a.playQueue(songs, a.playStart(songs))
+					ours, playing := a.dailyPlaying()
+					if playPillButtonLabeled(c.Key("play"), playing, l10n.T("播放全部"), l10n.T("暂停"), p.accent, p.onAccent).Clicked() {
+						if ours {
+							a.pl.TogglePlay()
+						} else {
+							a.playQueue(songs, a.playStart(songs))
+						}
 					}
 					a.shuffleSwitch(c)
 				})

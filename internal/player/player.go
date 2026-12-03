@@ -1781,6 +1781,7 @@ type Session struct {
 	Repeat   RepeatMode      `json:"repeat"`
 	Position int64           `json:"position"` // milliseconds
 	Radio    string          `json:"radio,omitempty"`
+	Source   string          `json:"source,omitempty"`
 }
 
 // Session returns where playback is, or false with nothing queued.

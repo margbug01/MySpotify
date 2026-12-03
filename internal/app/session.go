@@ -31,6 +31,7 @@ func (a *app) saveSession() {
 	if !ok {
 		return
 	}
+	s.Source = a.activeSourceID()
 	b, err := json.Marshal(s)
 	if err != nil || string(b) == a.savedSession {
 		return
@@ -96,6 +97,9 @@ func (a *app) restoreSession() {
 	}
 	a.savedSession = string(b)
 	a.pl.Restore(s)
+	if s.Source != "" && a.pl.Current() != nil {
+		a.setPlaySource(s.Source, a.pl.Queue(), "", sortNone, false)
+	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed())
 	}

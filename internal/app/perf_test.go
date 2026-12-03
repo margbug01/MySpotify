@@ -88,3 +88,40 @@ func TestBackdropFadeEnds(t *testing.T) {
 		t.Error("the last song's backdrop still fades after the fade")
 	}
 }
+
+// A home shortcut tile's wave stops asking for frames once paused or once
+// hovered into its Pause button.
+func TestHomeShortcutIdleFrameBudget(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	p1 := spotify.Playlist{
+		ID:     "spotify:playlist:budget",
+		Name:   "精選華語",
+		Tracks: []spotify.Track{{ID: "b1", Name: "暮色迴響", Duration: 200000}},
+	}
+	a.playlists[p1.ID] = &p1
+	a.homeShortcuts = []spotify.HomeItem{{List: &p1}}
+	a.homeSections = testSections(1)
+	a.playFrom(spotify.HomeItem{List: &p1}, p1.Tracks, 0)
+	attachSilentAudio(t, a, 10*time.Second)
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	// Hover the playing shortcut tile: once the wave fades out, Home is idle.
+	tile, ok := tt.Find(p1.Name)
+	if !ok {
+		t.Fatalf("shortcut tile %q not found", p1.Name)
+	}
+	tt.Move(tile.X+tile.W/2, tile.Y+tile.H/2)
+	if n := framesAt(a, tt, 10*time.Second); n > 3 {
+		t.Errorf("hovered playing home shortcut asked for %d frames a second, want <= 3", n)
+	}
+
+	// Move pointer away and pause: Home stops asking for wave frames.
+	tt.Move(5, 5)
+	a.pl.TogglePlay()
+	if n := framesAt(a, tt, 10*time.Second); n > 3 {
+		t.Errorf("paused home shortcut asked for %d frames a second, want <= 3", n)
+	}
+}

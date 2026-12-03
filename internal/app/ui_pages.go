@@ -157,22 +157,31 @@ func (a *app) listArt(c *ui.Context, pl *spotify.Playlist, px int, radius float3
 	a.coverFill(c, pl.Cover(), px, radius)
 }
 
-// coverPlayButton plays a playlist from its card, without opening it.
+// coverPlayButton plays or pauses a playlist from its card, without opening it.
 func (a *app) coverPlayButton(c *ui.Context, id string, shown bool) {
+	ours, playing := a.sourcePlayback(id)
+	label := l10n.T("播放")
+	if playing {
+		label = l10n.T("暂停")
+	}
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(999).Center().
-		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label(l10n.T("播放")).FocusRing(false).
+		Background(a.pal.accent).TextColor(a.pal.onAccent).Label(label).FocusRing(false).
 		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.3))
 	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6}
-	if shown || b.Hovered() {
+	if shown || playing || b.Hovered() {
 		pose = ui.Pose{Scale: 1}
 		if b.Hovered() {
 			pose.Scale = 1.08
 		}
 	}
 	b.AnimatePose(pose, ui.Snappy)
-	b.Children(func() { ui.Icon(c, iconPlay).Size(15, 15).Margin(0, 0, 0, 2) })
+	b.Children(func() { playPause(c, b, playing, 15) })
 	if b.Clicked() {
-		a.loadPlaylist(id, true)
+		if ours {
+			a.pl.TogglePlay()
+		} else {
+			a.loadPlaylist(id, true)
+		}
 	}
 }
 
@@ -283,8 +292,13 @@ func (a *app) playlistHeader(c *ui.Context, pl *spotify.Playlist, orig []int) {
 					if orig != nil {
 						list = tracksAt(pl.Tracks, orig)
 					}
-					if pillButton(c.Key("play"), iconPlay, l10n.T("播放"), p.accent, p.onAccent).Clicked() {
-						a.playFrom(spotify.HomeItem{List: pl}, list, a.playStart(list))
+					ours, playing := a.playlistViewPlayback(pl.ID)
+					if playPillButton(c.Key("play"), playing, p.accent, p.onAccent).Clicked() {
+						if ours {
+							a.pl.TogglePlay()
+						} else {
+							a.playPlaylistFrom(pl, list, a.playStart(list))
+						}
 					}
 					a.shuffleSwitch(c)
 					if a.profile != nil && !pl.Liked() && a.editable(pl.ID) == nil {
@@ -728,6 +742,12 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			})
 		})
 		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
+			if a.route.page == pagePlaylist {
+				if pl := a.playlists[a.route.playlist]; pl != nil {
+					a.playPlaylistFrom(pl, shown(), i)
+					return
+				}
+			}
 			a.playFrom(a.routeItem(), shown(), i)
 		}
 	}).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
