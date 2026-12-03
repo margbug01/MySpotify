@@ -25,14 +25,25 @@ var sessionPath = func() (string, error) {
 	return filepath.Join(dir, "session.json"), nil
 }
 
+type playbackSession struct {
+	player.Session
+	Source string  `json:"source,omitempty"`
+	Filter string  `json:"source_filter,omitempty"`
+	Sort   sortKey `json:"source_sort,omitempty"`
+	Desc   bool    `json:"source_desc,omitempty"`
+}
+
 // saveSession keeps where playback is, if it moved on since last kept.
 func (a *app) saveSession() {
 	s, ok := a.pl.Session()
 	if !ok {
 		return
 	}
-	s.Source = a.activeSourceID()
-	b, err := json.Marshal(s)
+	saved := playbackSession{Session: s, Source: a.activeSourceID()}
+	if saved.Source != "" {
+		saved.Filter, saved.Sort, saved.Desc = a.playSource.filter, a.playSource.sort, a.playSource.desc
+	}
+	b, err := json.Marshal(saved)
 	if err != nil || string(b) == a.savedSession {
 		return
 	}
@@ -91,14 +102,14 @@ func (a *app) restoreSession() {
 	if err != nil {
 		return
 	}
-	var s player.Session
+	var s playbackSession
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
 	a.savedSession = string(b)
-	a.pl.Restore(s)
+	a.pl.Restore(s.Session)
 	if s.Source != "" && a.pl.Current() != nil {
-		a.setPlaySource(s.Source, a.pl.Queue(), "", sortNone, false)
+		a.setPlaySource(s.Source, a.pl.Queue(), s.Filter, s.Sort, s.Desc)
 	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed())

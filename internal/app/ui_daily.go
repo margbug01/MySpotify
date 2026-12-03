@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,8 +164,10 @@ func recordOut(out float32) float32 { return 30 + 46*out }
 // dailyPlaying reports whether the day's songs are what plays, and whether
 // they play now rather than paused.
 func (a *app) dailyPlaying() (ours, playing bool) {
-	q, cur := a.pl.Queue(), a.pl.Current()
-	if cur == nil || len(q) != len(a.daily) || len(q) == 0 || q[0].ID != a.daily[0].ID || q[len(q)-1].ID != a.daily[len(q)-1].ID {
+	q := a.pl.Queue()
+	if a.pl.Current() == nil || len(q) == 0 || a.pl.Radio() != "" || !slices.EqualFunc(q, a.daily, func(queued, daily spotify.Track) bool {
+		return queued.ID == daily.ID
+	}) {
 		return false, false
 	}
 	return true, a.pl.Playing()

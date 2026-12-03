@@ -282,3 +282,82 @@ func TestSessionPreservesPlaySource(t *testing.T) {
 		t.Fatalf("restored playlistViewPlayback = (%v, %v), want (true, false)", ours, playing)
 	}
 }
+
+// Reapplying a playlist's filter and descending sort after a restart resumes the saved song.
+func TestFilteredPlaylistResumesAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	defer func(p func() (string, error)) { sessionPath = p }(sessionPath)
+	sessionPath = func() (string, error) { return path, nil }
+
+	list := &spotify.Playlist{ID: "spotify:playlist:filtered", Name: "Mix", Tracks: []spotify.Track{
+		{ID: "a", Name: "Match A", Duration: 200000},
+		{ID: "b", Name: "Match B", Duration: 200000},
+		{ID: "c", Name: "Other", Duration: 200000},
+	}}
+	openList := func(a *app) *ui.Tester {
+		a.playlists[list.ID] = list
+		a.route = route{page: pagePlaylist, playlist: list.ID}
+		a.plFilter, a.plSort, a.plDesc = "Match", sortTitle, true
+		tt := ui.NewTester(a.view, 1200, 800)
+		tt.Frame()
+		return tt
+	}
+	a := newTestApp()
+	if err := openList(a).Click("播放"); err != nil {
+		t.Fatal(err)
+	}
+	attachSilentAudio(t, a, 55*time.Second)
+	a.saveSession()
+
+	b := newTestApp()
+	b.restoreSession()
+	if err := openList(b).Click("播放"); err != nil {
+		t.Fatal(err)
+	}
+	if current := b.pl.Current(); current == nil || current.ID != "b" || b.pl.Position() < 55*time.Second {
+		t.Fatalf("Play did not resume the filtered queue: current=%v position=%v", current, b.pl.Position())
+	}
+}
+
+// A state received before its cluster update must not give the previous playlist control of a new track.
+func TestConnectSourceWaitsForMatchingCluster(t *testing.T) {
+	a := testConnectApp(t)
+	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"context_uri":"spotify:playlist:old","track":{"uri":"spotify:track:old"}}}`)})
+	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":{"state_index":0,"paused":false},"state_machine":{"state_machine_id":"local-state","tracks":[{"metadata":{"uri":"spotify:track:new","name":"New","duration":200000}}],"states":[{"state_id":"new-state","track":0}]}}`)})
+	if ours, _ := a.sourcePlayback("spotify:playlist:old"); ours {
+		t.Error("the old playlist's Play button still controls the new track")
+	}
+	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"3000","player_state":{"context_uri":"spotify:playlist:new","track":{"uri":"spotify:track:new"}}}`)})
+	if ours, _ := a.sourcePlayback("spotify:playlist:new"); !ours {
+		t.Error("the new playlist's Play button did not pick up the current track")
+	}
+}
+
+// A queue with matching first and last songs must not make the daily page pause that queue.
+func TestDailyPlayAllStartsTheDailyQueue(t *testing.T) {
+	a := newTestApp()
+	a.route = route{page: pageDaily}
+	a.daily = []spotify.Track{
+		{ID: "first", Name: "First", Duration: 200000},
+		{ID: "daily", Name: "Daily", Duration: 200000},
+		{ID: "last", Name: "Last", Duration: 200000},
+	}
+	other := slices.Clone(a.daily)
+	other[1] = spotify.Track{ID: "other", Name: "Other", Duration: 200000}
+	a.playQueue(other, 1)
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("播放全部"); err != nil {
+		t.Fatal(err)
+	}
+	if q := a.pl.Queue(); len(q) != 3 || q[1].ID != "daily" {
+		t.Fatalf("Play All did not replace the unrelated queue: %v", q)
+	}
+	tt.Frame()
+	if err := tt.Click("暂停"); err != nil {
+		t.Fatal(err)
+	}
+	if a.pl.Playing() {
+		t.Error("Pause did not pause the daily queue")
+	}
+}
