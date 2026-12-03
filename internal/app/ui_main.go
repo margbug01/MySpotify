@@ -4,7 +4,6 @@ import (
 	"log"
 	"math/rand"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -280,11 +279,7 @@ func (a *app) sidebar(c *ui.Context) {
 		}
 		field.Children(func() {
 			ui.Icon(c, iconSearch).Size(14, 14).TextColor(p.muted)
-			in := ui.TextInputBase(c.Key("search"), &a.query).Bind(&a.searchBox).Grow(1).
-				Placeholder(l10n.T("搜索歌曲、歌手")).FontSize(13).Label(l10n.T("搜索"))
-			if in.Submitted() && strings.TrimSpace(a.query) != "" {
-				a.search(strings.TrimSpace(a.query))
-			}
+			a.searchField(c)
 		})
 
 		ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Grow(1).Margin(0, -6).Padding(0, 6).Gap(4).Children(func() {
@@ -644,7 +639,8 @@ func (a *app) search(q string) {
 	a.leave()
 	a.route = route{page: pageSearch}
 	a.nowPlaying = false
-	a.runSearch(q)
+	a.noteSearch(q)
+	startSearch(a, q)
 }
 
 // runSearch loads the results of q, wherever the listener is.

@@ -218,6 +218,7 @@
   "无法连接 Spotify，请检查网络": "Could not connect to Spotify. Check your connection.",
   "歌单加载失败": "Could not load the playlist",
   "搜索失败，请稍后再试": "Search failed. Please try again later.",
+  "清除搜索记录": "Clear recent searches",
   "迷你播放器": "Mini player",
   "打开正在播放": "Open Now Playing",
   "正在缓冲…": "Buffering…",
