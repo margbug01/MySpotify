@@ -319,17 +319,29 @@ func TestFilteredPlaylistResumesAfterRestart(t *testing.T) {
 	}
 }
 
-// A state received before its cluster update must not give the previous playlist control of a new track.
+// Either arrival order of the Connect command and snapshot gives the current playlist control of playback.
 func TestConnectSourceWaitsForMatchingCluster(t *testing.T) {
-	a := testConnectApp(t)
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"context_uri":"spotify:playlist:old","track":{"uri":"spotify:track:old"}}}`)})
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":{"state_index":0,"paused":false},"state_machine":{"state_machine_id":"local-state","tracks":[{"metadata":{"uri":"spotify:track:new","name":"New","duration":200000}}],"states":[{"state_id":"new-state","track":0}]}}`)})
-	if ours, _ := a.sourcePlayback("spotify:playlist:old"); ours {
-		t.Error("the old playlist's Play button still controls the new track")
-	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"3000","player_state":{"context_uri":"spotify:playlist:new","track":{"uri":"spotify:track:new"}}}`)})
-	if ours, _ := a.sourcePlayback("spotify:playlist:new"); !ours {
-		t.Error("the new playlist's Play button did not pick up the current track")
+	remote := spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"context_uri":"spotify:playlist:old","track":{"uri":"spotify:track:old"}}}`)}
+	local := spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"3000","player_state":{"context_uri":"spotify:playlist:new","track":{"uri":"spotify:track:new"}}}`)}
+	command := spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":{"state_index":0,"paused":false},"state_machine":{"state_machine_id":"local-state","tracks":[{"metadata":{"uri":"spotify:track:new","name":"New","duration":200000}}],"states":[{"state_id":"new-state","track":0}]}}`)}
+	for _, order := range []string{"command first", "snapshot first"} {
+		t.Run(order, func(t *testing.T) {
+			a := testConnectApp(t)
+			a.connectEvent(remote)
+			if order == "snapshot first" {
+				a.connectEvent(local)
+			}
+			a.connectEvent(command)
+			if ours, _ := a.sourcePlayback("spotify:playlist:old"); ours {
+				t.Error("the old playlist's Play button still controls the new track")
+			}
+			if order == "command first" {
+				a.connectEvent(local)
+			}
+			if ours, _ := a.sourcePlayback("spotify:playlist:new"); !ours {
+				t.Error("the new playlist's Play button did not pick up the current track")
+			}
+		})
 	}
 }
 

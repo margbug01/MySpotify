@@ -646,6 +646,10 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	state.ref, state.lost = &copyRef, false
 	wasRemote := a.isRemote()
 	state.mu.Lock()
+	cluster := state.cluster
+	if cluster.Active != state.client.ID {
+		state.cluster.Player.ContextURI = ""
+	}
 	state.cluster.Active = state.client.ID
 	state.mu.Unlock()
 	position := time.Duration(-1)
@@ -659,6 +663,9 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	state.applying = true
 	a.connectOptions(state.machine.Attributes.Options)
 	a.pl.ApplyConnect(track, position, ref.Paused)
+	if a.playSource.id == "" && cluster.Active == state.client.ID && cluster.Player.Track.URI == track.URI() {
+		a.syncConnectSource(track, cluster.Player.ContextURI)
+	}
 	a.connectQueue(ref.Index)
 	state.applying = false
 	if wasRemote {
