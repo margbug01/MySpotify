@@ -94,6 +94,7 @@ type app struct {
 	radioStarting                       string               // the radio asked for its first songs, or ""
 	played                              []spotify.Track      // the songs Vinyl played, the latest first
 	playedFrom                          []spotify.HomeItem   // the lists, artists and podcasts Vinyl played them from
+	searches                            []string             // the listener's searches, the latest first
 	queuedFrom                          *queued              // what the queue was played from, until it plays
 	recentLists                         []spotify.Playlist   // what the listener played in Spotify's apps
 	recentArtists                       []spotify.ArtistCard
@@ -442,6 +443,7 @@ func Run() error {
 		a.serveScripts()
 		a.applyHotkeys()
 		a.played, a.playedFrom = loadPlayed()
+		a.searches = loadSearches()
 		a.volume = a.settings.Volume
 		a.syncLocalVolume(a.volume)
 		a.pl.SetVolume(a.volume)
