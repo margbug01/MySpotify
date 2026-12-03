@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
 
@@ -27,11 +28,9 @@ var (
 	homeSectionItems = spotify.HomeSectionItems
 )
 
-// Spotify's green, of its play buttons, which take a black icon.
-var (
-	spotifyGreen      = ui.Hex("#1ed760")
-	spotifyGreenHover = ui.Hex("#3be477")
-)
+// homeBarsRate caps the home shortcut wave animation to 30 fps so it looks
+// smooth without waking high-refresh displays on every frame.
+const homeBarsRate = 30
 
 // homeCardMin is how narrow a card of the home page gets, without its
 // padding.
@@ -224,12 +223,21 @@ func (a *app) shortcutTile(c *ui.Context, it *spotify.HomeItem) (ui.Color, bool)
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 140 * time.Millisecond}))
 	var tint ui.Color
+	ours, playing := a.itemPlayback(it)
 	b.Children(func() {
 		ui.Box(c).Size(56, 56).Shrink(0).Radius(6).Shadow(0, 4, 12, -4, a.pal.cardShade).Children(func() {
 			tint = a.itemArt(c, it, 120, 6)
 		})
 		ui.Text(c, name).FontSize(14).FontWeight(700).MaxLines(2).LineHeight(1.3).Grow(1).Shrink(1).MinWidth(0)
-		a.greenPlay(c, ui.ButtonBase(c.Key("play")).Shrink(0), it, 32, hovered)
+		slot := ui.Box(c.Key("status")).Size(32, 32).Shrink(0).Center()
+		showBars := playing && !hovered
+		barsAlpha := slot.AnimateTo("bars", b2f(showBars), ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseInOut, NonMotion: true})
+		slot.Children(func() {
+			if barsAlpha > 0.01 {
+				a.homePlayingBars(c, barsAlpha)
+			}
+			a.homePlayButton(c, ui.ButtonBase(c.Key("play")).Absolute().Top(0).Left(0), it, 32, hovered, ours, playing)
+		})
 	})
 	if b.Clicked() {
 		a.openItem(it)
@@ -370,7 +378,7 @@ func (a *app) sectionPage(c *ui.Context) {
 
 // homeCard is a card of a section, as Spotify's: a cover, round for an
 // artist, its name and a line or two about it; pointed at, its background
-// lightens and a green play button rises over the cover.
+// lightens and an accent play/pause button rises over the cover.
 func (a *app) homeCard(c *ui.Context, it *spotify.HomeItem) {
 	p := a.pal
 	name := itemName(it)
@@ -378,6 +386,7 @@ func (a *app) homeCard(c *ui.Context, it *spotify.HomeItem) {
 	// the cover down beside a taller card.
 	card := ui.ButtonBase(c).Column().Gap(4).Padding(12).Radius(8).AlignItems(ui.Stretch).Justify(ui.Start).FocusRing(false).Label(name)
 	hovered := card.Hovered()
+	ours, playing := a.itemPlayback(it)
 	bg := p.text.Alpha(0)
 	if hovered {
 		bg = p.text.Alpha(0.06)
@@ -390,7 +399,7 @@ func (a *app) homeCard(c *ui.Context, it *spotify.HomeItem) {
 		}
 		ui.Box(c).AspectRatio(1).Radius(radius).Margin(0, 0, 6, 0).Shadow(0, 8, 22, -8, p.cardShade).Children(func() {
 			a.itemArt(c, it, 400, radius)
-			a.greenPlay(c, ui.ButtonBase(c.Key("play")).Absolute().Bottom(8).Right(8), it, 46, hovered)
+			a.homePlayButton(c, ui.ButtonBase(c.Key("play")).Absolute().Bottom(8).Right(8), it, 46, hovered || playing, ours, playing)
 		})
 		ui.Text(c, name).FontSize(14).FontWeight(600).SingleLine()
 		if note := a.itemNote(it, c.Now()); note != "" {
@@ -428,24 +437,54 @@ func likedArt(c *ui.Context, radius, icon float32) {
 		Children(func() { ui.Icon(c, iconHeartFill).Size(icon, icon) })
 }
 
-// greenPlay makes b Spotify's play button, which plays it: it rises into
-// view as shown turns true.
-func (a *app) greenPlay(c *ui.Context, b ui.Element, it *spotify.HomeItem, size float32, shown bool) {
-	b.Size(size, size).Radius(999).Center().FocusRing(false).Label(l10n.T("播放")).TextColor(ui.RGB(0, 0, 0)).
+// homePlayingBars draws the four bottom-aligned accent equalizer bars on a
+// playing home shortcut tile, throttled to homeBarsRate and still under Reduce
+// Motion.
+func (a *app) homePlayingBars(c *ui.Context, opacity float32) {
+	color := a.pal.accent
+	still := c.Preferences().ReduceMotion
+	ui.Box(c).Size(16, 15).Opacity(clamp01(opacity)).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+		if still {
+			drawStaticBars(p, r, color)
+			return
+		}
+		lv, live := a.pl.Levels()
+		a.homeBars.step(p.Now(), lv, live)
+		drawBottomBars(p, r, &a.homeBars, 4, color, 3)
+		if live || a.homeBars.group(0, player.Bands) > 0.01 {
+			p.AnimationFrameRate(homeBarsRate)
+		}
+	})
+}
+
+// homePlayButton styles b as the accent circular play/pause button on a home
+// tile or card: it rises into view as shown turns true and toggles playback
+// when it is already active.
+func (a *app) homePlayButton(c *ui.Context, b ui.Element, it *spotify.HomeItem, size float32, shown, ours, playing bool) {
+	label := l10n.T("播放")
+	if playing {
+		label = l10n.T("暂停")
+	}
+	b.Size(size, size).Radius(999).Center().FocusRing(false).Label(label).TextColor(a.pal.onAccent).
 		Shadow(0, 8, 16, -6, ui.RGBA(0, 0, 0, 0.35))
-	fill := spotifyGreen
-	pose := ui.Pose{Fade: 1, Scale: 1, Y: 8}
+	fill := a.pal.accent
+	pose := ui.Pose{Fade: 1, Scale: 0.9, Y: 6}
 	if shown || b.Hovered() {
 		pose = ui.Pose{Scale: 1}
 		if b.Hovered() {
-			fill, pose.Scale = spotifyGreenHover, 1.05
+			fill = a.pal.accent.Mix(ui.RGB(255, 255, 255), 0.12)
+			pose.Scale = 1.05
 		}
 	}
-	b.Background(fill)
+	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond}))
 	b.AnimatePose(pose, ui.Snappy)
-	b.Children(func() { ui.Icon(c, iconPlay).Size(size*0.38, size*0.38).Margin(0, 0, 0, size*0.04) })
+	b.Children(func() { playPause(c, b, playing, size*0.42) })
 	if b.Clicked() {
-		a.playItem(it)
+		if ours {
+			a.pl.TogglePlay()
+		} else {
+			a.playItem(it)
+		}
 	}
 }
 

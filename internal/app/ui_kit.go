@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -139,6 +140,61 @@ func pillButton(c *ui.Context, icon *ui.SVG, label string, bg, fg ui.Color) ui.E
 			ui.Icon(c, icon).Size(14, 14)
 		}
 		ui.Text(c, label).FontSize(14).FontWeight(600).SingleLine()
+	})
+	return b
+}
+
+// playPillButton is the primary rounded play/pause button of an album,
+// playlist, artist or track header: its icon and label crossfade smoothly as
+// playback toggles.
+func playPillButton(c *ui.Context, playing bool, bg, fg ui.Color) ui.Element {
+	return playPillButtonLabeled(c, playing, l10n.T("播放"), l10n.T("暂停"), bg, fg)
+}
+
+func playPillButtonLabeled(c *ui.Context, playing bool, playLabel, pauseLabel string, bg, fg ui.Color) ui.Element {
+	activeLabel := playLabel
+	if playing {
+		activeLabel = pauseLabel
+	}
+	b := ui.ButtonBase(c).Height(36).PaddingX(18).Gap(8).Radius(999).AlignItems(ui.Center).TextColor(fg).Label(activeLabel)
+	fill := bg
+	if b.Hovered() {
+		fill = bg.Mix(ui.RGB(255, 255, 255), 0.12)
+	}
+	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond}))
+	pose := ui.Pose{}
+	if b.Pressed() {
+		pose.Scale = 0.96
+	}
+	b.AnimatePose(pose, ui.Snappy)
+	t := b.AnimateTo("label", b2f(playing), ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseInOut, NonMotion: true})
+	wPlay, hPlay := c.MeasureText(0, ui.Span{Text: playLabel, Size: 14, Weight: 600})
+	wPause, hPause := c.MeasureText(0, ui.Span{Text: pauseLabel, Size: 14, Weight: 600})
+	wPlay = float32(math.Ceil(float64(wPlay))) + 1
+	wPause = float32(math.Ceil(float64(wPause))) + 1
+	labelW := wPlay + (wPause-wPlay)*clamp01(t)
+	labelH := max(hPlay, hPause)
+	still := c.Preferences().ReduceMotion
+	b.Children(func() {
+		playPause(c, b, playing, 14)
+		ui.Box(c).Size(labelW, labelH).Children(func() {
+			for _, item := range []struct {
+				text  string
+				shown float32
+				dir   float32
+			}{{playLabel, 1 - t, -1}, {pauseLabel, t, 1}} {
+				if item.shown <= 0.01 {
+					continue
+				}
+				el := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Opacity(clamp01(item.shown))
+				if !still && item.shown < 0.999 {
+					el.Translate(0, item.dir*(1-item.shown)*5)
+				}
+				el.Children(func() {
+					ui.Text(c, item.text).FontSize(14).FontWeight(600).SingleLine()
+				})
+			}
+		})
 	})
 	return b
 }
@@ -288,6 +344,34 @@ func drawBars(p *ui.Painter, r ui.Rect, st *barState, n int, color ui.Color, min
 		h := max(minH, min(r.H, r.H*v))
 		x := r.X + float32(i)*(w+gap)
 		p.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: w, H: h}, color, w/2)
+	}
+}
+
+// drawBottomBars draws n bottom-aligned equalizer bars in r, matching
+// Spotify's playing indicator on home shortcut tiles.
+func drawBottomBars(p *ui.Painter, r ui.Rect, st *barState, n int, color ui.Color, minH float32) {
+	gap := r.W / float32(n) * 0.35
+	w := (r.W - gap*float32(n-1)) / float32(n)
+	per := player.Bands / n
+	for i := range n {
+		v := st.group(i*per, (i+1)*per)
+		v = v * v * 1.15
+		h := max(minH, min(r.H, r.H*v))
+		x := r.X + float32(i)*(w+gap)
+		p.Fill(ui.Rect{X: x, Y: r.Y + r.H - h, W: w, H: h}, color, w/2)
+	}
+}
+
+// drawStaticBars draws a still four-bar playing indicator for Reduce Motion.
+func drawStaticBars(p *ui.Painter, r ui.Rect, color ui.Color) {
+	heights := [4]float32{0.78, 0.36, 0.92, 0.56}
+	n := len(heights)
+	gap := r.W / float32(n) * 0.35
+	w := (r.W - gap*float32(n-1)) / float32(n)
+	for i, frac := range heights {
+		h := max(3, r.H*frac)
+		x := r.X + float32(i)*(w+gap)
+		p.Fill(ui.Rect{X: x, Y: r.Y + r.H - h, W: w, H: h}, color, w/2)
 	}
 }
 

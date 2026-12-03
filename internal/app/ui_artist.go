@@ -177,8 +177,13 @@ func (a *app) artistHeader(c *ui.Context, pg *spotify.ArtistPage) {
 	}
 	ui.Row(c).Gap(10).Children(func() {
 		if len(pg.TopTracks) > 0 {
-			if pillButton(c.Key("play"), iconPlay, l10n.T("播放"), p.accent, p.onAccent).Clicked() {
-				a.playFrom(spotify.HomeItem{Artist: &pg.ArtistCard}, pg.TopTracks, a.playStart(pg.TopTracks))
+			ours, playing := a.sourcePlayback(artistURI(pg.ID))
+			if playPillButton(c.Key("play"), playing, p.accent, p.onAccent).Clicked() {
+				if ours {
+					a.pl.TogglePlay()
+				} else {
+					a.playFrom(spotify.HomeItem{Artist: &pg.ArtistCard}, pg.TopTracks, a.playStart(pg.TopTracks))
+				}
 			}
 			a.shuffleSwitch(c)
 			label := l10n.T("电台")
