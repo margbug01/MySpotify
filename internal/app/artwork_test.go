@@ -86,3 +86,53 @@ func TestArtCacheDropsUnusedCovers(t *testing.T) {
 		t.Error("dropped a cover asked for every minute")
 	}
 }
+
+// shrink matches generic At().RGBA() sampling across RGBA, NRGBA (with alpha)
+// and YCbCr images, and blurImage preserves dimensions with opaque pixels.
+func TestShrinkAndBlurConcreteTypes(t *testing.T) {
+	type genericImg struct{ image.Image }
+	rgba := image.NewRGBA(image.Rect(0, 0, 96, 96))
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 96, 96))
+	for y := range 96 {
+		for x := range 96 {
+			rgba.SetRGBA(x, y, color.RGBA{uint8(x * 2), uint8(y * 2), 100, 255})
+			nrgba.SetNRGBA(x, y, color.NRGBA{uint8(x * 2), uint8(y * 2), 100, uint8(128 + (x+y)%128)})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	ycbcr, err := jpeg.Decode(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, img := range map[string]image.Image{"rgba": rgba, "nrgba": nrgba, "ycbcr": ycbcr} {
+		got := shrink(img, 24)
+		want := shrink(genericImg{img}, 24)
+		if !bytes.Equal(got.Pix, want.Pix) {
+			t.Errorf("%s: shrink diverged from generic At().RGBA()", name)
+		}
+	}
+	blurred := blurImage(ycbcr)
+	if r := blurred.Bounds(); r.Dx() != 48 || r.Dy() != 48 {
+		t.Fatalf("blurImage bounds = %v, want 48x48", r)
+	}
+	if blurred.Pix[3] != 255 {
+		t.Errorf("blurImage alpha = %d, want 255", blurred.Pix[3])
+	}
+}
+
+// artCache evicts least-recently-used covers once it exceeds artMaxEntries.
+func TestArtCacheLRUCap(t *testing.T) {
+	c := newArtCache(func(func()) {})
+	base := time.Unix(1e9, 0)
+	for i := range artMaxEntries + 20 {
+		key := "k-" + string(rune('a'+i%26)) + "-" + time.Duration(i).String()
+		c.art[key] = &artwork{used: base.Add(time.Duration(i) * time.Second)}
+	}
+	c.evictLRU()
+	if len(c.art) != artMaxEntries {
+		t.Fatalf("len(c.art) = %d, want %d", len(c.art), artMaxEntries)
+	}
+}

@@ -175,14 +175,41 @@ func stageNextFrame(c *ui.Context, lines []lyrics.Line, cur int, pos time.Durati
 	c.After(wait)
 }
 
+type stageShapeCache struct {
+	at     time.Duration
+	f      float32
+	text   string
+	shapes []wordShape
+}
+
+var (
+	stageJustify = [3]ui.Align{ui.Start, ui.Center, ui.End}
+	stageLift    = [3]float32{-0.14, 0, 0.12}
+)
+
+// stageShapesCached returns cached wordShapes for l at font size f, avoiding
+// 60-120 Hz MeasureText and slice allocations on every animation frame.
+func (a *app) stageShapesCached(c *ui.Context, l *lyrics.Line, f float32) []wordShape {
+	for i := range a.stageShapes {
+		sc := &a.stageShapes[i]
+		if sc.shapes != nil && sc.at == l.At && sc.f == f && sc.text == l.Text && len(sc.shapes) == len(l.Words) {
+			return sc.shapes
+		}
+	}
+	shapes := stageShapes(c, l, f)
+	a.stageShapes[1] = a.stageShapes[0]
+	a.stageShapes[0] = stageShapeCache{at: l.At, f: f, text: l.Text, shapes: shapes}
+	return shapes
+}
+
 // stageLine shows the words of l as they are at pos, the whole line at
 // opacity fade.
 func (a *app) stageLine(c *ui.Context, l *lyrics.Line, pos time.Duration, f, w, h, fade float32, accent ui.Color) {
 	seed := float64(l.At / time.Millisecond)
-	shapes := stageShapes(c, l, f)
+	shapes := a.stageShapesCached(c, l, f)
 	// Where the line sits: to one side or the middle, a little up or down.
-	justify := []ui.Align{ui.Start, ui.Center, ui.End}[int(seed)%3]
-	lift := []float32{-0.14, 0, 0.12}[int(seed*2)%3] * h
+	justify := stageJustify[int(seed)%3]
+	lift := stageLift[int(seed*2)%3] * h
 
 	ui.Row(c.Key(l.At)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, w*0.1).
 		Wrap().Justify(justify).AlignContent(ui.Center).AlignItems(ui.Center).Translate(0, lift).
@@ -232,13 +259,11 @@ func (a *app) stageWord(c *ui.Context, word lyrics.Word, s wordShape, pos time.D
 	box := ui.Box(c).MarginEnd(s.margin).Translate(x, y).Rotate(rotate).Scale(scale, scale).Opacity(opacity)
 	box.Children(func() {
 		text := ui.Text(c.Key("body"), word.Text).FontSize(f).FontWeight(800).NoWrap().TextColor(color)
-		if blur > 0.3 {
+		if blur > 0.5 {
 			text.Blur(blur)
 		}
 		if glow > 0.01 {
-			// The glow: the word again, in light, blurred around it.
-			ui.Text(c.Key("glow"), word.Text).Absolute().Top(0).Left(0).FontSize(f).FontWeight(800).NoWrap().
-				TextColor(accent.Alpha(0.85 * glow)).Blur(f * 0.2).PassThrough()
+			text.TextShadow(0, 0, f*0.28, accent.Alpha(0.85*glow))
 		}
 	})
 }

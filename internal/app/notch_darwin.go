@@ -2,7 +2,11 @@
 
 package app
 
-import "github.com/ebitengine/purego/objc"
+import (
+	"time"
+
+	"github.com/ebitengine/purego/objc"
+)
 
 type nsPoint struct{ X, Y float64 }
 type nsSize struct{ W, H float64 }
@@ -109,26 +113,65 @@ func windowFrame(handle uintptr) (x, y, w, h float64) {
 	return f.Origin.X, f.Origin.Y, f.Size.W, f.Size.H
 }
 
+// Shared coalesced pointer monitor: avoids registering duplicate global NSEvent
+// monitors (for Notch + Desk Lyrics) and throttles 125-1000 Hz mouse moves to ~30 Hz.
+var pointerWatcher struct {
+	nextID  int
+	clients map[int]func()
+	g, l    objc.ID
+	global  objc.Block
+	local   objc.Block
+	last    time.Time
+}
+
+func dispatchPointerWatch() {
+	now := time.Now()
+	if now.Sub(pointerWatcher.last) < 33*time.Millisecond {
+		return
+	}
+	pointerWatcher.last = now
+	for _, fn := range pointerWatcher.clients {
+		fn()
+	}
+}
+
 // watchPointer calls fn on the main thread as the pointer moves, over this
 // app's windows or another's, until stop is called.
 func watchPointer(fn func()) (stop func(), ok bool) {
-	// mouse moved, and left, right and other mouse dragged
-	const mask = uint64(1<<5 | 1<<6 | 1<<7 | 1<<27)
-	events := objc.ID(objc.GetClass("NSEvent"))
-	global := objc.NewBlock(func(_ objc.Block, _ objc.ID) { fn() })
-	local := objc.NewBlock(func(_ objc.Block, ev objc.ID) objc.ID { fn(); return ev })
-	g := events.Send(objc.RegisterName("addGlobalMonitorForEventsMatchingMask:handler:"), mask, global)
-	l := events.Send(objc.RegisterName("addLocalMonitorForEventsMatchingMask:handler:"), mask, local)
-	g.Send(objc.RegisterName("retain"))
-	l.Send(objc.RegisterName("retain"))
+	if pointerWatcher.clients == nil {
+		pointerWatcher.clients = map[int]func(){}
+	}
+	if len(pointerWatcher.clients) == 0 {
+		// mouse moved, and left, right and other mouse dragged
+		const mask = uint64(1<<5 | 1<<6 | 1<<7 | 1<<27)
+		events := objc.ID(objc.GetClass("NSEvent"))
+		pointerWatcher.global = objc.NewBlock(func(_ objc.Block, _ objc.ID) { dispatchPointerWatch() })
+		pointerWatcher.local = objc.NewBlock(func(_ objc.Block, ev objc.ID) objc.ID { dispatchPointerWatch(); return ev })
+		pointerWatcher.g = events.Send(objc.RegisterName("addGlobalMonitorForEventsMatchingMask:handler:"), mask, pointerWatcher.global)
+		pointerWatcher.l = events.Send(objc.RegisterName("addLocalMonitorForEventsMatchingMask:handler:"), mask, pointerWatcher.local)
+		pointerWatcher.g.Send(objc.RegisterName("retain"))
+		pointerWatcher.l.Send(objc.RegisterName("retain"))
+	}
+	pointerWatcher.nextID++
+	id := pointerWatcher.nextID
+	pointerWatcher.clients[id] = fn
+	active := pointerWatcher.g != 0 && pointerWatcher.l != 0
 	return func() {
-		for _, m := range []objc.ID{g, l} {
-			if m != 0 {
-				events.Send(objc.RegisterName("removeMonitor:"), m)
-				m.Send(objc.RegisterName("release"))
-			}
+		if _, exists := pointerWatcher.clients[id]; !exists {
+			return
 		}
-		global.Release()
-		local.Release()
-	}, g != 0 && l != 0
+		delete(pointerWatcher.clients, id)
+		if len(pointerWatcher.clients) == 0 {
+			events := objc.ID(objc.GetClass("NSEvent"))
+			for _, m := range []objc.ID{pointerWatcher.g, pointerWatcher.l} {
+				if m != 0 {
+					events.Send(objc.RegisterName("removeMonitor:"), m)
+					m.Send(objc.RegisterName("release"))
+				}
+			}
+			pointerWatcher.g, pointerWatcher.l = 0, 0
+			pointerWatcher.global.Release()
+			pointerWatcher.local.Release()
+		}
+	}, active
 }

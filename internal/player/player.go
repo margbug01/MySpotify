@@ -60,10 +60,13 @@ type Player struct {
 	Cache  *Cache
 	NewWeb func() (*Web, error)
 	// Video plays music videos, made by NewVideo the first time one plays.
-	Video    *Web
-	NewVideo func() (*Web, error)
-	idle     *time.Timer
-	idleGen  int
+	Video          *Web
+	NewVideo       func() (*Web, error)
+	idle           *time.Timer
+	idleGen        int
+	videoIdleTimer *time.Timer
+	videoIdleGen   int
+	aheadTimer     *time.Timer
 	// Leads, if set, returns how far the listener has the music video of
 	// a song run ahead of it, where they set it (VideoLead).
 	Leads func(id string) (time.Duration, bool)
@@ -1288,8 +1291,12 @@ func (p *Player) Levels() ([Bands]float32, bool) {
 	return lv, true
 }
 
+// videoIdleDelay is how long a music video WebView stays alive after switching
+// back to audio playback before being closed to reclaim its WebKit/GPU memory.
+var videoIdleDelay = 30 * time.Second
+
 func (p *Player) updateIdle() {
-	if p.Web == nil || p.playing || p.loading {
+	if (p.Web == nil && p.Video == nil) || p.playing || p.loading {
 		if p.idle != nil {
 			p.idle.Stop()
 			p.idle = nil
@@ -1307,8 +1314,44 @@ func (p *Player) updateIdle() {
 	})
 }
 
+func (p *Player) updateVideoIdle() {
+	if p.Video == nil || p.showsVideo || p.loading {
+		if p.videoIdleTimer != nil {
+			p.videoIdleTimer.Stop()
+			p.videoIdleTimer = nil
+		}
+		p.videoIdleGen++
+		return
+	}
+	if p.videoIdleTimer != nil {
+		return
+	}
+	p.videoIdleGen++
+	gen := p.videoIdleGen
+	p.videoIdleTimer = time.AfterFunc(videoIdleDelay, func() {
+		p.post(func() {
+			if gen != p.videoIdleGen || p.showsVideo || p.loading {
+				return
+			}
+			p.closeVideo()
+		})
+	})
+}
+
+func (p *Player) closeVideo() {
+	if p.videoIdleTimer != nil {
+		p.videoIdleTimer.Stop()
+		p.videoIdleTimer = nil
+	}
+	p.videoIdleGen++
+	if p.Video != nil {
+		p.Video.Close()
+		p.Video = nil
+	}
+}
+
 func (p *Player) releaseIdle(gen int) {
-	if gen != p.idleGen || p.playing || p.loading || p.Web == nil {
+	if gen != p.idleGen || p.playing || p.loading || (p.Web == nil && p.Video == nil) {
 		return
 	}
 	p.pending = p.Position()
@@ -1324,11 +1367,16 @@ func (p *Player) CloseWeb() {
 		p.idle = nil
 	}
 	p.idleGen++
+	if p.aheadTimer != nil {
+		p.aheadTimer.Stop()
+		p.aheadTimer = nil
+	}
 	p.stop()
 	if p.Web != nil {
 		p.Web.Close()
 		p.Web = nil
 	}
+	p.closeVideo()
 }
 
 func (p *Player) stop() {
@@ -1511,6 +1559,7 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		p.out.Play()
 		p.fade.fade(1, fadeIn, nil)
 	}
+	p.updateVideoIdle()
 	p.sync()
 }
 
@@ -1736,19 +1785,29 @@ func (p *Player) mediaAhead() {
 		return
 	}
 	p.upNext.id, p.upNext.m = next.ID, nil
+	if p.aheadTimer != nil {
+		p.aheadTimer.Stop()
+		p.aheadTimer = nil
+	}
 	resolveMedia, web := resolve, p.Web
-	time.AfterFunc(aheadDelay, func() {
+	gen := p.gen
+	p.aheadTimer = time.AfterFunc(aheadDelay, func() {
 		m, err := resolveMedia(next.URI())
 		if err != nil {
 			log.Printf("player: ahead %s: %v", next.URI(), err)
 			return
 		}
+		shouldPrefetch := make(chan bool, 1)
 		p.post(func() {
-			if p.upNext.id == next.ID {
+			match := p.gen == gen && p.upNext.id == next.ID && p.Web == web
+			if match {
 				p.upNext.m, p.upNext.at = m, time.Now()
 			}
+			shouldPrefetch <- match
 		})
-		web.Prefetch(m)
+		if <-shouldPrefetch {
+			web.Prefetch(m)
+		}
 	})
 }
 

@@ -2,6 +2,7 @@ package player
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -19,11 +20,11 @@ import (
 // first plays at once, and the rest while the CDN sends what follows. A
 // segment is ten seconds, so six is a minute of the track at hand before
 // the CDN is needed at all.
-const headSegments = 6
+const headSegments = 3
 
-// maxHeads is how many starts are kept: the next track's, and a few the
+// maxHeads is how many starts are kept: the next track's, and one the
 // queue went past.
-const maxHeads = 3
+const maxHeads = 2
 
 // head is the start of a track's file, fetched before it plays: the page's
 // first requests for the file are answered from it, without the CDN.
@@ -108,7 +109,11 @@ func (w *Web) Prefetch(m *spotify.Media) {
 		wg.Add(1)
 		go func(p headPart) {
 			defer wg.Done()
-			req, err := http.NewRequest(http.MethodGet, source, nil)
+			ctx := w.ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 			if err != nil {
 				ok.Store(false)
 				return
@@ -124,12 +129,10 @@ func (w *Web) Prefetch(m *spotify.Media) {
 				ok.Store(false)
 				return
 			}
-			body, err := io.ReadAll(io.LimitReader(res.Body, p.to-p.from+1))
-			if err != nil || int64(len(body)) != p.to-p.from+1 {
+			if _, err := io.ReadFull(res.Body, data[p.from:p.to+1]); err != nil {
 				ok.Store(false)
 				return
 			}
-			copy(data[p.from:], body)
 			meta.Lock()
 			if meta.total == "" {
 				if _, rest, found := strings.Cut(res.Header.Get("Content-Range"), "/"); found && rest != "" && !strings.ContainsAny(rest, "*") {
@@ -165,7 +168,10 @@ func (w *Web) Prefetch(m *spotify.Media) {
 	w.mu.Lock()
 	w.heads = append(w.heads, &head{source: source, data: data, total: total, ctype: meta.ctype})
 	if len(w.heads) > maxHeads {
-		w.heads = w.heads[len(w.heads)-maxHeads:]
+		drop := len(w.heads) - maxHeads
+		copy(w.heads, w.heads[drop:])
+		clear(w.heads[maxHeads:])
+		w.heads = w.heads[:maxHeads]
 	}
 	w.mu.Unlock()
 }

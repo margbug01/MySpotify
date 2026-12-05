@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -44,7 +45,11 @@ func (a *app) saveSession() {
 		saved.Filter, saved.Sort, saved.Desc = a.playSource.filter, a.playSource.sort, a.playSource.desc
 	}
 	b, err := json.Marshal(saved)
-	if err != nil || string(b) == a.savedSession {
+	if err != nil {
+		return
+	}
+	sum := sha256.Sum256(b)
+	if a.hasSavedSession && sum == a.savedSessionHash {
 		return
 	}
 	path, err := sessionPath()
@@ -52,7 +57,8 @@ func (a *app) saveSession() {
 		return
 	}
 	if os.WriteFile(path+".part", b, 0o600) == nil && os.Rename(path+".part", path) == nil {
-		a.savedSession = string(b)
+		a.savedSessionHash = sum
+		a.hasSavedSession = true
 	}
 }
 
@@ -106,7 +112,8 @@ func (a *app) restoreSession() {
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
-	a.savedSession = string(b)
+	a.savedSessionHash = sha256.Sum256(b)
+	a.hasSavedSession = true
 	a.pl.Restore(s.Session)
 	if s.Source != "" && a.pl.Current() != nil {
 		a.setPlaySource(s.Source, a.pl.Queue(), s.Filter, s.Sort, s.Desc)

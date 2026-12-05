@@ -71,6 +71,16 @@ func Mirrors(fileID string) ([]string, error) {
 				delete(mirrors, k)
 			}
 		}
+		for len(mirrors) > 128 {
+			var oldestKey string
+			var oldestAt time.Time
+			for k, e := range mirrors {
+				if oldestKey == "" || e.at.Before(oldestAt) {
+					oldestKey, oldestAt = k, e.at
+				}
+			}
+			delete(mirrors, oldestKey)
+		}
 	}
 	mirrorMu.Unlock()
 	return v.URLs, nil

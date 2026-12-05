@@ -2,7 +2,6 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -137,16 +136,17 @@ func (a *app) heardNow() {
 // cut short by a crash, is passed over.
 func readPlays(path string) ([]playNote, error) {
 	playsMu.Lock()
-	b, err := os.ReadFile(path)
-	playsMu.Unlock()
+	defer playsMu.Unlock()
+	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	defer f.Close()
 	var plays []playNote
-	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
 		var n playNote

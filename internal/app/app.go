@@ -119,27 +119,34 @@ type app struct {
 	sectionAll    map[string][]spotify.HomeItem    // all of a section's cards, by its URI
 	homeTint      ui.Color                         // the color over the top of the home page
 
-	playlists map[string]*spotify.Playlist
-	loadingPl map[string]bool
-	plErr     map[string]string
+	playlists  map[string]*spotify.Playlist
+	plOrderLRU []string
+	loadingPl  map[string]bool
+	plErr      map[string]string
 
 	artists    map[string]*spotify.ArtistPage
+	arOrderLRU []string
 	loadingAr  map[string]bool
 	arErr      map[string]string
 	loadingRel map[string]bool // an artist's releases of a kind, all asked for
 
-	tracks    map[string]*spotify.TrackPage
-	loadingTr map[string]bool
-	trErr     map[string]string
+	tracks     map[string]*spotify.TrackPage
+	trOrderLRU []string
+	loadingTr  map[string]bool
+	trErr      map[string]string
 
-	credits   map[string]*spotify.Credits // who made a track, by its ID
-	loadingCr map[string]bool
-	crErr     map[string]string
-	creditsOf creditsDialog // whose credits the dialog shows
+	credits    map[string]*spotify.Credits // who made a track, by its ID
+	crOrderLRU []string
+	loadingCr  map[string]bool
+	crErr      map[string]string
+	creditsOf  creditsDialog // whose credits the dialog shows
 
-	cats      []spotify.Category               // the tiles of the browse page
-	catPages  map[string]*spotify.CategoryPage // by URI
-	users     map[string]*spotify.UserPage     // profiles, by username
+	cats        []spotify.Category               // the tiles of the browse page
+	catPages    map[string]*spotify.CategoryPage // by URI
+	catOrderLRU []string
+	users       map[string]*spotify.UserPage // profiles, by username
+	usrOrderLRU []string
+	spotOrder   []route
 	shelfOpen map[string]bool                  // a category's rows shown whole
 	loading   map[string]bool                  // what fetch loads, by key
 	loadErr   map[string]string                // why it did not, by key
@@ -200,6 +207,7 @@ type app struct {
 	barScrub              scrubState
 	npScrub               scrubState
 	backdropCache         backdropCache // the backdrop of Now Playing, as last painted
+	stageShapes           [2]stageShapeCache
 	npArt                 *artwork      // the cover whose colors Now Playing shows
 	npCoverState          coverState    // the cover of Now Playing, as it is tilted and flicked
 	sig                   playerSig
@@ -236,12 +244,13 @@ type app struct {
 	cacheDirErr string          // why the folder chosen for it was not taken
 	upd         updates         // a newer version, looked for and installed
 
-	restored     bool   // playback picked up where it was left
-	accountGen   int    // signed in or out how many times: a sign-in asked before is no one's
-	savedSession string // the session as last kept
-	sessionDue   bool   // a save of the session is due
-	sessionTrack string // the track the session was last kept of
-	homeFile     string // where what the home page shows is kept, "" to keep none
+	restored         bool     // playback picked up where it was left
+	accountGen       int      // signed in or out how many times: a sign-in asked before is no one's
+	savedSessionHash [32]byte // SHA-256 of the session as last kept
+	hasSavedSession  bool
+	sessionDue       bool   // a save of the session is due
+	sessionTrack     string // the track the session was last kept of
+	homeFile         string // where what the home page shows is kept, "" to keep none
 }
 
 // playbackChanged follows what the player did to what plays.
@@ -274,16 +283,24 @@ func (a *app) post(fn func()) {
 	})
 }
 
+// runMain runs fn on the main thread without forcing a window redraw.
+func (a *app) runMain(fn func()) {
+	if a.win == nil {
+		return
+	}
+	mygo.RunOnMain(fn)
+}
+
 func (a *app) redraw() {
 	if a.win != nil {
 		a.win.Invalidate()
 		a.syncDockMenu()
 		a.syncThumbBar()
 	}
-	if a.notch != nil && a.notch.win != nil {
+	if a.notch != nil && a.notch.win != nil && a.notch.win.IsVisible() {
 		a.notch.win.Invalidate()
 	}
-	if a.desk != nil && a.desk.win != nil && a.settings.DeskLyrics {
+	if a.desk != nil && a.desk.win != nil && a.settings.DeskLyrics && a.desk.shown {
 		a.desk.win.Invalidate()
 	}
 }

@@ -121,7 +121,7 @@ func (a *app) playlistCard(c *ui.Context, pl *spotify.Playlist) {
 		}
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() {
-			a.listArt(c, pl, 400, 10)
+			a.listArt(c, pl, 300, 10)
 			a.coverPlayButton(c, pl.ID, hovered)
 		})
 		ui.Text(c, pl.DisplayName()).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
@@ -138,7 +138,10 @@ func (a *app) playlistCard(c *ui.Context, pl *spotify.Playlist) {
 // The cover rounds itself rather than its parent clipping it: a clip moved
 // by a transform, as a card lifting under the pointer, is drawn on the CPU.
 func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
-	bmp := bitmap(a.art.get(spotify.Sized(url, px), false))
+	a.coverFillBitmap(c, bitmap(a.art.get(spotify.Sized(url, px), false)), radius)
+}
+
+func (a *app) coverFillBitmap(c *ui.Context, bmp *ui.Bitmap, radius float32) {
 	box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radius)
 	in := artIn(box, bmp)
 	if in < 1 {
@@ -233,7 +236,7 @@ func (a *app) playlistPage(c *ui.Context) {
 	// playlist they sit at, so that the rows keep the positions they have
 	// there; nil leaves the playlist whole, as when the filter holds
 	// nothing and the sort is off.
-	orig := a.sortedOrder(pl.Tracks, filterTracks(pl.Tracks, a.plFilter))
+	orig := a.playlistOrder(pl.Tracks)
 	var footer func(c *ui.Context)
 	if orig != nil && len(orig) == 0 {
 		footer = func(c *ui.Context) {
@@ -415,8 +418,9 @@ func (a *app) sortButton(c *ui.Context, pl *spotify.Playlist) {
 // the filter and the sort stay as they were: a long list is not sorted
 // again with every frame.
 type sortCache struct {
-	of  sortedOf
-	out []int
+	valid bool
+	of    sortedOf
+	out   []int
 }
 
 // sortedOf is what an order was worked out for.
@@ -428,16 +432,22 @@ type sortedOf struct {
 	desc   bool
 }
 
-// sortedOrder puts the tracks in the order the sort asks, among the matches
-// of the filter, orig, which nil makes all of them. With no sort it returns
-// orig itself.
-func (a *app) sortedOrder(tracks []spotify.Track, orig []int) []int {
-	if a.plSort == sortNone || len(tracks) < 2 || (orig != nil && len(orig) < 2) {
-		return orig
+// playlistOrder returns the filtered and sorted track indexes for tracks,
+// caching both filter and sort results across frames while inputs hold.
+func (a *app) playlistOrder(tracks []spotify.Track) []int {
+	if len(tracks) == 0 {
+		return filterTracks(tracks, a.plFilter)
+	}
+	if a.plFilter == "" && a.plSort == sortNone {
+		return nil
 	}
 	of := sortedOf{&tracks[0], len(tracks), a.plFilter, a.plSort, a.plDesc}
-	if a.plOrder.out == nil || a.plOrder.of != of {
-		a.plOrder = sortCache{of, sortTracks(tracks, orig, a.plSort, a.plDesc)}
+	if !a.plOrder.valid || a.plOrder.of != of {
+		orig := filterTracks(tracks, a.plFilter)
+		if a.plSort != sortNone && len(tracks) >= 2 && (orig == nil || len(orig) >= 2) {
+			orig = sortTracks(tracks, orig, a.plSort, a.plDesc)
+		}
+		a.plOrder = sortCache{true, of, orig}
 	}
 	return a.plOrder.out
 }
@@ -796,20 +806,52 @@ func filterTracks(tracks []spotify.Track, query string) []int {
 	return out
 }
 
+func foldRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}
+	return unicode.ToLower(r)
+}
+
 // containsFold reports whether term, folded, shows in s as a run, case
 // aside. s folds as its runes pass, without a copy of it. Term is never
 // empty, the words of a query being all that Fields lets through.
 func containsFold(s string, term []rune) bool {
-	for start := range s {
-		j := 0
-		for _, r := range s[start:] {
-			if unicode.ToLower(r) != term[j] {
-				break
-			}
-			if j++; j == len(term) {
+	first := term[0]
+	for start := 0; start < len(s); {
+		var r rune
+		var w int
+		if b := s[start]; b < utf8.RuneSelf {
+			r, w = rune(b), 1
+		} else {
+			r, w = utf8.DecodeRuneInString(s[start:])
+		}
+		if foldRune(r) == first {
+			if len(term) == 1 {
 				return true
 			}
+			j := 1
+			for pos := start + w; pos < len(s); {
+				var r2 rune
+				var w2 int
+				if b := s[pos]; b < utf8.RuneSelf {
+					r2, w2 = rune(b), 1
+				} else {
+					r2, w2 = utf8.DecodeRuneInString(s[pos:])
+				}
+				if foldRune(r2) != term[j] {
+					break
+				}
+				if j++; j == len(term) {
+					return true
+				}
+				pos += w2
+			}
 		}
+		start += w
 	}
 	return false
 }
@@ -858,12 +900,17 @@ func (a *app) rowItems(tracks []spotify.Track, pid string, at int, key string) f
 // nowPlayingBars dance in the row of the track playing.
 func (a *app) nowPlayingBars(c *ui.Context) {
 	color := a.pal.accent
+	still := c.Preferences().ReduceMotion
 	ui.Box(c).Size(16, 14).Draw(func(p *ui.Painter, r ui.Rect) {
+		if still {
+			drawStaticBars(p, r, color)
+			return
+		}
 		lv, live := a.pl.Levels()
 		a.rowBars.step(p.Now(), lv, live)
 		drawBars(p, r, &a.rowBars, 4, color, 2.5)
 		if live || a.rowBars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
+			p.AnimationFrameRate(homeBarsRate)
 		}
 	})
 }

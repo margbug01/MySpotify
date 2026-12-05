@@ -19,6 +19,10 @@ let fadeSecs = 0, leaving = null;
 const ks = typeof location === 'undefined' ? null : /[?&]ks=([^&]*)/.exec(location.search);
 const keySystem = ks ? decodeURIComponent(ks[1]) : 'com.widevine.alpha';
 const videoPage = typeof location !== 'undefined' && /[?&]video=1(&|$)/.test(location.search);
+const HLS_ERROR = 'hlsError';
+const HLS_NET_ERR = 'networkError';
+const HLS_MEDIA_ERR = 'mediaError';
+const HLS_KEY_ERR = 'keySystemError';
 const send = (gen, type, t, msg, seq) => fetch('/event', {
   method: 'POST',
   body: JSON.stringify({ gen, type, t: t || 0, msg: msg || '', seq: seq || 0 }),
@@ -64,13 +68,38 @@ function startOverlap(t) {
 function destroy(t) {
   clearTimeout(t.pauseTimer);
   clearTimeout(t.endTimer);
-  clearInterval(t.watch);
+  stopWatch(t);
   clearInterval(t.ramp);
   t.hls.destroy();
   // Its source joined to the equalizer's filters would keep the element,
   // and every track's before it, alive.
   if (t.src) t.src.disconnect();
   t.a.remove();
+}
+
+function startWatch(t) {
+  if (t.watch || !t.want || t.ending) return;
+  t.watch = setInterval(() => {
+    const position = t.a.currentTime;
+    const moved = position > t.lastTime + 0.001;
+    t.lastTime = position;
+    const duration = t.a.duration;
+    const tail = Number.isFinite(duration) && duration > 0 && position >= duration - 0.25 && position <= duration + 0.25;
+    const buffered = t.a.buffered;
+    const complete = buffered.length > 0 && buffered.start(buffered.length - 1) <= position && buffered.end(buffered.length - 1) >= duration - 0.05;
+    if (!t.want || t.ending || !t.heard || t.a.paused || t.a.seeking || t.a.error || !tail || !complete || moved) {
+      t.still = 0;
+      return;
+    }
+    if (++t.still >= 4) t.finish('tail stalled');
+  }, 1000);
+}
+
+function stopWatch(t) {
+  if (t.watch) {
+    clearInterval(t.watch);
+    t.watch = 0;
+  }
 }
 
 // rest stops loading what plays once it has been paused half a minute; wake
@@ -113,7 +142,7 @@ let certificate = null;
 function nativeFairPlay(gen, a) {
   const handlers = [];
   let session = null;
-  const fail = (details, code) => handlers.forEach((h) => h(Hls.Events.ERROR, { fatal: true, type: Hls.ErrorTypes.KEY_SYSTEM_ERROR, details, response: code ? { code } : undefined }));
+  const fail = (details, code) => handlers.forEach((h) => h(HLS_ERROR, { fatal: true, type: HLS_KEY_ERR, details, response: code ? { code } : undefined }));
   a.addEventListener('webkitneedkey', async (e) => {
     try {
       if (!certificate) certificate = fetch('/cert?gen=' + gen).then((r) => {
@@ -161,7 +190,7 @@ function nativeFairPlay(gen, a) {
 function native(a, handlers, close) {
   let src = '';
   return {
-    on(name, fn) { if (name === Hls.Events.ERROR) handlers.push(fn); },
+    on(name, fn) { if (name === HLS_ERROR) handlers.push(fn); },
     loadSource(s) { src = s; if (a.src) a.src = s; },
     attachMedia() { a.src = src; },
     // The element loads on its own, and stops while paused.
@@ -191,6 +220,9 @@ function native(a, handlers, close) {
 // past it, and leaves anything below alone.
 const eqHz = [60, 150, 400, 1000, 2400, 15000];
 const eqProbeHz = Float32Array.from({ length: 256 }, (_, i) => 20 * Math.pow(1000, i / 255));
+const eqTotal = new Float32Array(eqProbeHz.length);
+const eqMag = new Float32Array(eqProbeHz.length);
+const eqPhase = new Float32Array(eqProbeHz.length);
 let eq = null;
 function eqFilters(ctx) {
   return eqHz.map((f, i) => {
@@ -201,22 +233,29 @@ function eqFilters(ctx) {
   });
 }
 function eqAttach(t) {
-  if (!eq || t.src) return;
+  if (!eq || !eq.active || t.src) return;
   try {
     t.src = eq.ctx.createMediaElementSource(t.a);
     t.src.connect(eq.pre);
   } catch {}
 }
+function eqSuspend() {
+  if (eq && eq.ctx.state === 'running') eq.ctx.suspend().catch(() => {});
+}
+function eqResume() {
+  if (eq && eq.active && eq.ctx.state === 'suspended') eq.ctx.resume().catch(() => {});
+}
 // eqPeak is the curve's highest gain, as a factor.
 function eqPeak(gains) {
-  const total = new Float32Array(eqProbeHz.length).fill(1);
-  const mag = new Float32Array(eqProbeHz.length), phase = new Float32Array(eqProbeHz.length);
+  eqTotal.fill(1);
   eq.probes.forEach((b, i) => {
     b.gain.value = gains[i] || 0;
-    b.getFrequencyResponse(eqProbeHz, mag, phase);
-    for (let k = 0; k < mag.length; k++) total[k] *= mag[k];
+    b.getFrequencyResponse(eqProbeHz, eqMag, eqPhase);
+    for (let k = 0; k < eqMag.length; k++) eqTotal[k] *= eqMag[k];
   });
-  return Math.max(1, ...total);
+  let peak = 1;
+  for (let k = 0; k < eqTotal.length; k++) if (eqTotal[k] > peak) peak = eqTotal[k];
+  return peak;
 }
 
 window.vinyl = {
@@ -237,15 +276,21 @@ window.vinyl = {
       pre.connect(filters[0]);
       filters.forEach((b, i) => b.connect(filters[i + 1] || limit));
       limit.connect(ctx.destination);
-      eq = { ctx, pre, filters, limit, probes: eqFilters(ctx) };
+      eq = { ctx, pre, filters, limit, probes: eqFilters(ctx), active: false, offTimer: 0 };
     }
+    clearTimeout(eq.offTimer);
+    eq.active = !!gains;
     // Gains glide over a few milliseconds: set at once, as a point is
     // dragged, each step clicked.
     const now = eq.ctx.currentTime;
     eq.filters.forEach((b, i) => b.gain.setTargetAtTime(gains ? gains[i] || 0 : 0, now, 0.01));
     eq.pre.gain.setTargetAtTime(gains ? 1 / eqPeak(gains) : 1, now, 0.01);
-    eq.ctx.resume();
-    if (cur) eqAttach(cur);
+    if (eq.active) {
+      if (cur) eqAttach(cur);
+      if (cur && cur.want) eqResume();
+    } else {
+      eq.offTimer = setTimeout(() => { if (eq && !eq.active) eqSuspend(); }, 60);
+    }
   },
   // kind is 'file' for a file that plays as it is, an episode's where its
   // podcast keeps it: no manifest, no key system.
@@ -274,11 +319,13 @@ window.vinyl = {
     });
     // tries counts the recoveries, two at most; want is whether to play;
     // asked is how many times Vinyl had asked to play or pause.
-    const t = { gen, a, hls, seek: null, tries: 0, want: false, asked: 0, endSeq: 0, ending: false, lastTime: 0, still: 0, heard: false, near: false, lead: lead > 0 ? lead : 0, level: lead > 0 ? 0 : 1 };
+    const t = { gen, a, hls, seek: null, tries: 0, want: false, asked: 0, endSeq: 0, ending: false, lastTime: 0, lastSent: 0, still: 0, heard: false, near: false, watch: 0, finish: null, lead: lead > 0 ? lead : 0, level: lead > 0 ? 0 : 1 };
     eqAttach(t);
     const finish = (reason) => {
       if (cur !== t || t.ending) return;
       t.ending = true;
+      stopWatch(t);
+      if (!leaving) eqSuspend();
       const seq = ++t.endSeq;
       const report = async () => {
         if (cur !== t || !t.ending || t.endSeq !== seq) return;
@@ -294,20 +341,7 @@ window.vinyl = {
       };
       report();
     };
-    t.watch = setInterval(() => {
-      const position = a.currentTime;
-      const moved = position > t.lastTime + 0.001;
-      t.lastTime = position;
-      const duration = a.duration;
-      const tail = Number.isFinite(duration) && duration > 0 && position >= duration - 0.25 && position <= duration + 0.25;
-      const buffered = a.buffered;
-      const complete = buffered.length > 0 && buffered.start(buffered.length - 1) <= position && buffered.end(buffered.length - 1) >= duration - 0.05;
-      if (!t.want || t.ending || !t.heard || a.paused || a.seeking || a.error || !tail || !complete || moved) {
-        t.still = 0;
-        return;
-      }
-      if (++t.still >= 4) finish('tail stalled');
-    }, 1000);
+    t.finish = finish;
     // A network or media error is tried again; a licence turned down, or a
     // third error, is reported: Vinyl knows how the licence service answered.
     const fail = (what) => {
@@ -315,7 +349,7 @@ window.vinyl = {
       if (!again) return send(gen, 'error', a.currentTime, what.msg);
       t.tries++;
       send(gen, 'retry', a.currentTime, what.msg);
-      if (what.type === Hls.ErrorTypes.NETWORK_ERROR) {
+      if (what.type === HLS_NET_ERR) {
         // Without the manifest, there is nothing to start loading from.
         if (what.details.startsWith('manifest')) hls.loadSource(src); else hls.startLoad();
       } else {
@@ -323,15 +357,18 @@ window.vinyl = {
         if (t.want) a.play().catch(() => {});
       }
     };
-    hls.on(Hls.Events.ERROR, (e, d) => {
+    hls.on(HLS_ERROR, (e, d) => {
       if (!d.fatal) return;
       const msg = d.type + ' ' + d.details + (d.response && d.response.code ? ' http=' + d.response.code : '');
-      fail({ type: d.type === Hls.ErrorTypes.KEY_SYSTEM_ERROR ? 'licence' : d.type, details: d.details, msg });
+      fail({ type: d.type === HLS_KEY_ERR ? 'licence' : d.type, details: d.details, msg });
     });
     for (const n of ['playing', 'pause', 'waiting', 'seeked']) a.addEventListener(n, () => {
       if (n === 'playing') {
         t.heard = true;
+        t.lastSent = 0;
         takeSystemActions();
+        startWatch(t);
+        eqResume();
         if (cur === t && t.lead) startOverlap(t);
       }
       // WebKit pauses the element itself for the system: the media keys,
@@ -342,6 +379,9 @@ window.vinyl = {
         finishOverlap();
         t.want = false;
         t.still = 0;
+        t.lastSent = 0;
+        stopWatch(t);
+        eqSuspend();
         rest(t);
         return send(gen, 'system-pause', a.currentTime, '', t.asked);
       }
@@ -352,6 +392,8 @@ window.vinyl = {
     a.addEventListener('play', () => {
       if (cur !== t || t.want || a.paused) return;
       t.want = true;
+      startWatch(t);
+      eqResume();
       wake(t);
       send(gen, 'system-play', a.currentTime, '', t.asked);
     });
@@ -359,16 +401,20 @@ window.vinyl = {
       if (leaving === t) finishOverlap();
       else finish('media ended');
     });
-    a.addEventListener('seeking', () => { t.still = 0; t.heard = false; });
+    a.addEventListener('seeking', () => { t.still = 0; t.heard = false; t.lastSent = 0; });
     a.addEventListener('timeupdate', () => {
-      send(gen, 'time', a.currentTime);
+      const now = performance.now();
+      if (now - t.lastSent >= 1000) {
+        t.lastSent = now;
+        send(gen, 'time', a.currentTime);
+      }
       // The song nears its end: Vinyl may start the next one over it.
       if (fadeSecs > 0 && cur === t && t.want && !t.near && !file && !videoPage && a.duration > fadeSecs * 3 && a.duration - a.currentTime <= fadeSecs + 0.5) {
         t.near = true;
         send(gen, 'near', a.currentTime);
       }
     });
-    a.addEventListener('error', () => fail({ type: Hls.ErrorTypes.MEDIA_ERROR, details: '', msg: 'media ' + (a.error ? a.error.code + ' ' + a.error.message : '') }));
+    a.addEventListener('error', () => fail({ type: HLS_MEDIA_ERR, details: '', msg: 'media ' + (a.error ? a.error.code + ' ' + a.error.message : '') }));
     a.addEventListener('loadedmetadata', () => {
       if (t.seek != null) { a.currentTime = t.seek; t.seek = null; }
       if (file && Number.isFinite(a.duration)) send(gen, 'duration', a.duration);
@@ -383,6 +429,8 @@ window.vinyl = {
     const a = cur.a;
     cur.want = true;
     if (asked) cur.asked = asked;
+    startWatch(cur);
+    eqResume();
     wake(cur);
     const p = a.play();
     if (p) p.catch((e) => { if (e.name !== 'AbortError') send(gen, 'error', a.currentTime, 'play ' + e.name + ': ' + e.message); });
@@ -394,6 +442,9 @@ window.vinyl = {
     t.want = false;
     if (asked) t.asked = asked;
     t.still = 0;
+    t.lastSent = 0;
+    stopWatch(t);
+    eqSuspend();
     t.a.pause();
     rest(t);
   },
@@ -419,7 +470,7 @@ window.vinyl = {
     if (!cur || cur.gen !== gen) return;
     finishOverlap();
     leaving = cur;
-    clearInterval(leaving.watch);
+    stopWatch(leaving);
     cur = null;
   },
   // meta names what plays to the system, which WebKit shows it the page

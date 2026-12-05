@@ -133,7 +133,7 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 // wisp is follows from the time alone, so nothing is kept between frames.
 const (
 	smokeLife  = 1.4 // seconds
-	smokeWisps = 36  // alive at once, at most
+	smokeWisps = 18  // alive at once, at most
 )
 
 // drawSmoke draws the smoke of a playhead at (x, y) at now, thicker as
@@ -158,7 +158,7 @@ func drawSmoke(p *ui.Painter, x, y float32, now time.Time, loud float32, color u
 		wx := x - age*(12+22*r(1))
 		wy := y - age*(12+18*r(2)) + float32(math.Sin(float64(age)*(2.5+2*float64(r(3)))+float64(r(4))*2*math.Pi))*6*f
 		size := 3 + f*(12+10*r(4))
-		alpha := 0.5 * float32(math.Pow(float64(1-f), 1.4)) * shown * (0.75 + 0.5*loud)
+		alpha := 0.58 * float32(math.Pow(float64(1-f), 1.4)) * shown * (0.75 + 0.5*loud)
 		p.Shadow(ui.Rect{X: wx, Y: wy}, 0, 0, 0, size, size*0.45, color.Alpha(alpha))
 	}
 }
@@ -432,13 +432,49 @@ func (a *app) setRate(r float64) {
 	a.settings.save()
 }
 
+// paintClock draws the current playback position in a paint-only Draw callback,
+// scheduling only part repaints (p.After) instead of full-window view rebuilds.
+func (a *app) paintClock(c *ui.Context, width, size float32, color ui.Color, alignEnd bool) {
+	pl := a.pl
+	dw, ch := c.MeasureText(0, ui.Span{Text: "0", Size: size})
+	cw, _ := c.MeasureText(0, ui.Span{Text: ":", Size: size})
+	ui.Box(c.Key("bar-clock")).Size(width, max(14, ch)).Draw(func(p *ui.Painter, r ui.Rect) {
+		pos := pl.Position()
+		s := clock(pos)
+		var totalW float32
+		for i := range len(s) {
+			if s[i] == ':' {
+				totalW += cw
+			} else {
+				totalW += dw
+			}
+		}
+		x := r.X
+		if alignEnd {
+			x = r.X + r.W - totalW
+		}
+		y := r.Y + (r.H-ch)/2
+		for i := range len(s) {
+			chStr := s[i : i+1]
+			p.Text(x, y, chStr, size, color)
+			if s[i] == ':' {
+				x += cw
+			} else {
+				x += dw
+			}
+		}
+		if pl.Playing() && pl.Ready() {
+			p.After(time.Duration(float64(time.Second-pos%time.Second)/pl.Rate()) + 10*time.Millisecond)
+		}
+	})
+}
+
 // playerBar runs along the foot of the content: what plays, its controls
 // and its progress, and the volume.
 func (a *app) playerBar(c *ui.Context) {
 	p := a.pal
 	pl := a.pl
 	tr := pl.Current()
-	a.tickTimes(c)
 	// Over the foot of the page: while content is under it, its edge frosts
 	// it, with a hairline along the top.
 	edge := ui.Box(c.Key("bottom-edge")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).
@@ -508,7 +544,7 @@ func (a *app) playerBar(c *ui.Context) {
 		ui.Column(c).Basis(440).Shrink(1).Gap(0).AlignItems(ui.Stretch).Children(func() {
 			a.transport(c, p.text, p.muted, p.accent, 18)
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Margin(-4, 0, 0, 0).Children(func() {
-				ui.Text(c, clock(pl.Position())).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).Width(34).TextAlign(ui.End)
+				a.paintClock(c, 34, 10.5, p.faint, true)
 				a.scrubber(c.Key("bar-scrub"), &a.barScrub, p.press, p.text.Alpha(0.75), 14, p.accent).Grow(1)
 				ui.Text(c, clock(pl.Duration())).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).Width(34)
 			})

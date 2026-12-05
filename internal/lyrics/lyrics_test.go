@@ -100,3 +100,18 @@ func TestIsCredit(t *testing.T) {
 		}
 	}
 }
+
+// parseLRC handles malformed brackets alongside valid tags and Build breaks
+// translation timestamp ties in favor of the earlier line.
+func TestLyricsParserAndMergeEdgeCases(t *testing.T) {
+	lines := Build("[bad][00:02.00]First\n[00:02.00]Second\n[00:04.00]Third", "[00:02.00]T1\n[00:03.00]T2", "")
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	if lines[0].Translation != "T1" {
+		t.Errorf("first duplicate line translation = %q, want T1", lines[0].Translation)
+	}
+	if lines[1].Translation != "" || lines[2].Translation != "" {
+		t.Errorf("unexpected extra translations: %q %q", lines[1].Translation, lines[2].Translation)
+	}
+}

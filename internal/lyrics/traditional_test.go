@@ -58,4 +58,12 @@ func TestToTraditional(t *testing.T) {
 	if !IsCredit(withCredit[0].Text) {
 		t.Errorf("credit line %q not recognized after ToTraditional", withCredit[0].Text)
 	}
+
+	// Unchanged text and already-traditional TW variant characters convert cleanly.
+	if got := Traditional("Hello World 123"); got != "Hello World 123" {
+		t.Errorf("unchanged ascii = %q", got)
+	}
+	if got := Traditional("爲了看着心裏"); got != "為了看著心裡" {
+		t.Errorf("tw variants on traditional = %q, want 為了看著心裡", got)
+	}
 }

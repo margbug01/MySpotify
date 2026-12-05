@@ -379,11 +379,13 @@ func (a *app) here(fn func()) {
 
 func (a *app) connectTick(state *connectState) {
 	state.timer = time.AfterFunc(5*time.Second, func() {
-		a.post(func() {
+		a.runMain(func() {
 			if a.connect != state || a.quitting {
 				return
 			}
-			a.reportConnect()
+			if state.receiver && state.ref != nil && a.pl.Playing() {
+				a.reportConnect()
+			}
 			a.connectTick(state)
 		})
 	})
