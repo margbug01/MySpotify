@@ -49,6 +49,9 @@ type artCache struct {
 // through over a session show thousands.
 const artKeep = 5 * time.Minute
 
+// artMaxEntries caps how many decoded covers stay in memory/VRAM at once.
+const artMaxEntries = 180
+
 func newArtCache(post func(func())) *artCache {
 	return &artCache{art: map[string]*artwork{}, busy: map[string]bool{}, sem: make(chan struct{}, 8), post: post, now: time.Now, swept: time.Now()}
 }
@@ -66,8 +69,36 @@ func (c *artCache) sweep(now time.Time) {
 	}
 }
 
+// evictLRU trims c.art down to artMaxEntries by dropping the least recently
+// used entries.
+func (c *artCache) evictLRU() {
+	for len(c.art) > artMaxEntries {
+		var oldestKey string
+		var oldestUsed time.Time
+		for k, a := range c.art {
+			if oldestKey == "" || a.used.Before(oldestUsed) {
+				oldestKey, oldestUsed = k, a.used
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(c.art, oldestKey)
+	}
+}
+
 // get returns the cover at url, or nil while it loads.
 func (c *artCache) get(url string, backdrop bool) *artwork {
+	return c.getOpt(url, backdrop, backdrop)
+}
+
+// getTint returns the cover at url with its dominant tint color computed,
+// or nil while it loads.
+func (c *artCache) getTint(url string) *artwork {
+	return c.getOpt(url, false, true)
+}
+
+func (c *artCache) getOpt(url string, backdrop, needPalette bool) *artwork {
 	if url == "" {
 		return nil
 	}
@@ -79,20 +110,25 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 	c.sweep(now)
 	if a, ok := c.art[key]; ok {
 		a.used = now
-		return a
+		if !needPalette || a.pal != nil || a.failed {
+			return a
+		}
+		// Previously loaded without palette; reload once with palette.
 	}
 	if c.busy[key] {
-		return nil
+		return c.art[key]
 	}
 	c.busy[key] = true
 	go func() {
 		c.sem <- struct{}{}
-		bmp, img, err := loadArt(c.dir, url)
+		bmp, img, err := loadArtOpt(c.dir, url, needPalette, backdrop)
 		<-c.sem
 		var blurred *image.RGBA
 		var pal coverPalette
-		if err == nil {
+		var hasPal bool
+		if err == nil && img != nil && (needPalette || backdrop) {
 			pal = paletteOf(img)
+			hasPal = true
 			if backdrop {
 				blurred = blurImage(img)
 			}
@@ -101,13 +137,19 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 			delete(c.busy, key)
 			if err != nil {
 				c.art[key] = &artwork{failed: true, used: c.now()}
+				c.evictLRU()
 				return
 			}
-			a := &artwork{bmp: bmp, tint: pal.c1, pal: &pal, used: c.now()}
+			a := &artwork{bmp: bmp, used: c.now()}
+			if hasPal {
+				a.tint = pal.c1
+				a.pal = &pal
+			}
 			if blurred != nil {
 				a.backdrop = ui.NewBitmap(blurred)
 			}
 			c.art[key] = a
+			c.evictLRU()
 			// Shown by the frame post draws, the cover drops its pixels,
 			// which its data decodes again if they are needed.
 			if !keepArtPixels {
@@ -115,7 +157,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 			}
 		})
 	}()
-	return nil
+	return c.art[key]
 }
 
 // artRelease is how long a cover keeps its pixels once loaded: past the
@@ -131,12 +173,23 @@ var keepArtPixels bool
 // loadArt fetches the cover at url, kept in dir or not, as a bitmap to draw
 // and an image to measure.
 func loadArt(dir, url string) (*ui.Bitmap, image.Image, error) {
+	return loadArtOpt(dir, url, true, true)
+}
+
+func loadArtOpt(dir, url string, needPalette, backdrop bool) (*ui.Bitmap, image.Image, error) {
 	// spotify.Sized says the size wanted after "#".
 	url, size, _ := strings.Cut(url, "#")
 	want, _ := strconv.Atoi(size)
 	b, err := fetchCover(dir, url)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !needPalette && !backdrop {
+		b = stillCover(b)
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(b)); err == nil && (want <= 0 || max(cfg.Width, cfg.Height) <= want*5/4) {
+			bmp, err := ui.DecodeBitmap(b)
+			return bmp, nil, err
+		}
 	}
 	return decodeArt(b, want)
 }
@@ -168,7 +221,7 @@ func decodeArt(b []byte, want int) (*ui.Bitmap, image.Image, error) {
 func downscale(img image.Image, want int) *image.RGBA {
 	r := img.Bounds()
 	long := max(r.Dx(), r.Dy())
-	if want <= 0 || long <= want {
+	if want <= 0 || long <= want*5/4 {
 		return nil
 	}
 	if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
@@ -270,19 +323,101 @@ func firstWebPFrame(b []byte) []byte {
 // shrink averages img down to n×n pixels.
 func shrink(img image.Image, n int) *image.RGBA {
 	b := img.Bounds()
+	bw, bh := b.Dx(), b.Dy()
 	out := image.NewRGBA(image.Rect(0, 0, n, n))
-	for y := range n {
-		for x := range n {
-			x0, x1 := b.Min.X+x*b.Dx()/n, b.Min.X+(x+1)*b.Dx()/n
-			y0, y1 := b.Min.Y+y*b.Dy()/n, b.Min.Y+(y+1)*b.Dy()/n
-			var r, g, bl, cnt uint32
-			for yy := y0; yy < max(y1, y0+1); yy += max(1, (y1-y0)/4) {
-				for xx := x0; xx < max(x1, x0+1); xx += max(1, (x1-x0)/4) {
-					cr, cg, cb, _ := img.At(xx, yy).RGBA()
-					r, g, bl, cnt = r+cr>>8, g+cg>>8, bl+cb>>8, cnt+1
+	pix := out.Pix
+	switch m := img.(type) {
+	case *image.RGBA:
+		for y := range n {
+			y0, y1 := b.Min.Y+y*bh/n, b.Min.Y+(y+1)*bh/n
+			yEnd, yStep := max(y1, y0+1), max(1, (y1-y0)/4)
+			for x := range n {
+				x0, x1 := b.Min.X+x*bw/n, b.Min.X+(x+1)*bw/n
+				xEnd, xStep := max(x1, x0+1), max(1, (x1-x0)/4)
+				var r, g, bl, cnt uint32
+				for yy := y0; yy < yEnd; yy += yStep {
+					row := (yy - m.Rect.Min.Y) * m.Stride
+					for xx := x0; xx < xEnd; xx += xStep {
+						off := row + (xx-m.Rect.Min.X)*4
+						r += uint32(m.Pix[off])
+						g += uint32(m.Pix[off+1])
+						bl += uint32(m.Pix[off+2])
+						cnt++
+					}
 				}
+				o := (y*n + x) * 4
+				pix[o], pix[o+1], pix[o+2], pix[o+3] = uint8(r/cnt), uint8(g/cnt), uint8(bl/cnt), 255
 			}
-			out.SetRGBA(x, y, color.RGBA{uint8(r / cnt), uint8(g / cnt), uint8(bl / cnt), 255})
+		}
+	case *image.NRGBA:
+		for y := range n {
+			y0, y1 := b.Min.Y+y*bh/n, b.Min.Y+(y+1)*bh/n
+			yEnd, yStep := max(y1, y0+1), max(1, (y1-y0)/4)
+			for x := range n {
+				x0, x1 := b.Min.X+x*bw/n, b.Min.X+(x+1)*bw/n
+				xEnd, xStep := max(x1, x0+1), max(1, (x1-x0)/4)
+				var r, g, bl, cnt uint32
+				for yy := y0; yy < yEnd; yy += yStep {
+					row := (yy - m.Rect.Min.Y) * m.Stride
+					for xx := x0; xx < xEnd; xx += xStep {
+						off := row + (xx-m.Rect.Min.X)*4
+						a := uint32(m.Pix[off+3])
+						if a == 255 {
+							r += uint32(m.Pix[off])
+							g += uint32(m.Pix[off+1])
+							bl += uint32(m.Pix[off+2])
+						} else if a > 0 {
+							r += (uint32(m.Pix[off]) * 0x101 * a / 0xff) >> 8
+							g += (uint32(m.Pix[off+1]) * 0x101 * a / 0xff) >> 8
+							bl += (uint32(m.Pix[off+2]) * 0x101 * a / 0xff) >> 8
+						}
+						cnt++
+					}
+				}
+				o := (y*n + x) * 4
+				pix[o], pix[o+1], pix[o+2], pix[o+3] = uint8(r/cnt), uint8(g/cnt), uint8(bl/cnt), 255
+			}
+		}
+	case *image.YCbCr:
+		for y := range n {
+			y0, y1 := b.Min.Y+y*bh/n, b.Min.Y+(y+1)*bh/n
+			yEnd, yStep := max(y1, y0+1), max(1, (y1-y0)/4)
+			for x := range n {
+				x0, x1 := b.Min.X+x*bw/n, b.Min.X+(x+1)*bw/n
+				xEnd, xStep := max(x1, x0+1), max(1, (x1-x0)/4)
+				var r, g, bl, cnt uint32
+				for yy := y0; yy < yEnd; yy += yStep {
+					for xx := x0; xx < xEnd; xx += xStep {
+						yi := m.YOffset(xx, yy)
+						ci := m.COffset(xx, yy)
+						cr, cg, cb := color.YCbCrToRGB(m.Y[yi], m.Cb[ci], m.Cr[ci])
+						r += uint32(cr)
+						g += uint32(cg)
+						bl += uint32(cb)
+						cnt++
+					}
+				}
+				o := (y*n + x) * 4
+				pix[o], pix[o+1], pix[o+2], pix[o+3] = uint8(r/cnt), uint8(g/cnt), uint8(bl/cnt), 255
+			}
+		}
+	default:
+		for y := range n {
+			y0, y1 := b.Min.Y+y*bh/n, b.Min.Y+(y+1)*bh/n
+			yEnd, yStep := max(y1, y0+1), max(1, (y1-y0)/4)
+			for x := range n {
+				x0, x1 := b.Min.X+x*bw/n, b.Min.X+(x+1)*bw/n
+				xEnd, xStep := max(x1, x0+1), max(1, (x1-x0)/4)
+				var r, g, bl, cnt uint32
+				for yy := y0; yy < yEnd; yy += yStep {
+					for xx := x0; xx < xEnd; xx += xStep {
+						cr, cg, cb, _ := img.At(xx, yy).RGBA()
+						r, g, bl, cnt = r+cr>>8, g+cg>>8, bl+cb>>8, cnt+1
+					}
+				}
+				o := (y*n + x) * 4
+				pix[o], pix[o+1], pix[o+2], pix[o+3] = uint8(r/cnt), uint8(g/cnt), uint8(bl/cnt), 255
+			}
 		}
 	}
 	return out
@@ -473,27 +608,38 @@ func blurImage(img image.Image) *image.RGBA {
 // boxBlur blurs px of n×n pixels by a box of radius r, across then down,
 // clamping at the edges.
 func boxBlur(px, tmp [][3]float64, n, r int) {
-	at := func(i int) int { return max(0, min(n-1, i)) }
+	inv := 1.0 / float64(2*r+1)
 	for y := range n {
+		row := px[y*n : y*n+n]
+		dst := tmp[y*n : y*n+n]
+		s := [3]float64{row[0][0] * float64(r+1), row[0][1] * float64(r+1), row[0][2] * float64(r+1)}
+		for k := 1; k <= r; k++ {
+			p := row[min(n-1, k)]
+			s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
+		}
 		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := px[y*n+at(x+k)]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			d := float64(2*r + 1)
-			tmp[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
+			dst[x] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
+			add := row[min(n-1, x+r+1)]
+			sub := row[max(0, x-r)]
+			s[0] += add[0] - sub[0]
+			s[1] += add[1] - sub[1]
+			s[2] += add[2] - sub[2]
 		}
 	}
-	for y := range n {
-		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := tmp[at(y+k)*n+x]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			d := float64(2*r + 1)
-			px[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
+	for x := range n {
+		p0 := tmp[x]
+		s := [3]float64{p0[0] * float64(r+1), p0[1] * float64(r+1), p0[2] * float64(r+1)}
+		for k := 1; k <= r; k++ {
+			p := tmp[min(n-1, k)*n+x]
+			s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
+		}
+		for y := range n {
+			px[y*n+x] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
+			add := tmp[min(n-1, y+r+1)*n+x]
+			sub := tmp[max(0, y-r)*n+x]
+			s[0] += add[0] - sub[0]
+			s[1] += add[1] - sub[1]
+			s[2] += add[2] - sub[2]
 		}
 	}
 }

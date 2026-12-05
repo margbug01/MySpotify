@@ -8,6 +8,7 @@ package shazam
 
 import (
 	"math"
+	"math/bits"
 )
 
 // SampleRate is the rate of the samples a signature is made of, in Hz.
@@ -92,7 +93,8 @@ func Generate(pcm []int16) *Signature {
 			g.recognizePeaks()
 		}
 	}
-	return &g.sig
+	sig := g.sig
+	return &sig
 }
 
 // fft adds 128 samples to the last 2048, and keeps the power spectrum of
@@ -200,30 +202,27 @@ var twiddleRe, twiddleIm = func() (re, im [1024]float64) {
 // into re and im: radix 2, in place, its first 1025 bins all that count.
 func transform(x, re, im *[2048]float64) {
 	for i := range x {
-		j := int(reverse11(uint16(i)))
+		j := bits.Reverse16(uint16(i)) >> 5
 		re[j], im[j] = x[i], 0
 	}
-	for size := 2; size <= 2048; size <<= 1 {
+	// Stage size == 2: im is all zero and twiddle is (1, 0).
+	for start := 0; start < 2048; start += 2 {
+		a, b := re[start], re[start+1]
+		re[start], re[start+1] = a+b, a-b
+	}
+	for size := 4; size <= 2048; size <<= 1 {
 		half, step := size>>1, 2048/size
 		for start := 0; start < 2048; start += size {
 			for k := 0; k < half; k++ {
 				wr, wi := twiddleRe[k*step], twiddleIm[k*step]
 				a, b := start+k, start+k+half
-				tr := re[b]*wr - im[b]*wi
-				ti := re[b]*wi + im[b]*wr
-				re[b], im[b] = re[a]-tr, im[a]-ti
-				re[a], im[a] = re[a]+tr, im[a]+ti
+				rb, ib := re[b], im[b]
+				tr := rb*wr - ib*wi
+				ti := rb*wi + ib*wr
+				ra, ia := re[a], im[a]
+				re[b], im[b] = ra-tr, ia-ti
+				re[a], im[a] = ra+tr, ia+ti
 			}
 		}
 	}
-}
-
-// reverse11 reverses the low 11 bits of i.
-func reverse11(i uint16) uint16 {
-	var r uint16
-	for range 11 {
-		r = r<<1 | i&1
-		i >>= 1
-	}
-	return r
 }

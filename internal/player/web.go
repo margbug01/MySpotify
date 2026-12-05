@@ -150,6 +150,7 @@ func (w *Web) Close() {
 		}
 		w.mu.Lock()
 		clear(w.outs)
+		w.heads = nil
 		w.mu.Unlock()
 	})
 }
@@ -386,6 +387,9 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; {
 	case p == "/":
 		b, _ := webFiles.ReadFile("web/player.html")
+		if r.URL.Query().Get("ks") == "com.apple.fps.1_0" {
+			b = bytes.Replace(b, []byte(`<script src="/hls.js"></script>`+"\n"), nil, 1)
+		}
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 		rw.Write(b)
 	case p == "/commands":

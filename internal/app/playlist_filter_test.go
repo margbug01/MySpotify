@@ -284,3 +284,43 @@ func ids(tracks []spotify.Track) []string {
 	}
 	return out
 }
+
+// playlistOrder caches filtered and sorted indexes while inputs hold and
+// preserves nil vs empty slice semantics across filter, sort and list changes.
+func TestPlaylistOrderCache(t *testing.T) {
+	a := filterApp()
+	tracks := a.playlists["42"].Tracks
+
+	if got := a.playlistOrder(tracks); got != nil {
+		t.Fatalf("unfiltered unsorted: got %v, want nil", got)
+	}
+	a.plFilter = "   "
+	if got := a.playlistOrder(tracks); got != nil {
+		t.Fatalf("whitespace filter: got %v, want nil", got)
+	}
+	a.plFilter = "nomatch-xyz"
+	if got := a.playlistOrder(tracks); got == nil || len(got) != 0 {
+		t.Fatalf("no-match filter: got %#v, want non-nil empty", got)
+	}
+	if got := a.playlistOrder(nil); got == nil || len(got) != 0 {
+		t.Fatalf("empty playlist with filter: got %#v, want non-nil empty", got)
+	}
+	a.plFilter = "叶"
+	first := a.playlistOrder(tracks)
+	if !slices.Equal(first, []int{0, 2}) {
+		t.Fatalf("filter-only: got %v, want [0 2]", first)
+	}
+	if second := a.playlistOrder(tracks); !slices.Equal(second, first) {
+		t.Fatalf("cached filter-only: got %v, want %v", second, first)
+	}
+	a.plSort = sortTitle
+	if got := a.playlistOrder(tracks); !slices.Equal(got, []int{2, 0}) {
+		t.Fatalf("filter+sort: got %v, want [2 0]", got)
+	}
+	// Replacing the slice invalidates the cache.
+	replaced := slices.Clone(tracks)
+	replaced[0].Name = "Aaa"
+	if got := a.playlistOrder(replaced); !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("replaced slice: got %v, want [0 2]", got)
+	}
+}

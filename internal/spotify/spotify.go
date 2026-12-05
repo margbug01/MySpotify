@@ -485,5 +485,5 @@ func Fetch(url string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, errors.New(res.Status)
 	}
-	return io.ReadAll(res.Body)
+	return io.ReadAll(io.LimitReader(res.Body, 25<<20))
 }

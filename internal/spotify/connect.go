@@ -130,7 +130,11 @@ func (c *Connect) requestOnce(ctx context.Context, method, path, connection stri
 func (c *Connect) loop(receiver bool) {
 	delay := time.Second
 	for c.ctx.Err() == nil {
+		started := time.Now()
 		err := c.session(receiver)
+		if time.Since(started) > 30*time.Second {
+			delay = time.Second
+		}
 		kind := "observer_offline"
 		if receiver {
 			kind = "receiver_offline"
@@ -260,6 +264,8 @@ func (c *Connect) session(receiver bool) error {
 	}
 }
 
+var connectGzipPool sync.Pool
+
 func decodeConnectPayload(raw json.RawMessage) (json.RawMessage, error) {
 	var encoded string
 	if json.Unmarshal(raw, &encoded) != nil {
@@ -270,17 +276,24 @@ func decodeConnectPayload(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
-		reader, err := gzip.NewReader(bytes.NewReader(data))
+		var reader *gzip.Reader
+		if pooled := connectGzipPool.Get(); pooled != nil {
+			reader = pooled.(*gzip.Reader)
+			err = reader.Reset(bytes.NewReader(data))
+		} else {
+			reader, err = gzip.NewReader(bytes.NewReader(data))
+		}
 		if err != nil {
 			return nil, err
 		}
-		defer reader.Close()
 		data, err = io.ReadAll(io.LimitReader(reader, (4<<20)+1))
+		_ = reader.Close()
+		connectGzipPool.Put(reader)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if len(data) > 4<<20 || !json.Valid(data) {
+	if len(data) > 4<<20 {
 		return nil, errors.New("invalid Connect payload")
 	}
 	return data, nil

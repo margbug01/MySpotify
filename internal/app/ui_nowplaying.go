@@ -86,10 +86,12 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	}
 	layer.AnimatePose(pose, npSpring)
 	if !open && settled || a.pl.Current() == nil {
-		// Closed: nothing to paint or click.
+		// Closed: nothing to paint or click, and release backdrop GPU canvases.
 		layer.Invisible()
 		a.queueAt = -1
 		a.mvShown = false
+		a.backdropCache.canvas, a.backdropCache.before, a.backdropCache.art = nil, nil, nil
+		a.npArt = nil
 		return
 	}
 	if !open {
@@ -434,9 +436,13 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 									ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(0.38 + 0.62*lit))
 								}
 							})
-							if pl.Playing() {
-								// Words brighten smoothly enough at 25 frames a second.
-								c.After(40 * time.Millisecond)
+							if pl.Playing() && pos < l.Words[len(l.Words)-1].End {
+								// Words brighten smoothly enough at 25 frames a second; rest after the last word.
+								wait := 40 * time.Millisecond
+								if first := l.Words[0].Start; pos < first {
+									wait = max(wait, time.Duration(float64(first-pos)/pl.Rate()))
+								}
+								c.After(wait)
 							}
 						} else {
 							ui.Text(c, l.Text).FontSize(30).FontWeight(800).LineHeight(1.25).LetterSpacing(-0.4).TextColor(white)
@@ -511,15 +517,37 @@ type lyricRows struct {
 	lines []lyrics.Line
 	h     []float32 // as laid out; 0 for a line never built
 	guess []float32 // as its text would wrap; 0 until asked
+	tops  []float32 // prefix sums of heights+gap, len = len(lines)+1
+	dirty int       // first index whose tops[i+1..] need recomputing
 }
 
 // fit makes r track's lines', as wide as width: laid out again at another
 // width, they are measured again.
 func (r *lyricRows) fit(track string, lines []lyrics.Line, width float32) {
 	if r.track != track || len(r.h) != len(lines) || math.Abs(float64(r.width-width)) > 0.5 {
-		*r = lyricRows{track: track, width: width, lines: lines, h: make([]float32, len(lines)), guess: make([]float32, len(lines))}
+		*r = lyricRows{
+			track: track,
+			width: width,
+			lines: lines,
+			h:     make([]float32, len(lines)),
+			guess: make([]float32, len(lines)),
+			tops:  make([]float32, len(lines)+1),
+			dirty: 0,
+		}
 	}
 	r.lines = lines
+}
+
+func (r *lyricRows) ensureTops() {
+	if r.dirty >= len(r.h) {
+		return
+	}
+	y := r.tops[r.dirty]
+	for i := r.dirty; i < len(r.h); i++ {
+		y += r.height(i) + lyricGap
+		r.tops[i+1] = y
+	}
+	r.dirty = len(r.h)
 }
 
 // height is how tall line i is: as laid out, or as its text would wrap at
@@ -550,28 +578,36 @@ func (r *lyricRows) height(i int) float32 {
 
 // top is where line i begins, from the top of the lyrics.
 func (r *lyricRows) top(i int) float32 {
-	y := float32(0)
-	for j := range i {
-		y += r.height(j) + lyricGap
-	}
-	return y
+	r.ensureTops()
+	return r.tops[i]
 }
 
 // span returns the lines from lo up to hi that are between from and to.
 func (r *lyricRows) span(from, to float32) (lo, hi int) {
-	y := float32(0)
-	lo, hi = len(r.h), len(r.h)
-	for i := range r.h {
-		bottom := y + r.height(i)
-		if lo == len(r.h) && bottom >= from {
-			lo = i
+	r.ensureTops()
+	n := len(r.h)
+	// First i with tops[i+1]-lyricGap >= from
+	l, u := 0, n
+	for l < u {
+		m := int(uint(l+u) >> 1)
+		if r.tops[m+1]-lyricGap < from {
+			l = m + 1
+		} else {
+			u = m
 		}
-		if y > to {
-			hi = i
-			break
-		}
-		y = bottom + lyricGap
 	}
+	lo = l
+	// First i with tops[i] > to
+	l, u = lo, n
+	for l < u {
+		m := int(uint(l+u) >> 1)
+		if r.tops[m] <= to {
+			l = m + 1
+		} else {
+			u = m
+		}
+	}
+	hi = l
 	return min(lo, hi), hi
 }
 
@@ -583,6 +619,9 @@ func (r *lyricRows) measure(i int, e ui.Element) bool {
 		return false
 	}
 	r.h[i] = b.H
+	if i < r.dirty {
+		r.dirty = i
+	}
 	return true
 }
 

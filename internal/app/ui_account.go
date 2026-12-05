@@ -635,8 +635,32 @@ func (a *app) loadMine(uid string) {
 	get := userLibrary
 	go func() {
 		lib, err := get(uid)
-		a.post(func() { a.receiveMine(uid, gen, lib, err) })
+		a.runMain(func() { a.receiveMine(uid, gen, lib, err) })
 	}()
+}
+
+func samePlaylists(a, b []spotify.Playlist) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Name != b[i].Name || a[i].Cover() != b[i].Cover() || a[i].TrackCount != b[i].TrackCount {
+			return false
+		}
+	}
+	return true
+}
+
+func sameArtists(a, b []spotify.ArtistCard) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *app) receiveMine(uid string, gen int, lib *spotify.Library, err error) {
@@ -654,8 +678,12 @@ func (a *app) receiveMine(uid string, gen int, lib *spotify.Library, err error) 
 		return
 	}
 	if lib != nil {
+		if samePlaylists(a.mine, lib.Made) && samePlaylists(a.saved, lib.Saved) && sameArtists(a.followed, lib.Artists) {
+			return
+		}
 		a.mine, a.saved, a.followed = lib.Made, lib.Saved, lib.Artists
 		a.keepHome()
+		a.redraw()
 	}
 }
 
@@ -674,8 +702,10 @@ func (a *app) scheduleMine() {
 		return
 	}
 	a.mineTimer = time.AfterFunc(30*time.Second, func() {
-		a.post(func() {
-			a.refreshMine(time.Now())
+		a.runMain(func() {
+			if a.win == nil || (a.win.IsVisible() && !a.win.IsMinimized()) {
+				a.refreshMine(time.Now())
+			}
 			a.scheduleMine()
 		})
 	})

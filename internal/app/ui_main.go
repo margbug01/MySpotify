@@ -155,6 +155,12 @@ func (a *app) open(r route) {
 		return
 	}
 	a.history, a.forward = append(a.history, a.route), nil
+	const maxHistory = 100
+	if len(a.history) > maxHistory {
+		drop := len(a.history) - maxHistory
+		copy(a.history, a.history[drop:])
+		a.history = a.history[:maxHistory]
+	}
 	a.show(r)
 }
 
@@ -178,6 +184,7 @@ func (a *app) leave() {
 		a.spots = map[route]pageSpot{}
 	}
 	a.spots[a.route] = pageSpot{a.trackList, a.pageScroll}
+	touchEvict(a.spots, &a.spotOrder, a.route, 64, nil)
 	a.trackList, a.pageScroll = ui.ListState{}, ui.ScrollState{}
 	a.chosen.Clear()
 	// A page left is found unfiltered, its filter closed, the next time:
@@ -569,6 +576,9 @@ func (a *app) receivePlaylist(id string, pl *spotify.Playlist, err error, thenPl
 		return
 	}
 	a.playlists[id] = pl
+	touchEvict(a.playlists, &a.plOrderLRU, id, 16, func(k string) bool {
+		return k == spotify.LikedURI || (a.route.page == pagePlaylist && a.route.playlist == k)
+	})
 	if id == spotify.LikedURI && a.profile != nil {
 		// The liked songs as they are now: hearts went by the ones at sign
 		// in, empty for songs liked elsewhere since, and for all if that

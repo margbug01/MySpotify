@@ -51,6 +51,9 @@ func feedAudio(show, publisher, title string) (string, error) {
 			return "", err
 		}
 		feedMu.Lock()
+		if len(feedOf) >= 64 {
+			clear(feedOf)
+		}
 		feedOf[key] = feed
 		feedMu.Unlock()
 	}
@@ -67,6 +70,18 @@ func feedAudio(show, publisher, title string) (string, error) {
 		}
 		read = feedRead{time.Now(), audio}
 		feedMu.Lock()
+		if len(feedsRead) >= 16 {
+			var oldestKey string
+			var oldestAt time.Time
+			for k, v := range feedsRead {
+				if oldestKey == "" || v.at.Before(oldestAt) {
+					oldestKey, oldestAt = k, v.at
+				}
+			}
+			if oldestKey != "" {
+				delete(feedsRead, oldestKey)
+			}
+		}
 		feedsRead[feed] = read
 		feedMu.Unlock()
 	}

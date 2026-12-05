@@ -202,3 +202,24 @@ func rms(pcm []int16) float64 {
 	}
 	return math.Sqrt(sum / float64(len(pcm)))
 }
+
+// Mono16k produces accurate 16 kHz mono for rational rates (44.1 kHz) and
+// arbitrary non-cached rates (44101 Hz) as well as empty inputs.
+func TestMono16kRatesAndEdges(t *testing.T) {
+	if got := Mono16k(nil, 48000, 2); len(got) != 0 {
+		t.Fatalf("empty input: got %d samples", len(got))
+	}
+	for _, rate := range []int{44100, 44101} {
+		s := make([]float32, rate)
+		for i := range s {
+			s[i] = float32(0.5 * math.Sin(2*math.Pi*1000*float64(i)/float64(rate)))
+		}
+		out := Mono16k(s, rate, 1)
+		if len(out) < SampleRate-2 || len(out) > SampleRate+2 {
+			t.Fatalf("rate %d: got %d samples", rate, len(out))
+		}
+		if r := rms(out[100 : len(out)-100]); r < 0.3 {
+			t.Fatalf("rate %d: 1 kHz rms %.3f", rate, r)
+		}
+	}
+}

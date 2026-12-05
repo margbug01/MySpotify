@@ -43,12 +43,12 @@ const fogSource = `package main
 var Time float
 var Bass float
 var Still float
-var Deep1 vec4
-var Fog1 vec4
-var Deep2 vec4
-var Fog2 vec4
-var Deep3 vec4
-var Fog3 vec4
+var Deep1 vec3
+var Fog1 vec3
+var Deep2 vec3
+var Fog2 vec3
+var Deep3 vec3
+var Fog3 vec3
 var Pos1 vec2
 var Pos2 vec2
 
@@ -70,27 +70,12 @@ func noise(p vec2) float {
 func fbm(p vec2) float {
 	v := 0.0
 	amp := 0.5
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 3; i++ {
 		v += amp * noise(p)
 		p = p*2.03 + vec2(1.7, 9.2)
 		amp *= 0.5
 	}
 	return v
-}
-
-func oklab(c vec3) vec3 {
-	l := pow(max(c, vec3(0)), vec3(2.2))
-	lms := vec3(
-		0.41222147*l.r+0.53633254*l.g+0.05144599*l.b,
-		0.21190350*l.r+0.68069955*l.g+0.10739696*l.b,
-		0.08830246*l.r+0.28171884*l.g+0.62997870*l.b,
-	)
-	g := pow(max(lms, vec3(0)), vec3(1.0/3.0))
-	return vec3(
-		0.21045426*g.x+0.79361779*g.y-0.00407205*g.z,
-		1.9779985*g.x-2.4285922*g.y+0.45059371*g.z,
-		0.02590404*g.x+0.78277177*g.y-0.80867577*g.z,
-	)
 }
 
 func fromOklab(lab vec3) vec3 {
@@ -106,17 +91,15 @@ func fromOklab(lab vec3) vec3 {
 	return clamp(pow(max(lin, vec3(0)), vec3(1.0/2.2)), vec3(0), vec3(1))
 }
 
-// mixVivid mixes a and b in Oklab, its chroma kept between theirs.
-func mixVivid(a, b vec3, t float) vec3 {
-	la := oklab(a)
-	lb := oklab(b)
+// mixVividLab mixes two Oklab colors, keeping chroma between theirs.
+func mixVividLab(la, lb vec3, t float) vec3 {
 	m := mix(la, lb, t)
 	want := mix(length(la.yz), length(lb.yz), t)
 	cm := length(m.yz)
 	if cm > 0.004 && cm < want {
 		m = vec3(m.x, m.yz*min(want/cm, 1.35))
 	}
-	return fromOklab(m)
+	return m
 }
 
 func Fragment(dst vec4, pos vec2) vec4 {
@@ -145,9 +128,9 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	d2 := length(uv - Pos2 - (q-vec2(0.5))*0.45)
 	w2 := smoothstep(-0.35, 0.45, d1-d2)
 	swirl := smoothstep(0.35, 0.72, fbm(p*0.38-rise*0.4+vec2(8.3, 2.1)))
-	deep := mixVivid(mixVivid(Deep1.rgb, Deep2.rgb, w2), Deep3.rgb, swirl*0.5)
-	fog := mixVivid(mixVivid(Fog1.rgb, Fog2.rgb, w2), Fog3.rgb, swirl*0.6)
-	c := mix(deep, fog, min(cloud*m*(0.85+0.35*Bass), 1.0))
+	deepLab := mixVividLab(mixVividLab(Deep1, Deep2, w2), Deep3, swirl*0.5)
+	fogLab := mixVividLab(mixVividLab(Fog1, Fog2, w2), Fog3, swirl*0.6)
+	c := fromOklab(mix(deepLab, fogLab, min(cloud*m*(0.85+0.35*Bass), 1.0)))
 	// A broad glow behind it all, darker at the corners.
 	g := length((uv - vec2(0.5, 0.42)) * vec2(1.0, 1.25))
 	c *= 1.08 - 0.45*smoothstep(0.2, 0.85, g)
@@ -164,14 +147,50 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		at := vec2(hash(id+vec2(1.3, 2.9)), hash(id+vec2(8.1, 4.3)))*0.8 + 0.1
 		d := length((fract(sp)-at)*cell) / max(cell*0.05, 0.7)
 		glint := 0.5 + 0.5*sin(t*(1.5+2.0*h)+h*40.0)
-		spark := mix(vec3(0.78, 0.85, 1.0), clamp(fog*1.5, vec3(0), vec3(1)), 0.4)
+		fogRGB := fromOklab(fogLab)
+		spark := mix(vec3(0.78, 0.85, 1.0), clamp(fogRGB*1.5, vec3(0), vec3(1)), 0.4)
 		c += spark * exp(-d*d) * glint * (0.25 + 0.3*m)
 	}
 	return vec4(clamp(c, vec3(0), vec3(1)), 1)
 }
 `
 
-var fogShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(fogSource) })
+type fogUniforms struct {
+	s                                 *shader.Shader
+	time, bass, still                 shader.Uniform
+	deep1, fog1, deep2, fog2          shader.Uniform
+	deep3, fog3, pos1, pos2           shader.Uniform
+}
+
+var fogProg = sync.OnceValue(func() *fogUniforms {
+	s := shader.MustCompile(fogSource)
+	return &fogUniforms{
+		s:     s,
+		time:  s.Uniform("Time"),
+		bass:  s.Uniform("Bass"),
+		still: s.Uniform("Still"),
+		deep1: s.Uniform("Deep1"),
+		fog1:  s.Uniform("Fog1"),
+		deep2: s.Uniform("Deep2"),
+		fog2:  s.Uniform("Fog2"),
+		deep3: s.Uniform("Deep3"),
+		fog3:  s.Uniform("Fog3"),
+		pos1:  s.Uniform("Pos1"),
+		pos2:  s.Uniform("Pos2"),
+	}
+})
+
+func srgbToOklab(c ui.Color) (float32, float32, float32) {
+	lr := math.Pow(float64(c.R)/255, 2.2)
+	lg := math.Pow(float64(c.G)/255, 2.2)
+	lb := math.Pow(float64(c.B)/255, 2.2)
+	l := math.Cbrt(0.41222147*lr + 0.53633254*lg + 0.05144599*lb)
+	m := math.Cbrt(0.21190350*lr + 0.68069955*lg + 0.10739696*lb)
+	s := math.Cbrt(0.08830246*lr + 0.28171884*lg + 0.62997870*lb)
+	return float32(0.21045426*l + 0.79361779*m - 0.00407205*s),
+		float32(1.9779985*l - 2.4285922*m + 0.45059371*s),
+		float32(0.02590404*l + 0.78277177*m - 0.80867577*s)
+}
 
 // backdropFrame is how often the fog is painted while it moves.
 const backdropFrame = time.Second / 30
@@ -193,6 +212,7 @@ type backdropCache struct {
 	speed  float64   // how fast drift goes: 1 playing, 0 paused
 	level  barState
 	last   time.Time
+	vals   *shader.Values
 }
 
 // backdrop paints the backdrop behind Now Playing, still or fog.
@@ -205,7 +225,7 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 		gpu := p.Accelerated()
 		div := float32(8)
 		if fog && gpu {
-			div = 2
+			div = 3
 		}
 		cw, ch := int(r.W/div)+1, int(r.H/div)+1
 		bd := &a.backdropCache
@@ -236,9 +256,9 @@ func (a *app) backdrop(c *ui.Context, art *artwork, tint ui.Color) {
 			bd.canvas.Draw(p, func(cp *ui.Painter) {
 				box := ui.Rect{W: float32(cw), H: float32(ch)}
 				if fog {
-					drawFog(cp, box, pal, float32(bd.drift), bass, false)
+					drawFogWith(cp, box, pal, float32(bd.drift), bass, false, &bd.vals)
 				} else {
-					drawBackdrop(cp, box, art, pal)
+					drawBackdropWith(cp, box, art, pal, &bd.vals)
 				}
 			})
 		}
@@ -283,7 +303,11 @@ func (bd *backdropCache) step(now time.Time, playing bool, lv [player.Bands]floa
 
 // drawBackdrop paints the still backdrop of pal in r.
 func drawBackdrop(p *ui.Painter, r ui.Rect, art *artwork, pal coverPalette) {
-	drawFog(p, r, pal, 0, 0, true)
+	drawBackdropWith(p, r, art, pal, nil)
+}
+
+func drawBackdropWith(p *ui.Painter, r ui.Rect, art *artwork, pal coverPalette, vals **shader.Values) {
+	drawFogWith(p, r, pal, 0, 0, true, vals)
 	if art != nil && art.backdrop != nil {
 		// The cover, blurred, as a faint wash of its own colors.
 		p.ImageRegion(art.backdrop, ui.Rect{W: 48, H: 48}, coverRect(r, 48, 48), ui.ImageOptions{Tint: white.Alpha(0.1)})
@@ -303,6 +327,10 @@ func coverRect(r ui.Rect, w, h float32) ui.Rect {
 // drawFog paints the fog of pal in r at drift seconds, lit by bass, or
 // still, with no fog.
 func drawFog(p *ui.Painter, r ui.Rect, pal coverPalette, drift, bass float32, still bool) {
+	drawFogWith(p, r, pal, drift, bass, still, nil)
+}
+
+func drawFogWith(p *ui.Painter, r ui.Rect, pal coverPalette, drift, bass float32, still bool, vals **shader.Values) {
 	d1, f1 := fogColors(pal.c1, pal)
 	d2, f2 := fogColors(pal.c2, pal)
 	d3, f3 := fogColors(pal.c3, pal)
@@ -310,13 +338,34 @@ func drawFog(p *ui.Painter, r ui.Rect, pal coverPalette, drift, bass float32, st
 	if still {
 		s = 1
 	}
-	fogShader().Draw(p, r, shader.Options{Uniforms: map[string]any{
-		"Time": drift, "Bass": min(bass, 1), "Still": s,
-		"Deep1": d1, "Fog1": f1, "Deep2": d2, "Fog2": f2, "Deep3": d3, "Fog3": f3,
-		// The cover shows at the left: its colors lean that way.
-		"Pos1": [2]float32{0.25 + pal.p1[0]*0.35, pal.p1[1]},
-		"Pos2": [2]float32{0.45 + pal.p2[0]*0.45, pal.p2[1]},
-	}})
+	fp := fogProg()
+	var v *shader.Values
+	if vals != nil {
+		if *vals == nil {
+			*vals = fp.s.NewValues()
+		}
+		v = *vals
+	} else {
+		v = fp.s.NewValues()
+	}
+	d1x, d1y, d1z := srgbToOklab(d1)
+	f1x, f1y, f1z := srgbToOklab(f1)
+	d2x, d2y, d2z := srgbToOklab(d2)
+	f2x, f2y, f2z := srgbToOklab(f2)
+	d3x, d3y, d3z := srgbToOklab(d3)
+	f3x, f3y, f3z := srgbToOklab(f3)
+	v.Float(fp.time, drift).
+		Float(fp.bass, min(bass, 1)).
+		Float(fp.still, s).
+		Vec3(fp.deep1, d1x, d1y, d1z).
+		Vec3(fp.fog1, f1x, f1y, f1z).
+		Vec3(fp.deep2, d2x, d2y, d2z).
+		Vec3(fp.fog2, f2x, f2y, f2z).
+		Vec3(fp.deep3, d3x, d3y, d3z).
+		Vec3(fp.fog3, f3x, f3y, f3z).
+		Vec2(fp.pos1, 0.25+pal.p1[0]*0.35, pal.p1[1]).
+		Vec2(fp.pos2, 0.45+pal.p2[0]*0.45, pal.p2[1])
+	fp.s.Draw(p, r, shader.Options{Values: v})
 }
 
 // fogColors returns the deep shade behind the fog and the fog's own for

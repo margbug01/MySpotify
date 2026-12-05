@@ -15,9 +15,9 @@ var tsCharacters string
 
 var simplified = sync.OnceValue(func() map[rune]rune {
 	m := map[rune]rune{}
-	parseOpenCC(tsCharacters, func(k string, to []string) {
+	parseOpenCC(tsCharacters, func(k, to string) {
 		if kr := []rune(k); len(kr) == 1 {
-			if vr := []rune(to[0]); len(vr) == 1 {
+			if vr := []rune(to); len(vr) == 1 {
 				m[kr[0]] = vr[0]
 			}
 		}

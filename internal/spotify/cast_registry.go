@@ -772,7 +772,7 @@ func extractMDNSRecords(pkt []byte) ([]mdnsServiceRecord, string) {
 				}
 			}
 		case 33: // SRV
-			if rdLen >= 6 {
+			if rdLen >= 6 && isCastMDNSOwner(owner) {
 				rec := getRec(owner)
 				rec.recordTTL(rrTTL)
 				port := int(binary.BigEndian.Uint16(rdata[4:6]))
@@ -781,6 +781,9 @@ func extractMDNSRecords(pkt []byte) ([]mdnsServiceRecord, string) {
 				}
 			}
 		case 16: // TXT
+			if !isCastMDNSOwner(owner) {
+				continue
+			}
 			rec := getRec(owner)
 			rec.recordTTL(rrTTL)
 			for j := 0; j < len(rdata); {
@@ -815,4 +818,15 @@ func extractMDNSRecords(pkt []byte) ([]mdnsServiceRecord, string) {
 		out = append(out, *rec)
 	}
 	return out, ipv4
+}
+
+func isCastMDNSOwner(owner string) bool {
+	if len(owner) < len(castMDNSService) {
+		return false
+	}
+	suffix := owner[len(owner)-len(castMDNSService):]
+	if !strings.EqualFold(suffix, castMDNSService) {
+		return false
+	}
+	return len(owner) == len(castMDNSService) || owner[len(owner)-len(castMDNSService)-1] == '.'
 }

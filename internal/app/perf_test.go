@@ -125,3 +125,69 @@ func TestHomeShortcutIdleFrameBudget(t *testing.T) {
 		t.Errorf("paused home shortcut asked for %d frames a second, want <= 3", n)
 	}
 }
+
+// The player bar's elapsed clock repaints without rebuilding the whole window.
+func TestPlayerBarClockZeroFullRebuilds(t *testing.T) {
+	a, tt, builds := playingApp()
+	a.pl.Seek(12 * time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	before := *builds
+	for range 60 {
+		tt.Advance(time.Second / 60)
+		if tt.FramePending() {
+			tt.Frame()
+		}
+	}
+	if delta := *builds - before; delta > 0 {
+		t.Errorf("player bar rebuilt full view %d times in 1s, want 0", delta)
+	}
+}
+
+// Closing Now Playing releases its offscreen backdrop canvases and artwork reference.
+func TestBackdropReleasedOnClose(t *testing.T) {
+	a, tt, _ := coverApp(t)
+	a.art.art[spotify.Sized("a", 600)+"#backdrop"] = &artwork{tint: ui.RGB(200, 40, 40)}
+	q := a.pl.Queue()
+	q[1].Album.PicURL = "a"
+	a.nowPlaying = true
+	tt.Frame()
+	if a.backdropCache.canvas == nil {
+		t.Fatal("expected backdrop canvas while Now Playing is open")
+	}
+	a.nowPlaying = false
+	tt.Frame()
+	tt.Advance(npSettle + 100*time.Millisecond)
+	tt.Frame()
+	if a.backdropCache.canvas != nil || a.backdropCache.before != nil || a.backdropCache.art != nil || a.npArt != nil {
+		t.Errorf("backdrop resources retained after closing Now Playing")
+	}
+}
+
+// A non-notch display with virtual notch off asks for zero frames while playing.
+func TestNotchInvisibleZeroFrameBudget(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.Notch = true
+	a.settings.NotchVirtual = false
+	tr := spotify.Track{ID: "n1", Name: "Song", Duration: 200000}
+	a.pl.Cue([]spotify.Track{tr})
+	a.pl.Hold(10 * time.Second)
+	n := &notch{a: a, w0: 200, h0: 32, real: false, winW: notchOpenMax + 60, winH: 240}
+	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	asked := 0
+	for range 60 {
+		tt.Advance(time.Second / 60)
+		if tt.FramePending() {
+			asked++
+			tt.Frame()
+		}
+	}
+	if asked > 0 {
+		t.Errorf("invisible 0x0 notch asked for %d frames/s, want 0", asked)
+	}
+}

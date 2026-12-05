@@ -498,7 +498,10 @@ func (f deskFade) style(e ui.Element, i int, sung time.Duration) {
 	in, out = deskIn(in), deskOut(out)
 	if in < 1 || out > 0 {
 		s := 0.9 + 0.1*in + 0.14*out
-		e.Opacity(in*(1-out)).Blur(12*(1-in)+14*out).Translate(spread*30*out, 18*(1-in)-22*out).Scale(s, s)
+		e.Opacity(in * (1 - out)).Translate(spread*30*out, 18*(1-in)-22*out).Scale(s, s)
+		if b := 12*(1-in) + 14*out; b > 0.5 {
+			e.Blur(b)
+		}
 	}
 	var enter *ui.Motion
 	if !f.enters { // a title, or a line dimmed before it is sung, fades in
@@ -514,15 +517,15 @@ func (f deskFade) style(e ui.Element, i int, sung time.Duration) {
 	})
 }
 
-// frames asks for frames at the display's rate as the line comes in or
+// frames asks for frames at up to 60 fps as the line comes in or
 // goes, and none in between.
 func (f deskFade) frames(c *ui.Context) {
 	if f.enters && f.pos < f.at+deskInSpan+deskInTime {
-		c.AnimationFrame()
+		c.After(time.Second / 60)
 	}
 	if f.change > 0 {
 		if from := f.change - deskOutFrom; f.pos >= from {
-			c.AnimationFrame()
+			c.After(time.Second / 60)
 		} else {
 			c.After(from - f.pos)
 		}
@@ -575,7 +578,11 @@ func (d *desk) wordColors(c *ui.Context, l *lyrics.Line, pos time.Duration, play
 	// Words light up smoothly enough at 25 frames a second; sung, they rest.
 	// Shown ahead through a break, they wait for the first.
 	if playing && pos < l.Words[len(l.Words)-1].End {
-		c.After(max(40*time.Millisecond, l.Words[0].Start-pos))
+		wait := 40 * time.Millisecond
+		if first := l.Words[0].Start; pos < first {
+			wait = max(wait, time.Duration(float64(first-pos)/d.a.pl.Rate()))
+		}
+		c.After(wait)
 	}
 	return func(i int) ui.Color {
 		wd := l.Words[i]
@@ -593,7 +600,7 @@ func (d *desk) tint() ui.Color {
 		}
 	}
 	if tr := a.pl.Current(); tr != nil {
-		if art := a.art.get(spotify.Sized(tr.Album.PicURL, 96), false); art != nil && !art.failed {
+		if art := a.art.getTint(spotify.Sized(tr.Album.PicURL, 96)); art != nil && !art.failed {
 			return art.tint.Mix(white, 0.3)
 		}
 	}

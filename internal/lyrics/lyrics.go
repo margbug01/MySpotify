@@ -1,9 +1,7 @@
 package lyrics
 
 import (
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,31 +29,72 @@ type Word struct {
 	Start, End time.Duration
 }
 
-var lrcTime = regexp.MustCompile(`\[(\d+):(\d+)(?:[.:](\d+))?\]`)
+// parseDigits reads one or more ASCII digits from s starting at i.
+func parseDigits(s string, i int) (val int, next int, ok bool) {
+	start := i
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		val = val*10 + int(s[i]-'0')
+		i++
+	}
+	return val, i, i > start
+}
 
 // parseLRC reads lyrics in the LRC format, as NetEase serves them: a line
 // may carry several times, and credits come as lines of their own.
 func parseLRC(lrc string) []Line {
 	var out []Line
-	for _, raw := range strings.Split(lrc, "\n") {
-		times := lrcTime.FindAllStringSubmatchIndex(raw, -1)
-		if len(times) == 0 {
-			continue
-		}
-		text := strings.TrimSpace(raw[times[len(times)-1][1]:])
-		for _, m := range times {
-			min, _ := strconv.Atoi(raw[m[2]:m[3]])
-			sec, _ := strconv.Atoi(raw[m[4]:m[5]])
+	var times [8]time.Duration
+	for lrc != "" {
+		var raw string
+		raw, lrc, _ = strings.Cut(lrc, "\n")
+		var ts []time.Duration
+		lastEnd := -1
+		for i := 0; i < len(raw); {
+			if raw[i] != '[' {
+				i++
+				continue
+			}
+			minVal, j, ok := parseDigits(raw, i+1)
+			if !ok || j >= len(raw) || raw[j] != ':' {
+				i++
+				continue
+			}
+			secVal, j, ok := parseDigits(raw, j+1)
+			if !ok || j >= len(raw) {
+				i++
+				continue
+			}
 			var frac time.Duration
-			if m[6] >= 0 {
-				f := raw[m[6]:m[7]]
-				n, _ := strconv.Atoi(f)
+			if raw[j] == '.' || raw[j] == ':' {
+				fStart := j + 1
+				n, k, fok := parseDigits(raw, fStart)
+				if !fok || k >= len(raw) {
+					i++
+					continue
+				}
 				frac = time.Duration(n) * time.Second
-				for range len(f) {
+				for range k - fStart {
 					frac /= 10
 				}
+				j = k
 			}
-			at := time.Duration(min)*time.Minute + time.Duration(sec)*time.Second + frac
+			if j >= len(raw) || raw[j] != ']' {
+				i++
+				continue
+			}
+			at := time.Duration(minVal)*time.Minute + time.Duration(secVal)*time.Second + frac
+			if ts == nil {
+				ts = times[:0]
+			}
+			ts = append(ts, at)
+			lastEnd = j + 1
+			i = lastEnd
+		}
+		if len(ts) == 0 {
+			continue
+		}
+		text := strings.TrimSpace(raw[lastEnd:])
+		for _, at := range ts {
 			out = append(out, Line{At: at, Text: text})
 		}
 	}
@@ -63,30 +102,56 @@ func parseLRC(lrc string) []Line {
 	return out
 }
 
-var (
-	yrcLine = regexp.MustCompile(`^\[(\d+),(\d+)\]`)
-	yrcWord = regexp.MustCompile(`\((\d+),(\d+),\d+\)([^(]*)`)
-)
-
 // parseYRC reads NetEase's word-timed lyrics: a line is
 // "[start,length](start,length,0)word(start,length,0)word…", in
 // milliseconds. Credits come as lines of JSON, which it leaves out.
 func parseYRC(yrc string) []Line {
-	ms := func(s string) time.Duration {
-		n, _ := strconv.Atoi(s)
-		return time.Duration(n) * time.Millisecond
-	}
 	var out []Line
-	for _, raw := range strings.Split(yrc, "\n") {
-		m := yrcLine.FindStringSubmatch(raw)
-		if m == nil {
+	var tb strings.Builder
+	for yrc != "" {
+		var raw string
+		raw, yrc, _ = strings.Cut(yrc, "\n")
+		if len(raw) < 5 || raw[0] != '[' {
 			continue
 		}
-		l := Line{At: ms(m[1]), Timed: true}
-		l.End = l.At + ms(m[2])
-		for _, w := range yrcWord.FindAllStringSubmatch(raw[len(m[0]):], -1) {
-			start := ms(w[1])
-			word := Word{Text: w[3], Start: start, End: start + ms(w[2])}
+		startMS, j, ok := parseDigits(raw, 1)
+		if !ok || j >= len(raw) || raw[j] != ',' {
+			continue
+		}
+		durMS, j, ok := parseDigits(raw, j+1)
+		if !ok || j >= len(raw) || raw[j] != ']' {
+			continue
+		}
+		l := Line{At: time.Duration(startMS) * time.Millisecond, Timed: true}
+		l.End = l.At + time.Duration(durMS)*time.Millisecond
+		for i := j + 1; i < len(raw); {
+			if raw[i] != '(' {
+				i++
+				continue
+			}
+			ws, k, ok := parseDigits(raw, i+1)
+			if !ok || k >= len(raw) || raw[k] != ',' {
+				i++
+				continue
+			}
+			wd, k, ok := parseDigits(raw, k+1)
+			if !ok || k >= len(raw) || raw[k] != ',' {
+				i++
+				continue
+			}
+			_, k, ok = parseDigits(raw, k+1)
+			if !ok || k >= len(raw) || raw[k] != ')' {
+				i++
+				continue
+			}
+			textStart := k + 1
+			textEnd := textStart
+			for textEnd < len(raw) && raw[textEnd] != '(' {
+				textEnd++
+			}
+			start := time.Duration(ws) * time.Millisecond
+			word := Word{Text: raw[textStart:textEnd], Start: start, End: start + time.Duration(wd)*time.Millisecond}
+			i = textEnd
 			if strings.TrimSpace(word.Text) == "" {
 				// A space between words: it belongs to the word before.
 				if n := len(l.Words); n > 0 {
@@ -96,10 +161,11 @@ func parseYRC(yrc string) []Line {
 			}
 			l.Words = append(l.Words, word)
 		}
+		tb.Reset()
 		for _, w := range l.Words {
-			l.Text += w.Text
+			tb.WriteString(w.Text)
 		}
-		l.Text = strings.TrimSpace(l.Text)
+		l.Text = strings.TrimSpace(tb.String())
 		if l.Text != "" {
 			out = append(out, l)
 		}
@@ -133,22 +199,33 @@ func Build(lrc, translation, yrc string) []Line {
 	}
 	// Translations go to the line nearest their time: word-timed lines
 	// start a little off the timed lines the translation follows.
-	for _, t := range parseLRC(translation) {
-		if t.Text == "" {
-			continue
-		}
-		best, bestGap := -1, 1500*time.Millisecond
-		for i := range lines {
-			gap := lines[i].At - t.At
-			if gap < 0 {
-				gap = -gap
+	if len(lines) > 0 && translation != "" {
+		pos := 0
+		for _, t := range parseLRC(translation) {
+			if t.Text == "" {
+				continue
 			}
-			if gap < bestGap {
-				best, bestGap = i, gap
+			for pos < len(lines) && lines[pos].At < t.At {
+				pos++
 			}
-		}
-		if best >= 0 && lines[best].Translation == "" {
-			lines[best].Translation = t.Text
+			best, bestGap := -1, 1500*time.Millisecond
+			if pos > 0 {
+				left := pos - 1
+				for left > 0 && lines[left-1].At == lines[left].At {
+					left--
+				}
+				if gap := t.At - lines[left].At; gap < bestGap {
+					best, bestGap = left, gap
+				}
+			}
+			if pos < len(lines) {
+				if gap := lines[pos].At - t.At; gap < bestGap {
+					best, bestGap = pos, gap
+				}
+			}
+			if best >= 0 && lines[best].Translation == "" {
+				lines[best].Translation = t.Text
+			}
 		}
 	}
 	return lines

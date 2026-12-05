@@ -398,7 +398,11 @@ func (a *app) homeCard(c *ui.Context, it *spotify.HomeItem) {
 			radius = 999
 		}
 		ui.Box(c).AspectRatio(1).Radius(radius).Margin(0, 0, 6, 0).Shadow(0, 8, 22, -8, p.cardShade).Children(func() {
-			a.itemArt(c, it, 400, radius)
+			if it.List != nil && it.List.Liked() {
+				likedArt(c, radius, 50)
+			} else {
+				a.coverFill(c, itemCover(it), 300, radius)
+			}
 			a.homePlayButton(c, ui.ButtonBase(c.Key("play")).Absolute().Bottom(8).Right(8), it, 46, hovered || playing, ours, playing)
 		})
 		ui.Text(c, name).FontSize(14).FontWeight(600).SingleLine()
@@ -419,8 +423,9 @@ func (a *app) itemArt(c *ui.Context, it *spotify.HomeItem, px int, radius float3
 		return ui.Hex("#5038a0")
 	}
 	url := itemCover(it)
-	a.coverFill(c, url, px, radius)
-	if art := a.art.get(spotify.Sized(url, px), false); art != nil && !art.failed {
+	art := a.art.getTint(spotify.Sized(url, px))
+	a.coverFillBitmap(c, bitmap(art), radius)
+	if art != nil && !art.failed {
 		return art.tint
 	}
 	return ui.Color{}

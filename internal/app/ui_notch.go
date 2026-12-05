@@ -37,8 +37,10 @@ type notch struct {
 	active     bool   // the app is active, when they go unseen over the menu bar
 	polling    bool   // a poll is due
 
-	bars  barState
-	scrub scrubState
+	bars      barState
+	scrub     scrubState
+	shapeKey  [5]float32
+	shapePath *ui.Path
 }
 
 const (
@@ -391,20 +393,27 @@ func (n *notch) view(c *ui.Context) {
 		if w < 1 || h < 1 {
 			return
 		}
-		path := shape(r.X+cx, w, h, flare, foot)
+		key := [5]float32{r.X + cx, w, h, flare, foot}
+		if n.shapePath == nil || n.shapeKey != key {
+			n.shapeKey = key
+			n.shapePath = shape(key[0], w, h, flare, foot)
+		}
 		if open > 0.05 {
 			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
 		}
-		p.FillPath(path, ui.RGB(0, 0, 0))
+		p.FillPath(n.shapePath, ui.RGB(0, 0, 0))
 	})
 	stage.Children(func() {
+		if w < 1 || h < 1 {
+			return
+		}
 		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, h).Radius(0, 0, foot, foot).Clip().TextColor(white)
 		body.Children(func() {
 			if tr == nil {
 				n.idle(c, open, (w-notchIdleW)/2)
 				return
 			}
-			if a.settings.NotchActivity || !a.settings.Notch {
+			if (a.settings.NotchActivity || !a.settings.Notch) && open <= 0.5 {
 				n.compact(c, tr, 1-open)
 			}
 			n.helloRow(c, hello*(1-open), (w-notchHelloW)/2)
@@ -447,16 +456,21 @@ func (n *notch) compact(c *ui.Context, tr *spotify.Track, shown float32) {
 // levels draws the music's levels in the cover's color.
 func (n *notch) levels(c *ui.Context, tr *spotify.Track, w, h float32, count int) {
 	a := n.a
+	still := c.Preferences().ReduceMotion
 	color := ui.RGB(255, 255, 255)
-	if art := a.art.get(spotify.Sized(tr.Album.PicURL, 96), false); art != nil && !art.failed {
+	if art := a.art.getTint(spotify.Sized(tr.Album.PicURL, 96)); art != nil && !art.failed {
 		color = art.tint.Mix(white, 0.35)
 	}
 	ui.Box(c).Size(w, h).Draw(func(p *ui.Painter, r ui.Rect) {
+		if still {
+			drawStaticBars(p, r, color)
+			return
+		}
 		lv, live := a.pl.Levels()
 		n.bars.step(p.Now(), lv, live)
 		drawBars(p, r, &n.bars, count, color, 2.5)
 		if live || n.bars.group(0, player.Bands) > 0.01 {
-			p.AnimationFrame()
+			p.AnimationFrameRate(homeBarsRate)
 		}
 	})
 }

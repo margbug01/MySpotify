@@ -96,7 +96,7 @@ func (a *app) listenButton(c *ui.Context, busy bool) {
 			pt.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}, p.accent.Alpha(0.45*(1-phase)), rad, 2)
 		}
 		if !still {
-			pt.AnimationFrame()
+			pt.AnimationFrameRate(60)
 		}
 	}).Children(func() {
 		b := ui.ButtonBase(c.Key("listen-button")).Size(size, size).Radius(999).Center().Label(label).TextColor(p.onAccent)

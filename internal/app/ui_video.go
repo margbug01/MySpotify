@@ -380,7 +380,7 @@ func (a *app) mvLyrics(c *ui.Context, controls bool) {
 	pos := pl.SongPosition()
 	if pl.Playing() {
 		if wait := lyricChange(lines, lyrics.Index(lines, pos), pos); wait > 0 {
-			c.After(wait)
+			c.After(time.Duration(float64(wait)/pl.Rate()) + 10*time.Millisecond)
 		}
 	}
 	cur := sungLine(lines, pos)
