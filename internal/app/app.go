@@ -203,9 +203,10 @@ type app struct {
 	npArt                 *artwork      // the cover whose colors Now Playing shows
 	npCoverState          coverState    // the cover of Now Playing, as it is tilted and flicked
 	sig                   playerSig
-	dockSig               string // what the Dock's menu was last set for
-	thumbSig              string // what the taskbar preview's buttons were last set for
-	thumbDark             bool   // whether the taskbar, and so its previews, is dark
+	dockSig               string           // what the Dock's menu was last set for
+	thumbSig              string           // what the taskbar preview's buttons were last set for
+	thumbDark             bool             // whether the taskbar, and so its previews, is dark
+	progress              mygo.ProgressBar // what the taskbar button's progress was last set to
 	quitting              bool
 
 	// How the music video shows (mvInCover, mvTheater, mvFullScreen), and
@@ -279,6 +280,7 @@ func (a *app) redraw() {
 		a.win.Invalidate()
 		a.syncDockMenu()
 		a.syncThumbBar()
+		a.syncProgress()
 	}
 	if a.notch != nil && a.notch.win != nil {
 		a.notch.win.Invalidate()
@@ -500,6 +502,7 @@ func Run() error {
 		}
 		a.win.OnFocus(func() { a.refreshMine(time.Now()) })
 		a.scheduleMine()
+		a.tickProgress()
 		a.upd = myGoUpdates(a.post)
 		a.setMenu()
 		mygo.App.OnLocaleChanged(func(string) { a.languageChanged() })
