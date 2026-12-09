@@ -27,6 +27,7 @@ type desk struct {
 	shown   bool   // the window shows, or would were there one, as in tests
 	hover   bool   // the pointer is over the window
 	passing bool   // clicks pass through to what is under it
+	region  bool   // Linux: the input region is limited to the unlock key
 	unwatch func() // stops the pointer's moves polling, nil while they don't
 	watched bool   // they poll
 	polling bool   // a poll is due
@@ -38,9 +39,10 @@ const (
 	deskTop, deskTool = 8, 32
 )
 
-// deskHere says the desktop lyrics can be had here: Linux's windows cannot
-// let clicks through, so locked they would be in the way.
-var deskHere = runtime.GOOS != "linux"
+// deskHere says the desktop lyrics can be had here. MyGo shapes a window's
+// input region on Linux too (X11 SHAPE / Wayland input region), so a locked
+// lyric window can let clicks through as it does on macOS and Windows.
+var deskHere = true
 
 func newDesk(a *app) *desk {
 	d := &desk{a: a}
@@ -153,7 +155,23 @@ func (d *desk) poll() {
 	}
 	const half = (deskTool + 16) / 2 // the key's button and a little more
 	onKey := inside && abs32(x-float32(b.Width)/2) <= half && abs32(y-deskTop-deskTool/2) <= half
-	if pass := d.a.settings.DeskLocked && !onKey; pass != d.passing {
+	if runtime.GOOS == "linux" {
+		// Linux shapes the input region: only the unlock key takes clicks
+		// while locked, the rest lets them through to the window beneath.
+		// It is set on the lock change, not on each pointer move.
+		locked := d.a.settings.DeskLocked
+		if locked != d.region {
+			d.region = locked
+			if locked {
+				d.win.SetInputRegion([]mygo.Rectangle{{
+					X: int(float32(b.Width)/2 - half), Y: deskTop,
+					Width: int(half * 2), Height: deskTool,
+				}})
+			} else {
+				d.win.SetInputRegion(nil)
+			}
+		}
+	} else if pass := d.a.settings.DeskLocked && !onKey; pass != d.passing {
 		d.passing = pass
 		d.win.SetIgnoreMouseEvents(pass)
 	}
