@@ -46,7 +46,9 @@ func (a *app) chooseLanguage(tag string) {
 func (a *app) languageChanged() {
 	a.setMenu()
 	a.dockSig = ""
+	a.traySig = ""
 	a.syncDockMenu()
+	a.syncTrayMenu()
 	if a.signin.win != nil {
 		a.signin.win.SetTitle(l10n.T("登录 Spotify"))
 	}

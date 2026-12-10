@@ -23,6 +23,31 @@ func enabled() bool {
 	return runtime.GOARCH == "amd64" && os.Getenv("MYSPOTIFY_LINUX_CHROME") != "1"
 }
 
+// findWidevineCDM finds a Widevine CDM QtWebEngine can load: Chromium's
+// build of it, which Chrome and the browsers made from Chromium ship, and of
+// which Spotify's own client keeps a copy. Firefox's (a Gecko Media Plugin)
+// is another ABI. MYSPOTIFY_LINUX_CDM, set, comes first.
+// scripts/install-linux-webview.sh looks in the same places.
+func findWidevineCDM() (string, error) {
+	home, _ := os.UserHomeDir()
+	patterns := []string{os.Getenv("MYSPOTIFY_LINUX_CDM")}
+	for _, base := range []string{filepath.Join(home, ".cache/spotify"), "/opt/google/chrome", "/opt/chromium", "/opt/microsoft/msedge", "/opt/brave.com/*", "/opt/vivaldi", "/opt/opera"} {
+		// Chrome keeps it right under WidevineCdm, Spotify's cache in a
+		// directory of each version.
+		const cdm = "_platform_specific/linux_x64/libwidevinecdm.so"
+		patterns = append(patterns, filepath.Join(base, "WidevineCdm", cdm), filepath.Join(base, "WidevineCdm/*", cdm))
+	}
+	for _, pattern := range patterns {
+		matches, _ := filepath.Glob(pattern)
+		for _, p := range matches {
+			if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
+				return p, nil
+			}
+		}
+	}
+	return "", errors.New(l10n.T("找不到 Widevine 组件，请先安装 Google Chrome 或其他 Chromium 浏览器（Firefox 的不能用），或用 MYSPOTIFY_LINUX_CDM 指定 libwidevinecdm.so；播放时不会启动浏览器"))
+}
+
 func hostCommand() (*exec.Cmd, error) {
 	if runtime.GOARCH != "amd64" {
 		return nil, errors.New(l10n.T("Qt WebEngine 音频后端目前仅支持已安装官方 Widevine 的 Linux amd64"))
@@ -31,9 +56,9 @@ func hostCommand() (*exec.Cmd, error) {
 	if err != nil {
 		return nil, errors.New(l10n.T("缺少 Qt WebEngine 运行时，请先运行 Linux 音频组件安装脚本"))
 	}
-	cdm := "/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so"
-	if _, err := os.Stat(cdm); err != nil {
-		return nil, errors.New(l10n.T("缺少官方 Widevine 组件，请先安装 Google Chrome；播放时不会启动 Chrome 浏览器"))
+	cdm, err := findWidevineCDM()
+	if err != nil {
+		return nil, err
 	}
 	cache, err := os.UserCacheDir()
 	if err != nil {

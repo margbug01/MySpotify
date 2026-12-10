@@ -430,7 +430,7 @@
   "Qt WebEngine 通道已关闭": "Qt WebEngine のチャネルが閉じられました",
   "Qt WebEngine 音频后端目前仅支持已安装官方 Widevine 的 Linux amd64": "Qt WebEngine のオーディオバックエンドは、公式 Widevine をインストールした Linux amd64 でのみ使えます",
   "缺少 Qt WebEngine 运行时，请先运行 Linux 音频组件安装脚本": "Qt WebEngine のランタイムがありません。先に Linux オーディオコンポーネントのインストールスクリプトを実行してください",
-  "缺少官方 Widevine 组件，请先安装 Google Chrome；播放时不会启动 Chrome 浏览器": "公式 Widevine コンポーネントがありません。先に Google Chrome をインストールしてください。再生中に Chrome は起動しません",
+  "找不到 Widevine 组件，请先安装 Google Chrome 或其他 Chromium 浏览器（Firefox 的不能用），或用 MYSPOTIFY_LINUX_CDM 指定 libwidevinecdm.so；播放时不会启动浏览器": "Widevine が見つかりません。Google Chrome などの Chromium 系ブラウザをインストールするか（Firefox のものは使えません）、MYSPOTIFY_LINUX_CDM で libwidevinecdm.so を指定してください。再生中にブラウザは起動しません",
   "Qt WebEngine 后端仅用于 Linux": "Qt WebEngine バックエンドは Linux 専用です",
   "单曲": "シングル",
   "我喜欢的音乐": "お気に入りの曲",

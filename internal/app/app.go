@@ -204,6 +204,7 @@ type app struct {
 	npCoverState          coverState    // the cover of Now Playing, as it is tilted and flicked
 	sig                   playerSig
 	dockSig               string           // what the Dock's menu was last set for
+	traySig               string           // what the notification area's menu was last set for
 	thumbSig              string           // what the taskbar preview's buttons were last set for
 	thumbDark             bool             // whether the taskbar, and so its previews, is dark
 	progress              mygo.ProgressBar // what the taskbar button's progress was last set to
@@ -282,6 +283,7 @@ func (a *app) redraw() {
 		a.syncThumbBar()
 		a.syncProgress()
 	}
+	a.syncTrayMenu()
 	if a.notch != nil && a.notch.win != nil {
 		a.notch.win.Invalidate()
 	}
