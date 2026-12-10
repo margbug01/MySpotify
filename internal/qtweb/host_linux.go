@@ -5,12 +5,10 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"vinyl/internal/l10n"
 )
@@ -25,45 +23,29 @@ func enabled() bool {
 	return runtime.GOARCH == "amd64" && os.Getenv("MYSPOTIFY_LINUX_CHROME") != "1"
 }
 
-// findWidevineCDM looks for a Chromium-compatible Widevine CDM on this machine.
-// QtWebEngine loads this library directly through its Chromium CDM ABI, so a
-// Gecko/GMP CDM from LibreWolf or Firefox cannot be used here even if DRM is
-// enabled there. Spotify's own cached CDM is byte-identical to Chrome's and is
-// tried first, so Google Chrome is no longer required just to supply the CDM.
+// findWidevineCDM finds a Widevine CDM QtWebEngine can load: Chromium's
+// build of it, which Chrome and the browsers made from Chromium ship, and of
+// which Spotify's own client keeps a copy. Firefox's (a Gecko Media Plugin)
+// is another ABI. MYSPOTIFY_LINUX_CDM, set, comes first.
+// scripts/install-linux-webview.sh looks in the same places.
 func findWidevineCDM() (string, error) {
-	const name = "libwidevinecdm.so"
-	if p := os.Getenv("MYSPOTIFY_LINUX_CDM"); p != "" {
-		if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
-			return p, nil
-		}
+	home, _ := os.UserHomeDir()
+	patterns := []string{os.Getenv("MYSPOTIFY_LINUX_CDM")}
+	for _, base := range []string{filepath.Join(home, ".cache/spotify"), "/opt/google/chrome", "/opt/chromium", "/opt/microsoft/msedge", "/opt/brave.com/*", "/opt/vivaldi", "/opt/opera"} {
+		// Chrome keeps it right under WidevineCdm, Spotify's cache in a
+		// directory of each version.
+		const cdm = "_platform_specific/linux_x64/libwidevinecdm.so"
+		patterns = append(patterns, filepath.Join(base, "WidevineCdm", cdm), filepath.Join(base, "WidevineCdm/*", cdm))
 	}
-	var patterns []string
-	if home, err := os.UserHomeDir(); err == nil {
-		patterns = append(patterns, filepath.Join(home, ".cache", "spotify", "WidevineCdm", "*", "_platform_specific", "linux_x64", name))
-	}
-	for _, base := range []string{"/opt/google/chrome", "/opt/chromium", "/opt/microsoft/msedge", "/opt/brave.com", "/opt/vivaldi", "/opt/opera"} {
-		// Chrome puts the CDM directly under WidevineCdm; Spotify's cache and
-		// some Chromium builds add a version directory.
-		patterns = append(patterns,
-			filepath.Join(base, "WidevineCdm", "*", "_platform_specific", "linux_x64", name),
-			filepath.Join(base, "WidevineCdm", "_platform_specific", "linux_x64", name),
-		)
-	}
-	tried := make([]string, 0, len(patterns))
 	for _, pattern := range patterns {
 		matches, _ := filepath.Glob(pattern)
-		if len(matches) == 0 {
-			tried = append(tried, pattern)
-			continue
-		}
 		for _, p := range matches {
 			if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
 				return p, nil
 			}
-			tried = append(tried, p)
 		}
 	}
-	return "", fmt.Errorf("%s: %s", l10n.T("找不到 QtWebEngine 可用的 Widevine CDM；LibreWolf/Firefox 的 GMP CDM 不兼容，可用 MYSPOTIFY_LINUX_CDM 指定路径"), strings.Join(tried, ", "))
+	return "", errors.New(l10n.T("找不到 Widevine 组件，请先安装 Google Chrome 或其他 Chromium 浏览器（Firefox 的不能用），或用 MYSPOTIFY_LINUX_CDM 指定 libwidevinecdm.so；播放时不会启动浏览器"))
 }
 
 func hostCommand() (*exec.Cmd, error) {
