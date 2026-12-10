@@ -86,10 +86,12 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	}
 	layer.AnimatePose(pose, npSpring)
 	if !open && settled || a.pl.Current() == nil {
-		// Closed: nothing to paint or click.
+		// Closed: nothing to paint or click, and the backdrop's canvases,
+		// a window's worth of pixels each, are let go until it opens again.
 		layer.Invisible()
 		a.queueAt = -1
 		a.mvShown = false
+		a.backdropCache = backdropCache{}
 		return
 	}
 	if !open {
@@ -434,9 +436,8 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 									ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(0.38 + 0.62*lit))
 								}
 							})
-							if pl.Playing() {
-								// Words brighten smoothly enough at 25 frames a second.
-								c.After(40 * time.Millisecond)
+							if wait, ok := wordsWait(&l, pos, pl.Rate()); ok && pl.Playing() {
+								c.After(wait)
 							}
 						} else {
 							ui.Text(c, l.Text).FontSize(30).FontWeight(800).LineHeight(1.25).LetterSpacing(-0.4).TextColor(white)

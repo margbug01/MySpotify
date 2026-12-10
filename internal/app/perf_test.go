@@ -125,3 +125,45 @@ func TestHomeShortcutIdleFrameBudget(t *testing.T) {
 		t.Errorf("paused home shortcut asked for %d frames a second, want <= 3", n)
 	}
 }
+
+// The words of the line sung are redrawn while they light up and rest once
+// the last is sung. Through a break they wait for the first, at the rate
+// the song plays: the desktop lyrics waited the song's time, and at twice
+// the speed lit the first words late.
+func TestSungWordsRest(t *testing.T) {
+	l := lyrics.Line{Words: []lyrics.Word{{Text: "一", Start: 10 * time.Second, End: 11 * time.Second}, {Text: "二", Start: 11 * time.Second, End: 12 * time.Second}}}
+	for _, c := range []struct {
+		pos  time.Duration
+		rate float64
+		wait time.Duration
+		ok   bool
+	}{
+		{10500 * time.Millisecond, 1, 40 * time.Millisecond, true},
+		{7 * time.Second, 1, 3 * time.Second, true},
+		{7 * time.Second, 2, 1500 * time.Millisecond, true},
+		{12 * time.Second, 1, 0, false},
+		{15 * time.Second, 1, 0, false},
+	} {
+		if wait, ok := wordsWait(&l, c.pos, c.rate); wait != c.wait || ok != c.ok {
+			t.Errorf("at %v, %gx: %v %v, want %v %v", c.pos, c.rate, wait, ok, c.wait, c.ok)
+		}
+	}
+}
+
+// Closed, Now Playing lets its backdrop's canvases go.
+func TestBackdropReleasedOnClose(t *testing.T) {
+	a, tt, _ := coverApp(t)
+	a.art.art[spotify.Sized("a", 600)+"#backdrop"] = &artwork{tint: ui.RGB(200, 40, 40)}
+	a.pl.Queue()[1].Album.PicURL = "a"
+	tt.Frame()
+	if a.backdropCache.canvas == nil {
+		t.Fatal("no backdrop with Now Playing open")
+	}
+	a.nowPlaying = false
+	tt.Frame()
+	tt.Advance(npSettle + 100*time.Millisecond)
+	tt.Frame()
+	if a.backdropCache.canvas != nil || a.backdropCache.before != nil {
+		t.Error("the backdrop's canvases are kept with Now Playing closed")
+	}
+}

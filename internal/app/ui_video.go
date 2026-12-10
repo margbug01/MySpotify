@@ -443,6 +443,17 @@ func lyricChange(lines []lyrics.Line, cur int, pos time.Duration) time.Duration 
 	return next
 }
 
+// wordsWait is how long from pos, played at rate, the words of l, lit as
+// they are sung, are next redrawn: at 25 frames a second, smooth enough,
+// while they are, and shown ahead through a break, when the first comes.
+// false once the last is sung: they rest.
+func wordsWait(l *lyrics.Line, pos time.Duration, rate float64) (time.Duration, bool) {
+	if pos >= l.Words[len(l.Words)-1].End {
+		return 0, false
+	}
+	return max(40*time.Millisecond, time.Duration(float64(l.Words[0].Start-pos)/rate)), true
+}
+
 // lyricsNudge is how far a press moves the lyrics over a music video.
 const lyricsNudge = 500 * time.Millisecond
 

@@ -590,10 +590,8 @@ func (d *desk) wordColors(c *ui.Context, l *lyrics.Line, pos time.Duration, play
 	if tint == white {
 		ahead = white.Alpha(0.5)
 	}
-	// Words light up smoothly enough at 25 frames a second; sung, they rest.
-	// Shown ahead through a break, they wait for the first.
-	if playing && pos < l.Words[len(l.Words)-1].End {
-		c.After(max(40*time.Millisecond, l.Words[0].Start-pos))
+	if wait, ok := wordsWait(l, pos, d.a.pl.Rate()); ok && playing {
+		c.After(wait)
 	}
 	return func(i int) ui.Color {
 		wd := l.Words[i]
