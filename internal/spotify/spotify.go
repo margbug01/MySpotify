@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,9 +33,23 @@ const (
 )
 
 // Client is the HTTP client of every request to Spotify and its CDNs.
+// ResponseHeaderTimeout matters when a proxy restarts its CONNECT tunnels:
+// it caps a stall waiting for headers instead of waiting out the whole
+// Client.Timeout, and lets do() drop the dead pooled sockets and retry.
 var Client = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: &http.Transport{Proxy: Proxy, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second},
+	Timeout: 30 * time.Second,
+	Transport: &http.Transport{
+		Proxy: Proxy, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 8,
+		IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 10 * time.Second,
+	},
+}
+
+// isStalled reports whether err is a timeout waiting for a response: the
+// shape a request takes when it was sent down a keep-alive socket that the
+// proxy silently reset, so no headers ever come back.
+func isStalled(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // Reachable reports whether Spotify answers, whatever it says short of a
@@ -304,25 +319,39 @@ func do(build func() (*http.Request, error)) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		req, err := build()
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+id.Token)
-		if id.ClientToken != "" {
-			req.Header.Set("client-token", id.ClientToken)
-		}
-		req.Header.Set("app-platform", "WebPlayer")
-		req.Header.Set("User-Agent", UserAgent)
-		req.Header.Set("Accept-Language", l10n.Language())
-		res, err := Client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		body, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-		res.Body.Close()
-		if err != nil {
-			return nil, err
+		// One stalled request is retried on a fresh connection. A proxy that
+		// restarts its CONNECT tunnels leaves half-open keep-alive sockets in
+		// the pool; Go reuses them, no headers ever arrive, and without this
+		// the app keeps failing until it is restarted. Closing idle sockets
+		// makes the retry dial anew.
+		var res *http.Response
+		var body []byte
+		for netTry := 0; ; netTry++ {
+			req, err := build()
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+id.Token)
+			if id.ClientToken != "" {
+				req.Header.Set("client-token", id.ClientToken)
+			}
+			req.Header.Set("app-platform", "WebPlayer")
+			req.Header.Set("User-Agent", UserAgent)
+			req.Header.Set("Accept-Language", l10n.Language())
+			res, err = Client.Do(req)
+			if err != nil {
+				if netTry == 0 && isStalled(err) {
+					Client.CloseIdleConnections()
+					continue
+				}
+				return nil, err
+			}
+			body, err = io.ReadAll(io.LimitReader(res.Body, 32<<20))
+			res.Body.Close()
+			if err != nil {
+				return nil, err
+			}
+			break
 		}
 		switch {
 		case res.StatusCode == http.StatusOK:
@@ -344,7 +373,7 @@ func do(build func() (*http.Request, error)) ([]byte, error) {
 			// "Invalid query hash": the web player was updated.
 			return nil, fmt.Errorf("%w: %s", errStaleQuery, snippet(body))
 		}
-		return nil, fmt.Errorf("spotify: %s %s: %s", req.URL.Host, res.Status, snippet(body))
+		return nil, fmt.Errorf("spotify: %s %s: %s", res.Request.URL.Host, res.Status, snippet(body))
 	}
 }
 

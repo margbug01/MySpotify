@@ -9,11 +9,25 @@ if [ "$(id -u)" = 0 ]; then
   printf '%s\n' '请以运行 MySpotify 的普通桌面用户执行；系统依赖安装会单独调用 sudo。' >&2
   exit 1
 fi
-cdm=/opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so
-if [ ! -r "$cdm" ]; then
-  printf '%s\n' '请先安装官方 Google Chrome，以提供 Widevine 组件。播放时不会启动 Chrome 浏览器。' >&2
+# 只检查 QtWebEngine 能直接加载的 Chromium 版 CDM。
+# LibreWolf/Firefox 用的是 Gecko GMP CDM，ABI 不兼容，不能作为这里的来源。
+cdm=''
+for p in \
+  "$HOME"/.cache/spotify/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/google/chrome/WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/chromium/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/microsoft/msedge/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/brave.com/*/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/vivaldi/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so \
+  /opt/opera/WidevineCdm/*/_platform_specific/linux_x64/libwidevinecdm.so
+do
+  if [ -r "$p" ]; then cdm=$p; break; fi
+done
+if [ -z "$cdm" ]; then
+  printf '%s\n' '未找到 Chromium 版 Widevine CDM（Spotify / Chrome / Chromium / Edge / Brave / Vivaldi / Opera 任一即可）。LibreWolf/Firefox 的 GMP CDM 不兼容。' >&2
   exit 1
 fi
+printf '使用 Widevine CDM: %s\n' "$cdm"
 if ! command -v flatpak >/dev/null 2>&1; then
   if ! command -v apt-get >/dev/null 2>&1; then
     printf '%s\n' '请先通过发行版包管理器安装 Flatpak，再运行本脚本。' >&2
