@@ -565,5 +565,11 @@
   "这个系统暂不支持录音": "La registrazione non è ancora supportata su questo sistema",
   "Shazam 暂时繁忙，请稍后再试": "Shazam è occupato. Riprova più tardi.",
   "识别失败，请检查网络后再试": "Riconoscimento non riuscito. Controlla la connessione e riprova.",
-  "录音失败，请检查声音设备后再试": "Registrazione non riuscita. Controlla il dispositivo audio e riprova."
+  "录音失败，请检查声音设备后再试": "Registrazione non riuscita. Controlla il dispositivo audio e riprova.",
+  "关": "No",
+  "安静": "Silenzioso",
+  "正常": "Normale",
+  "响亮": "Forte",
+  "音量标准化": "Normalizza il volume",
+  "让每首歌听起来差不多响。第一次播放的歌边播边调，再播时一开始就调好": "Rende ogni brano forte più o meno quanto gli altri. Un brano ascoltato per la prima volta viene regolato mentre suona, e già dall'inizio la volta dopo."
 }

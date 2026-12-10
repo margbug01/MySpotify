@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"regexp"
@@ -622,6 +623,8 @@ type webOut struct {
 	onEnd   func()
 	// onNear hears the page say the song nears its end.
 	onNear func()
+	// onLoudness hears how loud the page measured the song, in LUFS.
+	onLoudness func(lufs float64)
 	// onSystem hears what the system did to the page rather than Vinyl.
 	onSystem func(cmd string, at time.Duration)
 	endSeq   int
@@ -732,6 +735,25 @@ func (o *webOut) SetEqualizer(g []float64) {
 		arg = string(b)
 	}
 	o.w.send("vinyl.eq(" + arg + ")")
+}
+
+// SetNormalize has the page bring the track to target LUFS, 0 for as it
+// is: by lufs, its loudness, if known, else a guess the page corrects as
+// it measures the track.
+func (o *webOut) SetNormalize(target, lufs float64, known bool) {
+	arg := "null"
+	if target != 0 {
+		arg = strconv.FormatFloat(target, 'f', -1, 64)
+	}
+	o.w.send(fmt.Sprintf("vinyl.normalize(%d,%s,%s,%t)", o.gen, arg, strconv.FormatFloat(lufs, 'f', 2, 64), known))
+}
+
+// OnLoudness has fn hear how loud the page measured the track, as it does
+// every so often once it has heard enough of it.
+func (o *webOut) OnLoudness(fn func(lufs float64)) {
+	o.mu.Lock()
+	o.onLoudness = fn
+	o.mu.Unlock()
 }
 
 // SetRate has the track play at rate r, its pitch kept.
@@ -889,6 +911,13 @@ func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 			o.dur = t
 		}
 		o.mu.Unlock()
+		return
+	case "loudness":
+		fn := o.onLoudness
+		o.mu.Unlock()
+		if lufs, err := strconv.ParseFloat(msg, 64); err == nil && fn != nil && !math.IsNaN(lufs) && !math.IsInf(lufs, 0) {
+			fn(lufs)
+		}
 		return
 	case "retry":
 		// The page tries again, as after a network error.

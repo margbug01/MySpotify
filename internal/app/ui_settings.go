@@ -246,6 +246,23 @@ func (a *app) settingsPage(c *ui.Context) {
 		})
 
 		if eqHere {
+			group(l10n.T("音量标准化"), func() {
+				row(l10n.T("音量标准化"), l10n.T("让每首歌听起来差不多响。第一次播放的歌边播边调，再播时一开始就调好"), func() {
+					labels := make([]string, len(normalizeLevels))
+					i := 0
+					for k, l := range normalizeLevels {
+						labels[k] = l10n.T(l.name)
+						if l.key == s.Normalize {
+							i = k
+						}
+					}
+					if segmented(c.Key("normalize"), &i, labels...) {
+						s.Normalize = normalizeLevels[i].key
+						s.save()
+						a.applyNormalize()
+					}
+				})
+			})
 			group(l10n.T("均衡器"), func() {
 				row(l10n.T("均衡器"), l10n.T("调整各个频段的音量，每次最多增减 12 分贝"), func() {
 					if ui.Switch(c.Key("eq"), &s.EQ).Label(l10n.T("均衡器")).Changed() {

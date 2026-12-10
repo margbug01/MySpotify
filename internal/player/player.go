@@ -67,6 +67,12 @@ type Player struct {
 	// Leads, if set, returns how far the listener has the music video of
 	// a song run ahead of it, where they set it (VideoLead).
 	Leads func(id string) (time.Duration, bool)
+	// Loudness, if set, returns how loud the song id is, in LUFS, and
+	// whether it was heard to be: not, a guess, which the page corrects as
+	// it hears it. HeardLoudness hears what the page measured of a song
+	// as it played.
+	Loudness      func(id string) (lufs float64, known bool)
+	HeardLoudness func(id string, lufs float64)
 	// Changed, if set, hears that what plays, where it is or whether it
 	// plays changed.
 	Changed func()
@@ -79,6 +85,7 @@ type Player struct {
 	repeat  RepeatMode
 	volume  float64
 	eq      []float64 // the gain of each band in dB, nil with the equalizer off
+	norm    float64   // the loudness songs are brought to, in LUFS; 0 for as they are
 	// crossfade is how many seconds a song overlaps the next, 0 for none;
 	// crossing is set while the song after starts over it, and overlap is how
 	// long it fades in over, taken by the song it opens.
@@ -1155,6 +1162,34 @@ func (p *Player) SetEqualizer(on bool, gains [6]float64) {
 	}
 }
 
+// normalizing is an Output that brings its song to a loudness, and hears
+// it measured as it plays, as the web player's.
+type normalizing interface {
+	SetNormalize(target, lufs float64, known bool)
+	OnLoudness(func(lufs float64))
+}
+
+// SetNormalize brings every song to target LUFS, as loud as each other;
+// 0 plays them as they are.
+func (p *Player) SetNormalize(target float64) {
+	p.norm = target
+	p.normalize()
+}
+
+// normalize tells the song playing the loudness to bring it to, and its
+// own. Not a music video's, which is mixed apart from the song.
+func (p *Player) normalize() {
+	out, ok := p.out.(normalizing)
+	if !ok || p.track == nil || p.showsVideo {
+		return
+	}
+	lufs, known := 0.0, false
+	if p.Loudness != nil {
+		lufs, known = p.Loudness(p.track.ID)
+	}
+	out.SetNormalize(p.norm, lufs, known)
+}
+
 // rated is an Output that plays faster or slower, as the web player's.
 type rated interface{ SetRate(float64) }
 
@@ -1475,6 +1510,19 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 	}
 	if out, ok := p.out.(rated); ok && p.Rate() != 1 {
 		out.SetRate(p.Rate())
+	}
+	if out, ok := p.out.(normalizing); ok && !p.showsVideo {
+		id := p.track.ID
+		out.OnLoudness(func(lufs float64) {
+			p.post(func() {
+				if p.HeardLoudness != nil {
+					p.HeardLoudness(id, lufs)
+				}
+			})
+		})
+		if p.norm != 0 {
+			p.normalize()
+		}
 	}
 	currentOutput := p.out
 	if out, ok := p.out.(interface{ OnNear(func()) func() }); ok {

@@ -244,6 +244,7 @@ type app struct {
 	sessionDue   bool   // a save of the session is due
 	sessionTrack string // the track the session was last kept of
 	homeFile     string // where what the home page shows is kept, "" to keep none
+	loud         loudness
 }
 
 // playbackChanged follows what the player did to what plays.
@@ -437,6 +438,8 @@ func Run() error {
 		player.SimplifyLyrics = !readsTraditional(mygo.App.PreferredLanguages())
 		a.pl = player.New(a.post)
 		a.pl.Leads = a.mvLead
+		a.loud = loadLoudness()
+		a.pl.Loudness, a.pl.HeardLoudness = a.loudnessOf, a.heardLoudness
 		a.pl.Cache = newPartCache(a.settings.CacheMB, a.settings.CacheDir)
 		a.pl.NewWeb = func() (*player.Web, error) {
 			web, err := player.NewWeb()
@@ -456,6 +459,7 @@ func Run() error {
 		a.pl.SetRate(a.settings.PodcastRate)
 		spotify.SetHighQuality(a.settings.HighQuality)
 		a.applyEqualizer()
+		a.applyNormalize()
 		if crossfadeHere {
 			a.pl.SetCrossfade(a.settings.Crossfade)
 		}

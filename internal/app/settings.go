@@ -66,6 +66,9 @@ type settings struct {
 	// bands, in dB.
 	EQ      bool       `json:"eq,omitempty"`
 	EQGains [6]float64 `json:"eqGains,omitempty"`
+	// Normalize brings every song to the same loudness: "quiet", "normal"
+	// or "loud" (normalizeLevels); "" plays them as they are.
+	Normalize string `json:"normalize,omitempty"`
 	// Crossfade is how many seconds a song overlaps the next, 0 for none.
 	Crossfade float64 `json:"crossfade,omitempty"`
 	// Volume is where the volume was left, from 0 to 1.
