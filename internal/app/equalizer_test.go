@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -103,5 +104,89 @@ func TestEqualizerFrames(t *testing.T) {
 		}
 		png.Encode(f, tt.Image())
 		f.Close()
+	}
+}
+
+// A custom curve is saved under the name typed, and chosen again among the
+// presets after another one; deleted, the curve stays, custom again. A
+// built-in preset's name is not taken.
+func TestEqualizerCurveSavedAsPreset(t *testing.T) {
+	defer func(was bool) { eqHere = was }(eqHere)
+	eqHere = true
+	a, _ := updateApp(nil, nil)
+	a.settings.EQ = true
+	a.settings.EQGains = [6]float64{3, 2, 0, 0, 0, 1}
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	tt := settingsTester(a)
+	name := func(s string) {
+		t.Helper()
+		click(t, tt, "预设名称")
+		tt.Type(s)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+	}
+	// The select shows the preset chosen, from, and opens as it is clicked.
+	choose := func(from, preset string) {
+		t.Helper()
+		click(t, tt, from)
+		tt.Frame()
+		click(t, tt, preset)
+		tt.Frame()
+	}
+
+	name("摇滚")
+	if len(a.settings.EQSaved) != 0 {
+		t.Fatalf("saved under a built-in name: %v", a.settings.EQSaved)
+	}
+	a.eqName = ""
+	name("我的低音")
+	want := []savedEQ{{"我的低音", [6]float64{3, 2, 0, 0, 0, 1}}}
+	if !slices.Equal(a.settings.EQSaved, want) || a.eqName != "" {
+		t.Fatalf("saved %v, field %q", a.settings.EQSaved, a.eqName)
+	}
+	b, _ := os.ReadFile(a.settings.path)
+	var kept settings
+	if json.Unmarshal(b, &kept); !slices.Equal(kept.EQSaved, want) {
+		t.Fatalf("kept %v", kept.EQSaved)
+	}
+
+	choose("我的低音", "摇滚")
+	if a.settings.EQGains != [6]float64{5, 3, -1, -1, 3, 4} {
+		t.Fatalf("rock: %v", a.settings.EQGains)
+	}
+	choose("摇滚", "我的低音")
+	if a.settings.EQGains != want[0].Gains {
+		t.Fatalf("one's own again: %v", a.settings.EQGains)
+	}
+
+	click(t, tt, "删除")
+	tt.Frame()
+	if len(a.settings.EQSaved) != 0 || a.settings.EQGains != want[0].Gains {
+		t.Fatalf("deleted: %v, gains %v", a.settings.EQSaved, a.settings.EQGains)
+	}
+	if _, ok := tt.Find("预设名称"); !ok {
+		t.Fatal("custom again, but no field to save it")
+	}
+}
+
+// Reset flattens the curve. It asked its button Changed, which a button
+// never is, so clicking it did nothing.
+func TestEqualizerReset(t *testing.T) {
+	defer func(was bool) { eqHere = was }(eqHere)
+	eqHere = true
+	a, _ := updateApp(nil, nil)
+	a.settings.EQ = true
+	a.settings.EQGains = [6]float64{3, 2, 0, 0, 0, 1}
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	tt := settingsTester(a)
+	// The button, past the row's title, which shows the same word.
+	r, ok := tt.Find("重置")
+	if !ok {
+		t.Fatal("no reset")
+	}
+	tt.ClickAt(r.X+r.W+24, r.Y+r.H/2)
+	tt.Frame()
+	if a.settings.EQGains != ([6]float64{}) {
+		t.Fatalf("reset: %v", a.settings.EQGains)
 	}
 }

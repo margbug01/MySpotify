@@ -229,6 +229,7 @@ type app struct {
 	proxyText   string          // the proxy as typed in the settings, till it is set
 	proxyErr    string          // why what was typed cannot be set
 	proxyTyping bool            // the proxy's field had the focus last frame
+	eqName      string          // the name typed for the equalizer's curve, to save it as a preset
 	recording   string          // the action whose global shortcut the settings wait for
 	recFocused  bool            // and its button has had the focus since
 	eqDrag      eqDrag          // the band of the equalizer's curve being dragged

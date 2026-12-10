@@ -66,6 +66,9 @@ type settings struct {
 	// bands, in dB.
 	EQ      bool       `json:"eq,omitempty"`
 	EQGains [6]float64 `json:"eqGains,omitempty"`
+	// EQSaved are the curves the listener saved as presets of their own,
+	// by the names they gave them.
+	EQSaved []savedEQ `json:"eqSaved,omitempty"`
 	// Normalize brings every song to the same loudness: "quiet", "normal"
 	// or "loud" (normalizeLevels); "" plays them as they are.
 	Normalize string `json:"normalize,omitempty"`

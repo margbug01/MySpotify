@@ -571,5 +571,9 @@
   "正常": "Normal",
   "响亮": "Loud",
   "音量标准化": "Normalize volume",
-  "让每首歌听起来差不多响。第一次播放的歌边播边调，再播时一开始就调好": "Makes every song about as loud as the next. A song played for the first time is adjusted as it plays, and from its start the next time."
+  "让每首歌听起来差不多响。第一次播放的歌边播边调，再播时一开始就调好": "Makes every song about as loud as the next. A song played for the first time is adjusted as it plays, and from its start the next time.",
+  "保存为预设": "Save as preset",
+  "给现在的曲线起个名字，以后在预设里选": "Name the curve as it is now, to choose it among the presets later",
+  "预设名称": "Preset name",
+  "删除预设": "Delete preset"
 }

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -40,14 +42,51 @@ var eqPresets = []struct {
 	{"高音减弱", [6]float64{0, 0, 0, -2, -4, -6}},
 }
 
-// eqPresetName is the preset whose gains g are, or the custom one.
-func eqPresetName(g [6]float64) string {
+// savedEQ is a curve the listener saved as a preset, by its name.
+type savedEQ struct {
+	Name  string     `json:"name"`
+	Gains [6]float64 `json:"gains"`
+}
+
+// eqPresetName is the preset whose gains g are: one of saved, a built-in
+// one, or the custom one.
+func eqPresetName(g [6]float64, saved []savedEQ) string {
+	for _, p := range saved {
+		if p.Gains == g {
+			return p.Name
+		}
+	}
 	for _, p := range eqPresets {
 		if p.gains == g {
 			return l10n.T(p.name)
 		}
 	}
 	return l10n.T("自定义")
+}
+
+// eqNameTaken says a preset can't be saved as name: it is empty, or a
+// built-in one's, which the presets would show twice.
+func eqNameTaken(name string) bool {
+	if name == "" || name == l10n.T("自定义") {
+		return true
+	}
+	for _, p := range eqPresets {
+		if l10n.T(p.name) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// saveEQ keeps the curve as the preset name, in place of one saved by the
+// same name.
+func (s *settings) saveEQ(name string) {
+	name = strings.TrimSpace(name)
+	if eqNameTaken(name) {
+		return
+	}
+	s.EQSaved = slices.DeleteFunc(s.EQSaved, func(p savedEQ) bool { return p.Name == name })
+	s.EQSaved = append(s.EQSaved, savedEQ{name, s.EQGains})
 }
 
 // eqHere is whether this system has the equalizer: Windows, where protected

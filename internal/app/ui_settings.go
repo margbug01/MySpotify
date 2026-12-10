@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -267,16 +269,20 @@ func (a *app) settingsPage(c *ui.Context) {
 				row(l10n.T("均衡器"), l10n.T("调整各个频段的音量，每次最多增减 12 分贝"), func() {
 					if ui.Switch(c.Key("eq"), &s.EQ).Label(l10n.T("均衡器")).Changed() {
 						a.applyEqualizer()
-						a.changed()
+						s.save()
 					}
 				})
 				if s.EQ {
+					chosen := eqPresetName(s.EQGains, s.EQSaved)
 					row(l10n.T("预设"), "", func() {
-						labels := make([]string, len(eqPresets))
-						for i, p := range eqPresets {
-							labels[i] = l10n.T(p.name)
+						// One's own first.
+						var labels []string
+						for _, p := range s.EQSaved {
+							labels = append(labels, p.Name)
 						}
-						chosen := eqPresetName(s.EQGains)
+						for _, p := range eqPresets {
+							labels = append(labels, l10n.T(p.name))
+						}
 						if chosen == l10n.T("自定义") {
 							labels = append(labels, chosen)
 						}
@@ -286,18 +292,45 @@ func (a *app) settingsPage(c *ui.Context) {
 									s.EQGains = p.gains
 								}
 							}
+							for _, p := range s.EQSaved {
+								if p.Name == chosen {
+									s.EQGains = p.Gains
+								}
+							}
 							a.applyEqualizer()
-							a.changed()
+							s.save()
 						}
 					})
 					a.eqGraph(c)
 					row(l10n.T("重置"), "", func() {
-						if ui.Button(c.Key("eq-reset"), l10n.T("重置")).Changed() {
+						if ui.Button(c.Key("eq-reset"), l10n.T("重置")).Clicked() {
 							s.EQGains = [6]float64{}
 							a.applyEqualizer()
-							a.changed()
+							s.save()
 						}
 					})
+					switch saved := slices.ContainsFunc(s.EQSaved, func(p savedEQ) bool { return p.Name == chosen }); {
+					case chosen == l10n.T("自定义"):
+						row(l10n.T("保存为预设"), l10n.T("给现在的曲线起个名字，以后在预设里选"), func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								in := ui.TextInput(c.Key("eq-name"), &a.eqName).Placeholder(l10n.T("预设名称")).Label(l10n.T("预设名称")).Width(160)
+								name := strings.TrimSpace(a.eqName)
+								save := ui.Button(c.Key("eq-save"), l10n.T("保存")).Disabled(eqNameTaken(name))
+								if (save.Clicked() || in.Submitted()) && !eqNameTaken(name) {
+									s.saveEQ(name)
+									a.eqName = ""
+									s.save()
+								}
+							})
+						})
+					case saved:
+						row(l10n.T("删除预设"), "", func() {
+							if ui.Button(c.Key("eq-delete"), l10n.T("删除")).Clicked() {
+								s.EQSaved = slices.DeleteFunc(s.EQSaved, func(p savedEQ) bool { return p.Name == chosen })
+								s.save()
+							}
+						})
+					}
 				}
 			})
 		}
