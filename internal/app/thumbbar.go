@@ -6,7 +6,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"runtime"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -30,6 +32,51 @@ func (a *app) syncThumbBar() {
 	if a.win.SetThumbBar(a.thumbButtons()) != nil {
 		a.thumbSig = ""
 	}
+}
+
+// syncProgress fills the window's taskbar button as the song plays
+// (Windows).
+func (a *app) syncProgress() {
+	if runtime.GOOS != "windows" || a.win == nil {
+		return
+	}
+	if bar := a.progressBar(); bar != a.progress {
+		a.progress = bar
+		a.win.SetProgressBar(bar)
+	}
+}
+
+// progressBar is the song's progress, yellow while it is paused, and none
+// while nothing is loaded or the song's length is unknown.
+func (a *app) progressBar() (bar mygo.ProgressBar) {
+	if d := a.pl.Duration(); a.pl.Current() != nil && d > 0 {
+		bar.State = mygo.ProgressNormal
+		if !a.pl.Playing() {
+			bar.State = mygo.ProgressPaused
+		}
+		// In thousandths: finer steps don't show, and would only set the
+		// same bar again.
+		bar.Value = math.Round(float64(a.pl.Position())/float64(d)*1000) / 1000
+	}
+	return bar
+}
+
+// tickProgress moves the taskbar button's progress on every second while
+// a song plays, on the main thread but drawing nothing: no redraw comes
+// as it plays, and none should, with the window hidden.
+func (a *app) tickProgress() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	go func() {
+		for range time.Tick(time.Second) {
+			mygo.RunOnMain(func() {
+				if a.pl.Playing() {
+					a.syncProgress()
+				}
+			})
+		}
+	}()
 }
 
 // thumbButtons are the taskbar preview's buttons as the player is now.
