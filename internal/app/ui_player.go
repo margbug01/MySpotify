@@ -181,8 +181,28 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color) {
 	if b.Clicked() {
 		a.volumeOpen = !a.volumeOpen
 	}
-	b.HandleInput(func(ev ui.InputEvent) bool { return a.scrollVolume(ev) })
+	b.HandleInput(func(ev ui.InputEvent) bool {
+		if !a.scrollVolume(ev) {
+			return false
+		}
+		a.volumeTurned = true
+		return true
+	})
+	if a.volumeTurned {
+		a.volumeTurned, a.volumeScrolled = false, c.Now()
+	}
 	pop := popoverColors(a.pal.dark)
+	// Turned with the wheel, the speaker's three icons hardly tell how
+	// loud it goes: the volume in percent shows over it a moment (#87).
+	if left := volumeHint - c.Now().Sub(a.volumeScrolled); left > 0 && !a.volumeOpen {
+		c.After(left)
+		ui.Overlay(c, func() {
+			ui.Textf(c.Key("volume-hint"), "%d%%", int(a.volume*100+0.5)).AttachTo(b, ui.AnchorTop, ui.AnchorBottom).
+				Margin(0, 0, 6, 0).Padding(3, 8).Radius(6).Background(pop.fill).Border(0.5, pop.edge).
+				Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.18)).
+				FontSize(11).FontWeight(500).FontFeatures("tnum").TextColor(a.pal.text)
+		})
+	}
 	ui.PopoverBase(c.Key("volume-popover"), b, &a.volumeOpen, func(panel ui.Element) {
 		const arrow = 7
 		panel.AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, arrow+3, 0).Width(52).Padding(11, 0, 12, 0).
@@ -270,6 +290,10 @@ func (a *app) nativeVolumeSlider(c *ui.Context, pop popover) {
 		p.Stroke(k, ui.RGBA(0, 0, 0, 0.08), knob/2, 0.5)
 	})
 }
+
+// volumeHint is how long the volume in percent shows over the speaker
+// after the wheel last turned it.
+const volumeHint = 1200 * time.Millisecond
 
 // scrollVolume turns the volume up as the wheel or the fingers scroll up:
 // the fingers by how far they go, a wheel by 5% a notch. A notch is as far

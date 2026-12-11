@@ -189,7 +189,9 @@ type app struct {
 	volume         float64
 	localVolume    float64
 	hasLocalVolume bool
-	volumeOpen     bool // the volume popover of the player bar shows
+	volumeOpen     bool      // the volume popover of the player bar shows
+	volumeTurned   bool      // the wheel turned the speaker since the last frame
+	volumeScrolled time.Time // when the wheel last turned the speaker
 	mutedFrom      float64
 
 	rowBars  barState
