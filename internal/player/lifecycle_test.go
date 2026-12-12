@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+func idleTestWeb() (*Web, error) {
+	return &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}, nil
+}
+
 // Long pauses release the page without losing the queue or resume position.
 func TestIdleReleaseAndResume(t *testing.T) {
 	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected licence request") })
@@ -16,7 +20,7 @@ func TestIdleReleaseAndResume(t *testing.T) {
 	created := 0
 	p.NewWeb = func() (*Web, error) {
 		created++
-		return &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}, nil
+		return idleTestWeb()
 	}
 	p.out.Seek(23 * time.Second)
 	p.out.Pause()
@@ -44,15 +48,36 @@ func TestIdleReleaseAndResume(t *testing.T) {
 	}
 }
 
+// After a long local pause, duplicate media commands must neither start
+// a paused song nor cancel the resume while its page is being rebuilt.
+func TestIdleNativePlaybackCommands(t *testing.T) {
+	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
+	defer p.CloseWeb()
+	p.playing = false
+	p.sync()
+	p.releaseIdle(p.idleGen)
+	p.SetPlaying(false)
+	if p.Loading() || p.Playing() {
+		t.Fatal("another pause restarted the released player")
+	}
+	p.NewWeb = idleTestWeb
+	p.SetPlaying(true)
+	p.SetPlaying(true)
+	for p.Loading() {
+		next(t, ch)
+	}
+	if !p.Playing() || !p.Ready() || p.IsRemote() {
+		t.Fatal("the second play cancelled local playback")
+	}
+}
+
 // Resumed through Spotify Connect after a long pause, the song goes on from
 // where it was: Spotify's state names no position to keep it, and with the
 // page let go it started again from 0 (#75).
 func TestConnectResumeAfterIdleRelease(t *testing.T) {
 	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
 	defer p.CloseWeb()
-	p.NewWeb = func() (*Web, error) {
-		return &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}, nil
-	}
+	p.NewWeb = idleTestWeb
 	p.out.Seek(23 * time.Second)
 	p.out.Pause()
 	p.playing = false
@@ -64,6 +89,35 @@ func TestConnectResumeAfterIdleRelease(t *testing.T) {
 	}
 	if !p.Playing() || !p.Ready() || p.Position() != 23*time.Second {
 		t.Fatalf("resumed at %v, playing %v", p.Position(), p.Playing())
+	}
+}
+
+// Releasing the old local page while the phone was paused also discarded
+// the remote output, so a play command could start this computer instead.
+func TestIdleReleaseKeepsRemoteOutput(t *testing.T) {
+	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
+	defer p.CloseWeb()
+	old := p.Web
+	track := *p.Current()
+	track.Duration = 60000
+	p.MirrorConnect(track, 23*time.Second, false)
+	if p.idle == nil {
+		t.Fatal("no release scheduled for the unused page")
+	}
+	p.releaseIdle(p.idleGen)
+	if p.Web != nil || old.out(1) != nil || p.idle != nil {
+		t.Fatal("the unused local page was kept")
+	}
+	if !p.IsRemote() || p.idleNative || p.Position() != 23*time.Second || p.Playing() {
+		t.Fatalf("after release: remote %v, native fallback %v, at %v, playing %v", p.IsRemote(), p.idleNative, p.Position(), p.Playing())
+	}
+	p.NewWeb = idleTestWeb
+	p.ApplyConnect(track, 25*time.Second, false)
+	for p.Loading() {
+		next(t, ch)
+	}
+	if p.Web == nil || p.IsRemote() || !p.Playing() || p.Position() != 25*time.Second {
+		t.Fatal("an explicit transfer back did not rebuild local playback")
 	}
 }
 

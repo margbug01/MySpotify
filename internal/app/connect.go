@@ -27,6 +27,8 @@ type connectState struct {
 	client                       *spotify.Connect
 	mu                           sync.RWMutex
 	cluster                      spotify.ConnectCluster
+	activeGen                    uint64 // under mu, changes even on a round trip to another device
+	pendingPlay                  *bool  // under mu, latest queued or in-flight remote play/pause
 	machine                      spotify.ConnectMachine
 	ref                          *spotify.ConnectRef
 	observer, receiver, applying bool
@@ -45,8 +47,6 @@ type connectState struct {
 	// The volume asked of a device, sent once the request before it is
 	// done: a drag turns it a percent at a time, which one by one would
 	// walk the device there long after the drag.
-	volMu     sync.Mutex
-	volTarget string
 	volume    float64
 	volQueued bool
 	// volLocal is when the listener last turned the volume here: Spotify
@@ -61,6 +61,31 @@ type connectState struct {
 	options spotify.ConnectOptions
 	shuffle held[bool]
 	repeat  held[player.RepeatMode]
+}
+
+// setActiveLocked retires controls for the previous device. Until the
+// first cluster arrives, controls already target this computer.
+func (s *connectState) setActiveLocked(id string) {
+	if id == s.cluster.Active {
+		return
+	}
+	if s.cluster.Active != "" || id != s.client.ID {
+		s.retireControlsLocked()
+	}
+	s.cluster.Active = id
+}
+
+func (s *connectState) retireControlsLocked() {
+	s.activeGen++
+	s.pendingPlay, s.volQueued = nil, false
+	s.shuffle.on, s.repeat.on = false, false
+	s.handoff = ""
+}
+
+func (s *connectState) currentDevice(gen uint64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.activeGen == gen
 }
 
 func (s *connectState) isRemoteActive() bool {
@@ -266,7 +291,7 @@ func (a *app) stopConnect() {
 			}
 			a.playSource = playSource{}
 			state.mu.Lock()
-			state.cluster.Active = ""
+			state.setActiveLocked("")
 			state.mu.Unlock()
 			a.restoreLocalVolume()
 		}
@@ -346,26 +371,24 @@ var connectVolume = (*spotify.Connect).Volume
 
 // sendVolume asks target for volume v, or has the request already waiting
 // ask for it instead.
-func (a *app) sendVolume(state *connectState, target string, v float64) {
-	state.volMu.Lock()
-	queued := state.volQueued
-	state.volTarget, state.volume, state.volQueued = target, v, true
-	state.volMu.Unlock()
-	if queued {
+func (a *app) sendVolume(state *connectState, target string, gen uint64, v float64) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.volume = v
+	if state.volQueued {
 		return
 	}
-	sent := a.connectJob(func() error {
-		state.volMu.Lock()
-		target, v := state.volTarget, state.volume
+	state.volQueued = a.connectJob(func() error {
+		state.mu.Lock()
+		if state.activeGen != gen {
+			state.mu.Unlock()
+			return nil
+		}
+		v := state.volume
 		state.volQueued = false
-		state.volMu.Unlock()
+		state.mu.Unlock()
 		return connectVolume(state.client, target, v)
 	})
-	if !sent {
-		state.volMu.Lock()
-		state.volQueued = false
-		state.volMu.Unlock()
-	}
 }
 
 // here does to the player what fn does, as playing here, not through
@@ -482,8 +505,15 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			return
 		}
 		oldActive := state.cluster.Active
+		wasPlaying := state.cluster.Player.Playing && !state.cluster.Player.Paused
+		state.setActiveLocked(cluster.Active)
 		state.cluster = cluster
+		gen := state.activeGen
 		state.mu.Unlock()
+		playing := cluster.Player.Playing && !cluster.Player.Paused
+		if cluster.Active != oldActive || wasPlaying != playing {
+			log.Printf("connect: cluster generation=%d active=%t remote=%t playing=%t", gen, cluster.Active != "", state.isRemoteActive(), playing)
+		}
 		if cluster.Active != "" && cluster.Active != oldActive {
 			state.err = ""
 		}
@@ -515,11 +545,11 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			track := cluster.Track()
 			if track.ID != "" {
 				position := int64(cluster.Player.Position)
-				if cluster.Player.Playing && !cluster.Player.Paused && cluster.Timestamp > cluster.Player.Timestamp && cluster.Player.Timestamp > 0 {
+				if playing && cluster.Timestamp > cluster.Player.Timestamp && cluster.Player.Timestamp > 0 {
 					position += int64(cluster.Timestamp - cluster.Player.Timestamp)
 				}
 				state.applying = true
-				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, cluster.Player.Playing && !cluster.Player.Paused)
+				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, playing)
 				state.applying = false
 				a.syncConnectSource(track, cluster.Player.ContextURI)
 				a.showConnectQueue(cluster.Queue())
@@ -581,8 +611,16 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		switch command.Type {
 		case "replace_state":
 			if command.Ref == nil {
+				hadRef := state.ref != nil
 				state.ref = nil
-				if !a.pl.IsRemote() {
+				if !a.isRemote() {
+					// Revocation can arrive before the cluster names the new
+					// device. A late revocation must leave its controls alone.
+					if hadRef {
+						state.mu.Lock()
+						state.retireControlsLocked()
+						state.mu.Unlock()
+					}
 					a.pl.StopConnect()
 					a.playSource = playSource{}
 				}
@@ -650,7 +688,7 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	if cluster.Active != state.client.ID {
 		state.cluster.Player.ContextURI = ""
 	}
-	state.cluster.Active = state.client.ID
+	state.setActiveLocked(state.client.ID)
 	state.mu.Unlock()
 	position := time.Duration(-1)
 	if seek != nil {
@@ -669,6 +707,7 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	a.connectQueue(ref.Index)
 	state.applying = false
 	if wasRemote {
+		log.Printf("connect: transferred to this computer paused=%t", ref.Paused)
 		a.restoreLocalVolume()
 	}
 	a.reportConnect()
@@ -777,24 +816,81 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 	}()
 }
 
+// command rechecks the device when the worker gets to a control. An
+// answer from a device we have left no longer calls for a retry or toast.
+func (s *connectState) command(gen uint64, target, action string, extra map[string]any) error {
+	if !s.currentDevice(gen) {
+		log.Printf("connect: dropped stale %s generation=%d", action, gen)
+		return nil
+	}
+	err := connectCommand(s.client, target, action, extra)
+	if action == "pause" || action == "resume" {
+		log.Printf("connect: %s generation=%d remote=%t accepted=%t", action, gen, target != s.client.ID, err == nil)
+	}
+	if err != nil && !s.currentDevice(gen) {
+		return nil
+	}
+	return err
+}
+
+// sendPlayback combines repeated system requests while one is pending.
+// A button press, unlike an explicit play or pause, reverses the latest
+// request even if Spotify has not yet sent the new state.
+func (a *app) sendPlayback(s *connectState, target string, gen uint64, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	playing := a.pl.Playing()
+	if s.pendingPlay != nil {
+		playing = *s.pendingPlay
+	}
+	want, explicit := value.(bool)
+	if !explicit {
+		want = !playing
+	}
+	if want == playing {
+		if s.pendingPlay != nil {
+			log.Printf("connect: merged remote play=%t generation=%d", want, gen)
+		}
+		return
+	}
+	action := "pause"
+	if want {
+		action = "resume"
+	}
+	if a.connectJob(func() error {
+		defer func() {
+			s.mu.Lock()
+			// A newer request may have the same direction again.
+			if s.pendingPlay == &want {
+				s.pendingPlay = nil
+			}
+			s.mu.Unlock()
+		}()
+		return s.command(gen, target, action, nil)
+	}) {
+		s.pendingPlay = &want
+	}
+}
+
 func (a *app) connectControl(action string, value any) bool {
 	state := a.connect
 	if state == nil || state.applying || state.lost {
 		return false
 	}
 	if !state.observer || !state.receiver {
-		if a.pl.IsRemote() || state.ref != nil {
+		if a.isRemote() || state.ref != nil {
 			a.toast = l10n.T("Connect 正在重连，请稍后")
 			return true
 		}
 		return false
 	}
 	state.mu.RLock()
-	target := state.cluster.Active
+	target, gen := state.cluster.Active, state.activeGen
 	state.mu.RUnlock()
 	if target == "" {
 		target = state.client.ID
 	}
+	var fallback *player.QueueRequest
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
 		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: append([]spotify.Track(nil), a.pl.Queue()...), Start: 0})
@@ -804,13 +900,17 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		extra["options"].(map[string]any)["seek_to"] = a.pl.Position().Milliseconds()
 		extra["options"].(map[string]any)["initially_paused"] = a.pl.Playing()
-		a.connectJob(func() error { return connectCommand(state.client, target, "play", extra) })
+		a.connectJob(func() error { return state.command(gen, target, "play", extra) })
 		return true
 	}
 	switch action {
 	case "play":
 		extra = a.connectQueueBody(state, target, value.(player.QueueRequest))
-	case "toggle":
+	case "toggle", "set_playing":
+		if target != state.client.ID {
+			a.sendPlayback(state, target, gen, value)
+			return true
+		}
 		if a.pl.Playing() {
 			action = "pause"
 		} else {
@@ -821,7 +921,7 @@ func (a *app) connectControl(action string, value any) bool {
 			a.toast = l10n.T("当前内容不支持拖动进度")
 			return true
 		}
-		if target == state.client.ID && !a.pl.IsRemote() {
+		if target == state.client.ID && !a.isRemote() {
 			// Playing here: it jumps at once and Spotify hears where it
 			// is after, rather than being asked to say so, a trip through
 			// its servers that took seconds behind a proxy.
@@ -872,9 +972,9 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		a.connectOptions(spotify.ConnectOptions{})
 		sent := a.connectJob(func() error {
-			err := connectCommand(state.client, target, action, extra)
+			err := state.command(gen, target, action, extra)
 			a.post(func() {
-				if a.connect == state {
+				if a.connect == state && state.currentDevice(gen) {
 					answered(err == nil)
 					a.connectOptions(spotify.ConnectOptions{})
 				}
@@ -897,7 +997,7 @@ func (a *app) connectControl(action string, value any) bool {
 		} else {
 			state.volLocal = time.Now()
 		}
-		a.sendVolume(state, target, volume)
+		a.sendVolume(state, target, gen, volume)
 		return true
 	case "jump":
 		// A track of the queue Spotify gave is skipped to where it is, as
@@ -907,16 +1007,8 @@ func (a *app) connectControl(action string, value any) bool {
 			return false
 		}
 		track := map[string]string{"uri": queue[i].URI(), "uid": queue[i].UID}
-		request := player.QueueRequest{Tracks: append([]spotify.Track(nil), queue...), Start: i}
-		a.connectJob(func() error {
-			err := connectCommand(state.client, target, "skip_next", map[string]any{"track": track})
-			if err != nil {
-				log.Printf("connect: jump: %v; playing the queue from there instead", err)
-				err = connectCommand(state.client, target, "play", connectPlayBody(request))
-			}
-			return err
-		})
-		return true
+		fallback = &player.QueueRequest{Tracks: append([]spotify.Track(nil), queue...), Start: i}
+		action, extra = "skip_next", map[string]any{"track": track}
 	case "queue":
 		// Played through Connect, Spotify holds the queue and says what
 		// plays next: a song only put in Vinyl's was dropped at its next
@@ -964,7 +1056,20 @@ func (a *app) connectControl(action string, value any) bool {
 	default:
 		return false
 	}
-	a.connectJob(func() error { return connectCommand(state.client, target, action, extra) })
+	sent := a.connectJob(func() error {
+		err := state.command(gen, target, action, extra)
+		if err != nil && fallback != nil {
+			log.Printf("connect: jump: %v; playing the queue from there instead", err)
+			return state.command(gen, target, "play", connectPlayBody(*fallback))
+		}
+		return err
+	})
+	if sent && (action == "play" || action == "skip_next" || action == "skip_prev") {
+		// A pause after starting another song is a new request.
+		state.mu.Lock()
+		state.pendingPlay = nil
+		state.mu.Unlock()
+	}
 	return true
 }
 

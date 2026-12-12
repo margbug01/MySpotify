@@ -175,9 +175,8 @@ func New(post func(func())) *Player {
 	mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, pos time.Duration) {
 		switch cmd {
 		case mygo.MediaPlay, mygo.MediaPause:
-			if (cmd == mygo.MediaPlay) != p.playing {
-				p.TogglePlay()
-			}
+			log.Printf("player: native play=%t remote=%t", cmd == mygo.MediaPlay, p.IsRemote())
+			p.SetPlaying(cmd == mygo.MediaPlay)
 		case mygo.MediaNext:
 			p.Next()
 		case mygo.MediaPrevious:
@@ -1008,6 +1007,17 @@ func (p *Player) Jump(i int) {
 	}
 }
 
+// SetPlaying preserves a media key's explicit play or pause: Connect can
+// still be waiting for a previous command when the opposite one arrives.
+func (p *Player) SetPlaying(playing bool) {
+	if p.IsRemote() && p.control("set_playing", playing) {
+		return
+	}
+	if p.playing != playing {
+		p.TogglePlay()
+	}
+}
+
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
 	if p.control("toggle", nil) {
@@ -1344,6 +1354,15 @@ func (p *Player) updateIdle() {
 
 func (p *Player) releaseIdle(gen int) {
 	if gen != p.idleGen || p.playing || p.loading || p.Web == nil {
+		return
+	}
+	// The page left behind on transfer is idle. CloseWeb would stop
+	// the phone's mirror too, making the next play look local.
+	if p.IsRemote() {
+		p.Web.Close()
+		p.Web = nil
+		p.updateIdle()
+		log.Print("player: released idle page, keeping remote playback")
 		return
 	}
 	p.pending = p.Position()
