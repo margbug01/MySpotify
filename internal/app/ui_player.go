@@ -471,8 +471,9 @@ func (a *app) playerBar(c *ui.Context) {
 	// The sides share what is left around the middle, which can shrink to
 	// its buttons' content width. Optional video and bitrate badges stay
 	// hidden where space is tight; count every control actually shown.
+	showDeskButton := deskHere && a.settings.DeskBarButton
 	controls := float32(3*32 + 2*4) // lyrics, queue and the speaker
-	if deskHere {
+	if showDeskButton {
 		controls += 32 + 4
 	}
 	if a.connect != nil {
@@ -553,7 +554,7 @@ func (a *app) playerBar(c *ui.Context) {
 			if iconButton(c.Key("lyrics"), iconLyrics, 16, lyr, lyricsName(tr)).Clicked() && tr != nil {
 				a.nowPlaying, a.npPane = true, a.lyricsPaneChosen()
 			}
-			if deskHere {
+			if showDeskButton {
 				on := p.muted
 				if a.settings.DeskLyrics {
 					on = p.accent

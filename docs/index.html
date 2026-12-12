@@ -92,7 +92,7 @@
           "name": "MySpotify 支持 macOS 和 Windows 的桌面悬浮歌词吗？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "支持。在 macOS 和 Windows 上点击播放栏的「桌面歌词」按钮即可开启，当前演唱的歌词会悬浮在所有窗口上方，文字随专辑封面取色逐字亮起，第二行可显示中文翻译或下一句歌词。支持锁定后鼠标穿透、暂停时自动隐藏、自定义字号颜色以及全局快捷键开关。"
+            "text": "支持。在「设置 › 桌面歌词」里打开「显示桌面歌词」，也可在这里启用默认隐藏的播放栏按钮。当前演唱的歌词会悬浮在所有窗口上方，文字随专辑封面取色逐字亮起，第二行可显示中文翻译或下一句歌词。支持锁定后鼠标穿透、暂停时自动隐藏、自定义字号颜色以及全局快捷键开关。"
           }
         },
         {
@@ -422,7 +422,7 @@
     <h2>常见问题</h2>
     <div class="faq">
       <details><summary>MySpotify 相比官方 Spotify 客户端有什么区别，内存占用低多少？</summary><p>MySpotify 使用 Go 和 MyGo 原生绘制界面，不内置完整 Chromium/Electron 浏览器壳。下载安装包小于 10 MB，仅浏览时总内存占用约 190 MB，播放音乐时额外启动一个约 60 MB 的系统 DRM 解密进程；同时内置了官方客户端缺少的桌面悬浮歌词、歌词翻译、网易云/LRCLIB 歌词补全和零遥测特性。官方客户端则提供无损音质、离线下载、Jam/DJ 及官方账号保障。</p></details>
-      <details><summary>MySpotify 支持 macOS 和 Windows 的桌面悬浮歌词吗？</summary><p>支持。在 macOS 和 Windows 上点击播放栏的「桌面歌词」按钮即可开启，当前演唱的歌词会悬浮在所有窗口上方，文字随专辑封面取色逐字亮起，第二行可显示中文翻译或下一句歌词。支持锁定后鼠标穿透、暂停时自动隐藏、自定义字号颜色以及全局快捷键开关。</p></details>
+      <details><summary>MySpotify 支持 macOS 和 Windows 的桌面悬浮歌词吗？</summary><p>支持。在「设置 › 桌面歌词」里打开「显示桌面歌词」，也可在这里启用默认隐藏的播放栏按钮。当前演唱的歌词会悬浮在所有窗口上方，文字随专辑封面取色逐字亮起，第二行可显示中文翻译或下一句歌词。支持锁定后鼠标穿透、暂停时自动隐藏、自定义字号颜色以及全局快捷键开关。</p></details>
       <details><summary>MySpotify 安全吗？会破解 DRM 或上传账号数据吗？</summary><p>MySpotify 不破解 DRM，音频解密完全在系统自带的 WebView2 Widevine（Windows）或 WebKit FairPlay（macOS）模块内完成，程序无法获取密钥或解密后的媒体文件。登录直接走 Spotify 官方登录页，续期 Cookie 通过 Windows DPAPI 或 macOS 钥匙串加密保存在本地，程序没有任何统计或跟踪。</p></details>
       <details><summary>免费账号和 Premium 账号在音质和功能上有什么区别？</summary><p>免费账号登录即可整首播放歌曲（128k AAC），不登录也可先以访客身份浏览首页、搜索和歌单。Premium 账号可在「设置 › 音质」中开启高音质（256k AAC）；若免费账号开启该选项被 Spotify 拒绝授权，会自动无缝回退为 128k 播放。无损音质和离线下载仅限官方客户端。</p></details>
       <details><summary>为什么点了播放显示「这首歌暂时无法播放」？</summary><p>这首歌在你所在地区不可播，或者 Spotify 拒绝了许可证（403）。同一首在网页版也放不了的话，就是版权或地区限制问题。</p></details>

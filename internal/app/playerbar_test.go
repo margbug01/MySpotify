@@ -14,22 +14,25 @@ import (
 )
 
 type playerBarCase struct {
-	name                             string
-	connected, video, episode, empty bool
+	name                                         string
+	connected, video, episode, empty, deskButton bool
 }
 
 var playerBarCases = []playerBarCase{
 	{name: "song"},
 	{name: "connect", connected: true},
 	{name: "mv", connected: true, video: true},
+	{name: "mv-desk", connected: true, video: true, deskButton: true},
 	{name: "podcast", connected: true, episode: true},
 	{name: "video-podcast", connected: true, video: true, episode: true},
+	{name: "video-podcast-desk", connected: true, video: true, episode: true, deskButton: true},
 	{name: "empty", connected: true, empty: true},
 }
 
 func playerBarTestApp(tc playerBarCase) *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	a.settings.DeskBarButton = tc.deskButton
 	a.setVolume(0.5)
 	if tc.connected {
 		a.connect = &connectState{client: &spotify.Connect{ID: "local"}}
@@ -62,7 +65,7 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 					if tc.connected {
 						labels = append(labels, l10n.T("播放设备"))
 					}
-					if deskHere {
+					if deskHere && tc.deskButton {
 						labels = append(labels, l10n.T("桌面歌词"))
 					}
 					if !tc.empty && !tc.episode {

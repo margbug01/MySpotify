@@ -91,7 +91,7 @@
           "name": "Does MySpotify have floating desktop lyrics on macOS and Windows?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Click Desktop lyrics in the player bar on macOS or Windows to float the current lyric line above all windows. Words light up in the album cover's accent color, with click-through lock mode, optional hide-on-pause, customizable font size and colors, and a global shortcut toggle."
+            "text": "Yes. Turn on Show desktop lyrics under Settings › Desktop lyrics to float the current line above all windows. You can also enable the player bar button there. It’s hidden by default. Words light up in the album cover's accent color, with click-through lock mode, optional hide-on-pause, customizable font size and colors, and a global shortcut toggle."
           }
         },
         {
@@ -421,7 +421,7 @@
     <h2>Questions</h2>
     <div class="faq">
       <details><summary>How is MySpotify different from the official Spotify desktop app?</summary><p>MySpotify renders its interface natively with Go and MyGo rather than shipping a full Chromium/Electron shell. The installer is under 10 MB and uses about 190 MB of RAM while browsing (plus ~60 MB for the system DRM playback process). It adds built-in floating desktop lyrics, multi-source lyrics fallback and zero telemetry, while the official app offers lossless audio, offline downloads, Jam/DJ and official account safety.</p></details>
-      <details><summary>Does MySpotify have floating desktop lyrics on macOS and Windows?</summary><p>Yes. Click Desktop lyrics in the player bar on macOS or Windows to float the current lyric line above all windows. Words light up in the album cover's accent color, with click-through lock mode, optional hide-on-pause, customizable font size and colors, and a global shortcut toggle.</p></details>
+      <details><summary>Does MySpotify have floating desktop lyrics on macOS and Windows?</summary><p>Yes. Turn on Show desktop lyrics under Settings › Desktop lyrics to float the current line above all windows. You can also enable the player bar button there. It’s hidden by default. Words light up in the album cover's accent color, with click-through lock mode, optional hide-on-pause, customizable font size and colors, and a global shortcut toggle.</p></details>
       <details><summary>Is MySpotify safe? Does it crack DRM or collect account data?</summary><p>MySpotify does not crack DRM. Decryption runs inside your operating system's WebView2 Widevine (Windows) or WebKit FairPlay (macOS) module, so the app never sees keys or decrypted streams. You sign in on Spotify's official login page, renewal cookies are encrypted via Windows DPAPI or macOS Keychain, and there is zero telemetry.</p></details>
       <details><summary>What audio quality is supported for free vs Premium Spotify accounts?</summary><p>Free accounts play full songs at 128k AAC via the same DRM path as Spotify's web player, and you can browse without signing in. Premium accounts can enable High quality (256k AAC) under Settings › Audio quality; if a free account enables 256k and Spotify refuses the license, it automatically falls back to 128k. Lossless audio requires the official app.</p></details>
       <details><summary>Why does a song say it can't be played right now?</summary><p>It isn't available in your region, or Spotify refused the license (403). If the web player can't play it either, it's a licensing or regional restriction.</p></details>
