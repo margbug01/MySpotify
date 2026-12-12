@@ -110,17 +110,8 @@ type playSource struct {
 	tracks map[string]bool
 }
 
-// normalizeSourceID turns Spotify's per-user liked collection URI into
-// LikedURI so local views and Connect context match the same source.
-func normalizeSourceID(id string) string {
-	if strings.HasPrefix(id, "spotify:user:") && strings.HasSuffix(id, ":collection") {
-		return spotify.LikedURI
-	}
-	return id
-}
-
 func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, sort sortKey, desc bool) {
-	id = normalizeSourceID(id)
+	id = spotify.NormalizeSourceID(id)
 	if id == "" {
 		a.playSource = playSource{}
 		return
@@ -161,7 +152,7 @@ func (a *app) activeSourceID() string {
 // sourcePlayback reports whether id is the active playback source and whether
 // it is currently playing (rather than paused).
 func (a *app) sourcePlayback(id string) (ours, playing bool) {
-	id = normalizeSourceID(id)
+	id = spotify.NormalizeSourceID(id)
 	if id == "" || a.activeSourceID() != id {
 		return false, false
 	}
@@ -225,7 +216,7 @@ func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int)
 // and sort with the playback source.
 func (a *app) playPlaylistFrom(pl *spotify.Playlist, tracks []spotify.Track, start int) {
 	a.playFrom(spotify.HomeItem{List: pl}, tracks, start)
-	if a.playSource.id == normalizeSourceID(pl.ID) {
+	if a.playSource.id == spotify.NormalizeSourceID(pl.ID) {
 		a.playSource.filter = strings.TrimSpace(a.plFilter)
 		a.playSource.sort = a.plSort
 		a.playSource.desc = a.plDesc

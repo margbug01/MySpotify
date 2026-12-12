@@ -683,7 +683,7 @@ func (a *app) syncConnectSource(track spotify.Track, contextURI string) {
 		return a.playSource.tracks != nil &&
 			(a.playSource.tracks[track.ID] || (track.LinkedFrom != "" && a.playSource.tracks[track.LinkedFrom]))
 	}
-	if ctx := normalizeSourceID(contextURI); ctx != "" {
+	if ctx := spotify.NormalizeSourceID(contextURI); ctx != "" {
 		if a.playSource.id != ctx || (a.playSource.tracks != nil && !inTracks()) {
 			a.playSource = playSource{id: ctx}
 		}

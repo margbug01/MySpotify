@@ -111,6 +111,16 @@ func (p *Playlist) Cover() string { return p.CoverURL }
 // LikedURI stands for the listener's liked songs.
 const LikedURI = "spotify:collection:tracks"
 
+// NormalizeSourceID gives catalog cards and Connect the same ID for liked songs.
+func NormalizeSourceID(id string) string {
+	if rest, ok := strings.CutPrefix(id, "spotify:user:"); ok {
+		if user, kind, _ := strings.Cut(rest, ":"); user != "" && kind == "collection" {
+			return LikedURI
+		}
+	}
+	return id
+}
+
 // likedName is what the liked songs are called everywhere, whatever name
 // Spotify gives them in the listener's language.
 const likedName = "我喜欢的音乐"
@@ -392,7 +402,7 @@ func (e *gqlEntity) artist() (ArtistCard, bool) {
 
 // playlist returns e as a Playlist, or false if it is no list of songs.
 func (e *gqlEntity) playlist() (Playlist, bool) {
-	if e.URI == LikedURI {
+	if NormalizeSourceID(e.URI) == LikedURI {
 		// Not Spotify's name and picture, so the liked songs from its apps
 		// look as they do where Vinyl makes them (#14).
 		return Playlist{ID: LikedURI, Name: likedName, TrackCount: e.Content.TotalCount}, true
@@ -1113,10 +1123,6 @@ func UserLibrary(user string) (*Library, error) {
 		page := res.Me.LibraryV3
 		for _, it := range page.Items {
 			e := it.Item.Data
-			if e.Typename == "PseudoPlaylist" && e.URI == LikedURI {
-				lib.Made[0].TrackCount = e.Content.TotalCount
-				continue
-			}
 			if ar, ok := e.artist(); ok {
 				lib.Artists = append(lib.Artists, ar)
 				continue
@@ -1124,6 +1130,8 @@ func UserLibrary(user string) (*Library, error) {
 			pl, ok := e.playlist()
 			switch {
 			case !ok:
+			case pl.Liked():
+				lib.Made[0] = pl
 			case e.Typename == "Playlist" && e.OwnerV2.Data.Username == user:
 				lib.Made = append(lib.Made, pl)
 			default:
