@@ -14,22 +14,25 @@ import (
 )
 
 type playerBarCase struct {
-	name                             string
-	connected, video, episode, empty bool
+	name                                         string
+	connected, video, episode, empty, deskButton bool
 }
 
 var playerBarCases = []playerBarCase{
 	{name: "song"},
 	{name: "connect", connected: true},
 	{name: "mv", connected: true, video: true},
+	{name: "mv-desk", connected: true, video: true, deskButton: true},
 	{name: "podcast", connected: true, episode: true},
 	{name: "video-podcast", connected: true, video: true, episode: true},
+	{name: "video-podcast-desk", connected: true, video: true, episode: true, deskButton: true},
 	{name: "empty", connected: true, empty: true},
 }
 
 func playerBarTestApp(tc playerBarCase) *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	a.settings.DeskBarButton = tc.deskButton
 	a.setVolume(0.5)
 	if tc.connected {
 		a.connect = &connectState{client: &spotify.Connect{ID: "local"}}
@@ -62,7 +65,7 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 					if tc.connected {
 						labels = append(labels, l10n.T("播放设备"))
 					}
-					if deskHere {
+					if deskHere && tc.deskButton {
 						labels = append(labels, l10n.T("桌面歌词"))
 					}
 					if !tc.empty && !tc.episode {
@@ -73,31 +76,30 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 					} else {
 						labels = append(labels, l10n.T("随机播放"))
 					}
-					var optional []string
-					if !tc.empty {
-						optional = append(optional, "256k")
-					}
+					all := labels
+					var video string
 					if tc.video {
-						optional = append(optional, mvAction(l10n.T("播放"), mvName(a.pl.Current())))
+						video = mvAction(l10n.T("播放"), mvName(a.pl.Current()))
+						all = append(labels, video)
 					}
-					wide := make(map[string]ui.Rect, len(labels)+len(optional))
-					for _, label := range append(append([]string{}, labels...), optional...) {
+					wide := make(map[string]ui.Rect, len(all))
+					for _, label := range all {
 						r, ok := tt.Find(label)
 						if !ok {
 							t.Fatalf("no control %q", label)
 						}
 						wide[label] = r
 					}
-					for _, width := range []int{1000, 935, 880, 1180} {
+					for _, width := range []int{1000, 960, 935, 880, 1180} {
 						tt.SetSize(width, 600)
-						visible := append([]string{}, labels...)
-						for _, label := range optional {
-							_, shown := tt.Find(label)
+						visible := labels
+						if tc.video {
+							_, shown := tt.Find(video)
 							if width == 880 && shown || width == 1180 && !shown {
-								t.Fatalf("width %d: optional control %q shown %v", width, label, shown)
+								t.Fatalf("width %d: %q shown %v", width, video, shown)
 							}
 							if shown {
-								visible = append(visible, label)
+								visible = all
 							}
 						}
 						bounds := make([]ui.Rect, 0, len(visible))
