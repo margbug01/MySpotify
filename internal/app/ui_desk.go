@@ -628,6 +628,11 @@ func (a *app) deskSettings(c *ui.Context, group func(string, func()), row func(s
 				a.setDesk(s.DeskLyrics)
 			}
 		})
+		row(l10n.T("在播放栏显示桌面歌词按钮"), "", func() {
+			if ui.Switch(c.Key("desk-bar-button"), &s.DeskBarButton).Label(l10n.T("在播放栏显示桌面歌词按钮")).Changed() {
+				s.save()
+			}
+		})
 		row(l10n.T("暂停时隐藏"), l10n.T("暂停播放时收起歌词，继续播放再浮出来"), func() {
 			if ui.Switch(c.Key("desk-hide-paused"), &s.DeskHidePaused).Label(l10n.T("暂停时隐藏")).Changed() {
 				s.save()

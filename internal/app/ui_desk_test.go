@@ -160,22 +160,58 @@ func TestDeskLockAndClose(t *testing.T) {
 	}
 }
 
-// The player bar's button shows the desktop lyrics and hides them.
+// Showing and hiding the player bar shortcut leaves the lyrics up, and
+// switching the lyrics off from the bar leaves the shortcut usable.
 func TestDeskBarButton(t *testing.T) {
 	if !deskHere {
 		t.Skip("no desktop lyrics here")
 	}
-	a, tt, _ := playingApp()
-	tt.Frame()
-	for _, want := range []bool{true, false} {
-		if err := tt.Click("桌面歌词"); err != nil {
-			t.Fatal(err)
+	testLanguage(t, "zh-Hans")
+	a, _, _ := playingApp()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.desk = &desk{a: a}
+	a.setDesk(true)
+	tt := settingsTester(a)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "桌面歌词"); ok {
+		t.Fatal("opening desktop lyrics also added the shortcut")
+	}
+	// The settings row and group title have the same names as the controls.
+	press := func(role ui.Role, label string) {
+		t.Helper()
+		control, ok := tt.AccessByRole(role, label)
+		if !ok || control.Offscreen {
+			t.Fatalf("no visible control %q", label)
 		}
-		if a.settings.DeskLyrics != want {
-			t.Fatalf("shown %v, want %v", a.settings.DeskLyrics, want)
-		}
+		r := control.Bounds
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		tt.Frame()
 	}
+	toggleShortcut := func(want bool) {
+		t.Helper()
+		press(ui.RoleSwitch, "在播放栏显示桌面歌词按钮")
+		b, err := os.ReadFile(a.settings.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved settings
+		if err := json.Unmarshal(b, &saved); err != nil {
+			t.Fatal(err)
+		}
+		if saved.DeskBarButton != want || !saved.DeskLyrics || !a.desk.shown {
+			t.Fatalf("shortcut %v, want %v, lyrics enabled %v, shown %v", saved.DeskBarButton, want, saved.DeskLyrics, a.desk.shown)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, "桌面歌词"); ok != want {
+			t.Fatalf("shortcut visible %v, want %v", ok, want)
+		}
+	}
+	toggleShortcut(true)
+	for _, want := range []bool{false, true} {
+		press(ui.RoleButton, "桌面歌词")
+		if a.desk.shown != want {
+			t.Fatalf("lyrics shown %v, want %v", a.desk.shown, want)
+		}
+	}
+	toggleShortcut(false)
 }
 
 // Hide-when-paused on, the desk lyrics hide while the music pauses and

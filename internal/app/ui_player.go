@@ -469,10 +469,10 @@ func (a *app) playerBar(c *ui.Context) {
 		Material(glass.ScrollEdge{Hard: true, Bottom: true, Background: p.bg})
 	edge.Opacity(edgeShown(edge, a.underBottom))
 	// The sides share what is left around the middle, which can shrink to
-	// its buttons' content width. Optional video and bitrate badges stay
-	// hidden where space is tight; count every control actually shown.
+	// its buttons' content width. Only show video if the other controls fit.
+	showDeskButton := deskHere && a.settings.DeskBarButton
 	controls := float32(3*32 + 2*4) // lyrics, queue and the speaker
-	if deskHere {
+	if showDeskButton {
 		controls += 32 + 4
 	}
 	if a.connect != nil {
@@ -481,11 +481,6 @@ func (a *app) playerBar(c *ui.Context) {
 	w, _ := c.Size()
 	room := w - sidebarWidth - 1 - 2*20 - 2*20 - 150 - 300 - controls
 	mv := tr != nil && pl.HasVideo() && room >= 32+4
-	videoSpace := float32(0)
-	if mv {
-		videoSpace = 32 + 4
-	}
-	badge := tr != nil && pl.Bitrate() > 0 && room-videoSpace >= 44+4
 	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).PaddingX(20).Gap(20).AlignItems(ui.Center).Children(func() {
 		// What plays.
 		ui.Row(c).Grow(1).Basis(0).MinWidth(150).Children(func() {
@@ -540,9 +535,6 @@ func (a *app) playerBar(c *ui.Context) {
 
 		// Keep enough room for every control actually shown.
 		ui.Row(c).Grow(1).Basis(0).Justify(ui.End).AlignItems(ui.Center).Gap(4).Children(func() {
-			if badge {
-				a.qualityBadge(c, p.press, p.faint)
-			}
 			if mv {
 				a.barMVButton(c)
 			}
@@ -553,7 +545,7 @@ func (a *app) playerBar(c *ui.Context) {
 			if iconButton(c.Key("lyrics"), iconLyrics, 16, lyr, lyricsName(tr)).Clicked() && tr != nil {
 				a.nowPlaying, a.npPane = true, a.lyricsPaneChosen()
 			}
-			if deskHere {
+			if showDeskButton {
 				on := p.muted
 				if a.settings.DeskLyrics {
 					on = p.accent
