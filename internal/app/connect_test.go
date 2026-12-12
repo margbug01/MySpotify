@@ -2,8 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/egoist/mygo/ui"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -159,10 +159,6 @@ func TestConnectDeviceMenu(t *testing.T) {
 	}
 }
 
-type connectTransport func(*http.Request) (*http.Response, error)
-
-func (f connectTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 // Spotify's machine holds only the track playing and the next: the queue
 // shown is the cluster's, as phones show it, without its hidden repeats; a
 // report does not cut it back to two; and a track of it is skipped to in
@@ -183,22 +179,19 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 		t.Fatalf("queue %v, not the cluster's", got)
 	}
 
-	oldClient := spotify.Client
-	oldIdentity, _ := spotify.CurrentIdentity()
-	defer func() { spotify.Client = oldClient; spotify.SetIdentity(oldIdentity) }()
-	spotify.SetIdentity(spotify.Identity{Token: "test", Expires: time.Now().Add(time.Hour)})
-	var sent struct {
-		Command struct {
-			Endpoint string            `json:"endpoint"`
-			Track    map[string]string `json:"track"`
-		} `json:"command"`
-	}
-	spotify.Client = &http.Client{Transport: connectTransport(func(r *http.Request) (*http.Response, error) {
-		if strings.Contains(r.URL.Path, "/player/command/") {
-			json.NewDecoder(r.Body).Decode(&sent)
+	// Swapping spotify.Client here raced the previous song's cover fetch.
+	old := connectCommand
+	defer func() { connectCommand = old }()
+	var endpoint string
+	var track map[string]string
+	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+		if target != "local" {
+			t.Errorf("jump targeted %q", target)
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
-	})}
+		endpoint = action
+		track, _ = extra["track"].(map[string]string)
+		return nil
+	}
 	a.pl.Jump(2)
 	if len(a.connect.jobs) != 1 || a.pl.Current().ID != "one" {
 		t.Fatal("jump was not routed to Connect")
@@ -206,8 +199,8 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 	if err := (<-a.connect.jobs)(); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Command.Endpoint != "skip_next" || sent.Command.Track["uid"] != "u3" || sent.Command.Track["uri"] != "spotify:track:three" {
-		t.Fatalf("jump sent %+v", sent.Command)
+	if endpoint != "skip_next" || track["uid"] != "u3" || track["uri"] != "spotify:track:three" {
+		t.Fatalf("jump sent %s %+v", endpoint, track)
 	}
 }
 
@@ -304,27 +297,17 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 	a := testConnectApp(t)
 	a.connect.ref = &spotify.ConnectRef{Index: 0}
 
-	oldClient := spotify.Client
-	oldIdentity, _ := spotify.CurrentIdentity()
-	defer func() { spotify.Client = oldClient; spotify.SetIdentity(oldIdentity) }()
-	spotify.SetIdentity(spotify.Identity{Token: "test", Expires: time.Now().Add(time.Hour)})
+	old := connectCommand
+	defer func() { connectCommand = old }()
 	var sent []string
-	spotify.Client = &http.Client{Transport: connectTransport(func(r *http.Request) (*http.Response, error) {
-		if !strings.Contains(r.URL.Path, "/player/command/") {
-			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
+	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+		if target != "local" {
+			t.Errorf("queued on %q", target)
 		}
-		var body struct {
-			Command struct {
-				Endpoint string `json:"endpoint"`
-				Track    struct {
-					URI string `json:"uri"`
-				} `json:"track"`
-			} `json:"command"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		sent = append(sent, body.Command.Endpoint+" "+body.Command.Track.URI)
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
-	})}
+		track, _ := extra["track"].(map[string]any)
+		sent = append(sent, action+" "+fmt.Sprint(track["uri"]))
+		return nil
+	}
 
 	// The queue here is what is left of the playlist: "two", further down
 	// it, was turned away as queued already.
@@ -464,8 +447,10 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 		{ID: "two", Name: "以後別做朋友", Artists: []spotify.Artist{{Name: "Eric Chou"}}, Duration: 260000},
 	})
 	a.pl.SetLyrics(nil)
+	// The speaker used to expire while the race detector rendered the
+	// first pane. Discovery time is irrelevant to switching panes.
 	a.speakersRegistry().Seed(
-		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "speaker-1", Name: "Living Room", Model: "Nest Audio", IP: "192.0.2.10", Port: 8009, ExpiresAt: time.Now().Add(time.Minute)},
+		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "speaker-1", Name: "Living Room", Model: "Nest Audio", IP: "192.0.2.10", Port: 8009, ExpiresAt: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)},
 	)
 	cluster, err := spotify.ParseConnectCluster([]byte(`{"active_device_id":"phone-1","devices":{"local":{"name":"Vinyl","device_type":"COMPUTER"},"speaker-1":{"name":"Living Room","device_type":"SPEAKER"},"phone-1":{"name":"iPhone","device_type":"SMARTPHONE"}}}`))
 	if err != nil {

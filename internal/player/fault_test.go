@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -214,19 +215,20 @@ func TestHighQualityRefusedFallsBack(t *testing.T) {
 	})
 	spotify.SetHighQuality(true)
 	t.Cleanup(func() { spotify.SetHighQuality(false) })
-	var bitrate int
+	bitrate := 256000
 	resolve = func(string) (*spotify.Media, error) {
 		return &spotify.Media{Manifest: "#EXTM3U\nhttps://cdn.test/a.mp4\n", Duration: time.Minute, Bitrate: bitrate}, nil
 	}
 	// Each run asks for a track no other has been refused for.
-	bitrate = 256000
-	p.PlayQueue([]spotify.Track{{ID: "hq" + strconv.FormatInt(int64(time.Now().Nanosecond()), 10)}}, 0)
+	p.PlayQueue([]spotify.Track{{ID: "hq" + rand.Text()}}, 0)
 	next(t, ch)
+	// The refusal starts the next lookup in a goroutine. Changing its
+	// answer afterwards raced that lookup.
+	bitrate = 128000
 	fails(t, ch, p, strconv.Itoa(p.gen)) // refused at 256k
 	if !p.Loading() || !p.Playing() {
 		t.Fatalf("refused at 256k: loading %v, playing %v; want it loading again", p.Loading(), p.Playing())
 	}
-	bitrate = 128000
 	next(t, ch)
 	fails(t, ch, p, strconv.Itoa(p.gen)) // refused at 128k
 	next(t, ch)                          // the network is up
