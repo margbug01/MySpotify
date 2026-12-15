@@ -8,8 +8,7 @@ import (
 	"vinyl/internal/l10n"
 )
 
-// The video button gives way to the speaker at minimum width (#43) and
-// fits again in the space freed by hiding the desktop lyrics button.
+// The player bar keeps the speaker inside the window at every width (#43) and omits the MV button.
 func TestPlayerBarKeepsTheSpeaker(t *testing.T) {
 	a := playerBarTestApp(playerBarCase{connected: true, video: true})
 	for _, w := range []int{880, 960, 1180} {
@@ -19,9 +18,8 @@ func TestPlayerBarKeepsTheSpeaker(t *testing.T) {
 		if !ok || r.X+r.W > float32(w) {
 			t.Fatalf("%d wide: the speaker at %+v (found %v), out of the window", w, r, ok)
 		}
-		_, video := tt.Find(mvAction(l10n.T("播放"), mvName(a.pl.Current())))
-		if video != (w > 880) {
-			t.Errorf("%d wide: video button shown %v", w, video)
+		if _, video := tt.Find(mvAction(l10n.T("播放"), mvName(a.pl.Current()))); video {
+			t.Errorf("%d wide: video button shown in player bar", w)
 		}
 	}
 }

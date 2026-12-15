@@ -299,35 +299,37 @@ func TestMVLyricsCanBeNudged(t *testing.T) {
 	}
 }
 
-// The player bar offers the music video of the song playing, if it has
-// one: it plays it in Now Playing, and the song again.
-func TestMVInThePlayerBar(t *testing.T) {
+// The player bar omits the MV button whether video mode is off or on, while Now Playing still switches the music video.
+func TestPlayerBarOmitsMVButton(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.pl.Cue([]spotify.Track{{ID: "1", Name: "APT.", Duration: 170000}})
+	a.pl.SetMedia(&spotify.Media{Video: "video"})
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	if _, ok := tt.Find("播放 MV"); ok {
-		t.Fatal("a song without a video offers one")
+		t.Fatal("player bar offered MV button while audio plays")
 	}
-	a.pl.SetMedia(&spotify.Media{Video: "video"})
+	if err := tt.Click("打开正在播放"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	tt.Frame()
 	if err := tt.Click("播放 MV"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.pl.VideoOn() || !a.nowPlaying {
-		t.Fatalf("video on %v, Now Playing open %v", a.pl.VideoOn(), a.nowPlaying)
+	if !a.pl.VideoOn() {
+		t.Fatal("Now Playing did not turn video on")
 	}
 	a.nowPlaying = false
 	tt.Advance(time.Second)
 	tt.Frame()
-	if err := tt.Click("关闭 MV"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find("关闭 MV"); ok {
+		t.Fatal("player bar offered MV button while video mode is on")
 	}
-	tt.Frame()
-	if a.pl.VideoOn() || a.nowPlaying {
-		t.Fatalf("turned off: video on %v, Now Playing open %v", a.pl.VideoOn(), a.nowPlaying)
+	if _, ok := tt.Find("播放 MV"); ok {
+		t.Fatal("player bar offered play MV button while video mode is on")
 	}
 }
 

@@ -76,14 +76,14 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 					} else {
 						labels = append(labels, l10n.T("随机播放"))
 					}
-					all := labels
-					var video string
+					var playVideo, closeVideo string
 					if tc.video {
-						video = mvAction(l10n.T("播放"), mvName(a.pl.Current()))
-						all = append(labels, video)
+						name := mvName(a.pl.Current())
+						playVideo = mvAction(l10n.T("播放"), name)
+						closeVideo = mvAction(l10n.T("关闭"), name)
 					}
-					wide := make(map[string]ui.Rect, len(all))
-					for _, label := range all {
+					wide := make(map[string]ui.Rect, len(labels))
+					for _, label := range labels {
 						r, ok := tt.Find(label)
 						if !ok {
 							t.Fatalf("no control %q", label)
@@ -92,18 +92,16 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 					}
 					for _, width := range []int{1000, 960, 935, 880, 1180} {
 						tt.SetSize(width, 600)
-						visible := labels
 						if tc.video {
-							_, shown := tt.Find(video)
-							if width == 880 && shown || width == 1180 && !shown {
-								t.Fatalf("width %d: %q shown %v", width, video, shown)
+							if _, shown := tt.Find(playVideo); shown {
+								t.Fatalf("width %d: %q shown in player bar", width, playVideo)
 							}
-							if shown {
-								visible = all
+							if _, shown := tt.Find(closeVideo); shown {
+								t.Fatalf("width %d: %q shown in player bar", width, closeVideo)
 							}
 						}
-						bounds := make([]ui.Rect, 0, len(visible))
-						for _, label := range visible {
+						bounds := make([]ui.Rect, 0, len(labels))
+						for _, label := range labels {
 							r, ok := tt.Find(label)
 							ref := wide[label]
 							if !ok || r.W < ref.W-0.01 || r.H < ref.H-0.01 || r.X < sidebarWidth+20 || r.X+r.W > float32(width)-20+0.01 {
@@ -111,7 +109,7 @@ func TestPlayerBarResizeKeepsControlsVisible(t *testing.T) {
 							}
 							for j, other := range bounds {
 								if r.X < other.X+other.W && r.X+r.W > other.X && r.Y < other.Y+other.H && r.Y+r.H > other.Y {
-									t.Fatalf("width %d: %q overlaps %q: %v, %v", width, label, visible[j], r, other)
+									t.Fatalf("width %d: %q overlaps %q: %v, %v", width, label, labels[j], r, other)
 								}
 							}
 							bounds = append(bounds, r)
