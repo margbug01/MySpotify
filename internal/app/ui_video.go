@@ -487,23 +487,6 @@ func (a *app) nudgeLyrics(d time.Duration) {
 	a.mvMoved = true
 }
 
-// barMVButton plays the song's music video in Now Playing from the player
-// bar, or the song again: shown for a song that has one.
-func (a *app) barMVButton(c *ui.Context) {
-	pl := a.pl
-	on, name := pl.VideoOn(), mvName(pl.Current())
-	label := mvAction(l10n.T("播放"), name)
-	if on {
-		label = mvAction(l10n.T("关闭"), name)
-	}
-	if badge(c.Key("mv"), name, label, on, a.pal.text, a.pal.bg) {
-		pl.SetVideo(!on)
-		if !on {
-			a.nowPlaying = true
-		}
-	}
-}
-
 // mvName is what a track's video is called: a song's music video, MV; a
 // video podcast's episode, 视频, as Spotify calls it.
 func mvName(tr *spotify.Track) string {

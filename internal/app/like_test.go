@@ -242,7 +242,7 @@ func TestSmokeFrames(t *testing.T) {
 	shots("smoke-bar", false)
 }
 
-// With NM_FRAMES set, saves the player bar from the narrowest window up, including device and video controls in each language.
+// With NM_FRAMES set, saves the player bar from the narrowest window up, including device and video track states in each language.
 func TestPlayerBarWidths(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {

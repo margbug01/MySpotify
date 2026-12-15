@@ -35,6 +35,8 @@ type settings struct {
 	// lets clicks through it, but for the key that unlocks it.
 	DeskLyrics bool `json:"deskLyrics"`
 	DeskLocked bool `json:"deskLocked"`
+	// DeskBarButton adds a shortcut to the player bar, independent of the window.
+	DeskBarButton bool `json:"deskBarButton,omitempty"`
 	// DeskHidePaused hides the desk lyrics while paused and shows them
 	// again as the music plays.
 	DeskHidePaused bool `json:"deskHidePaused,omitempty"`
