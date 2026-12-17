@@ -570,12 +570,17 @@ func (p *Player) skip(at, skipped int) {
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
 func (p *Player) PlayQueue(tracks []spotify.Track, start int) {
+	p.PlayContext("", tracks, start)
+}
+
+// PlayContext replaces the queue with tracks, passing contextURI to Connect when non-empty.
+func (p *Player) PlayContext(contextURI string, tracks []spotify.Track, start int) {
 	if len(tracks) == 0 {
 		return
 	}
 	start = min(max(start, 0), len(tracks)-1)
 	p.endRadio()
-	if p.control("play", QueueRequest{tracks, start}) {
+	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI}) {
 		return
 	}
 	p.playQueue(tracks, start)
@@ -605,7 +610,7 @@ func (p *Player) PlayRadio(name string, tracks []spotify.Track, feed func(got fu
 	}
 	shuffle := p.shuffle
 	p.shuffle = false
-	if !p.control("play", QueueRequest{tracks, 0}) {
+	if !p.control("play", QueueRequest{Tracks: tracks, Start: 0}) {
 		p.endRadio()
 		p.playQueue(tracks, 0)
 	}
@@ -997,7 +1002,7 @@ func (p *Player) PrevTrack() {
 
 // Jump plays the queue's track i.
 func (p *Player) Jump(i int) {
-	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{p.queue, i})) {
+	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{Tracks: p.queue, Start: i})) {
 		return
 	}
 	for k, v := range p.order {

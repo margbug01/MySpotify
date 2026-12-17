@@ -189,11 +189,31 @@ func (a *app) itemPlayback(it *spotify.HomeItem) (ours, playing bool) {
 	return a.sourcePlayback(id)
 }
 
+// connectContextURI returns id when it names a Spotify Connect playback context
+// (artist, album, or playlist), or "" for anonymous track pages.
+func connectContextURI(id string) string {
+	switch {
+	case strings.HasPrefix(id, "spotify:artist:"),
+		strings.HasPrefix(id, "spotify:album:"),
+		strings.HasPrefix(id, "spotify:playlist:"):
+		return id
+	}
+	return ""
+}
+
 // playFrom plays tracks from start, as from, a list, an artist or a
 // podcast: once a song of them plays, from goes first among what was
 // played lately, which Spotify hears nothing of.
 func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int) {
-	if !a.playQueue(tracks, start) {
+	id := from.ID()
+	if from.Artist != nil && id != "" {
+		id = artistURI(id)
+	}
+	a.playFromContext(from, connectContextURI(id), tracks, start)
+}
+
+func (a *app) playFromContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, start int) {
+	if !a.playContext(contextURI, tracks, start) {
 		return
 	}
 	a.queuedFrom = nil
@@ -215,9 +235,14 @@ func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int)
 // playPlaylistFrom plays tracks from pl and records the page's active filter
 // and sort with the playback source.
 func (a *app) playPlaylistFrom(pl *spotify.Playlist, tracks []spotify.Track, start int) {
-	a.playFrom(spotify.HomeItem{List: pl}, tracks, start)
+	filter := strings.TrimSpace(a.plFilter)
+	ctxURI := ""
+	if filter == "" && a.plSort == sortNone {
+		ctxURI = connectContextURI(pl.ID)
+	}
+	a.playFromContext(spotify.HomeItem{List: pl}, ctxURI, tracks, start)
 	if a.playSource.id == spotify.NormalizeSourceID(pl.ID) {
-		a.playSource.filter = strings.TrimSpace(a.plFilter)
+		a.playSource.filter = filter
 		a.playSource.sort = a.plSort
 		a.playSource.desc = a.plDesc
 	}

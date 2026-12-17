@@ -522,7 +522,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, cluster.Player.Playing && !cluster.Player.Paused)
 				state.applying = false
 				a.syncConnectSource(track, cluster.Player.ContextURI)
-				a.showConnectQueue(cluster.Queue())
+				a.showConnectQueue(a.clusterQueue(cluster))
 			} else {
 				a.pl.StopConnect()
 				a.playSource = playSource{}
@@ -700,6 +700,78 @@ func (a *app) syncConnectSource(track spotify.Track, contextURI string) {
 	}
 }
 
+// allowConnectAutoplay reports whether Spotify Connect may continue into
+// recommended autoplay tracks after the current list ends.
+func (a *app) allowConnectAutoplay() bool {
+	return a.settings.Autoplay || (a.pl != nil && a.pl.Radio() != "")
+}
+
+func (a *app) isRemoteConnect(state *connectState) bool {
+	return (a.pl != nil && a.pl.IsRemote()) || state.isRemoteActive()
+}
+
+func (a *app) clusterQueue(cluster spotify.ConnectCluster) []spotify.Track {
+	if a.allowConnectAutoplay() {
+		return cluster.Queue()
+	}
+	return cluster.QueueWithoutAutoplay()
+}
+
+func (a *app) refreshConnectQueue() {
+	state := a.connect
+	if state == nil || a.pl == nil {
+		return
+	}
+	if state.ref != nil {
+		a.connectQueue(state.ref.Index)
+		return
+	}
+	if a.pl.IsRemote() {
+		state.mu.RLock()
+		cluster := state.cluster
+		state.mu.RUnlock()
+		a.showConnectQueue(a.clusterQueue(cluster))
+	}
+}
+
+func isAutoplayContextURI(uri string) bool {
+	u := strings.ToLower(uri)
+	return strings.HasPrefix(u, "spotify:station:") || strings.Contains(u, "autoplay")
+}
+
+func isAutoplayAdvance(cluster spotify.ConnectCluster, track spotify.Track) bool {
+	uri := track.URI()
+	var linkedURI string
+	if track.LinkedFrom != "" {
+		if track.Episode {
+			linkedURI = "spotify:episode:" + track.LinkedFrom
+		} else {
+			linkedURI = "spotify:track:" + track.LinkedFrom
+		}
+	}
+	for _, next := range cluster.Player.Next {
+		if next.Metadata["hidden"] == "true" {
+			continue
+		}
+		if next.URI == uri || (linkedURI != "" && next.URI == linkedURI) || (next.Metadata["requested_uri"] != "" && next.Metadata["requested_uri"] == uri) {
+			if strings.EqualFold(next.Provider, "queue") {
+				return false
+			}
+			if strings.EqualFold(next.Provider, "autoplay") {
+				return true
+			}
+			return isAutoplayContextURI(cluster.Player.ContextURI)
+		}
+	}
+	return isAutoplayContextURI(cluster.Player.ContextURI)
+}
+
+func (a *app) stopConnectAutoplay(state *connectState) {
+	a.pl.StopConnect()
+	a.playSource = playSource{}
+	a.reportConnect()
+}
+
 // connectQueue shows what follows the machine's state index as Spotify's
 // apps do, from the cluster: the machine holds only the track and the one
 // after. Until the cluster has come to the track, the machine's two.
@@ -710,8 +782,9 @@ func (a *app) connectQueue(index int) {
 		return
 	}
 	state.mu.RLock()
-	queue := state.cluster.Queue()
+	cluster := state.cluster
 	state.mu.RUnlock()
+	queue := a.clusterQueue(cluster)
 	for i := range queue {
 		if queue[i].URI() == track.URI() {
 			track.UID = queue[i].UID
@@ -725,7 +798,11 @@ func (a *app) connectQueue(index int) {
 			return
 		}
 	}
-	a.pl.ConnectQueue(state.machine.Queue(index))
+	machineQueue := state.machine.Queue(index)
+	if !a.allowConnectAutoplay() && len(machineQueue) > 1 && isAutoplayAdvance(cluster, machineQueue[1]) {
+		machineQueue = machineQueue[:1]
+	}
+	a.pl.ConnectQueue(machineQueue)
 }
 
 // showConnectQueue shows queue, naming the tracks the cluster gives only
@@ -797,11 +874,17 @@ func (a *app) connectControl(action string, value any) bool {
 	}
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
-		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: append([]spotify.Track(nil), a.pl.Queue()...), Start: 0})
+		queue := append([]spotify.Track(nil), a.pl.Queue()...)
 		order, at := a.pl.PlayOrder()
+		start := 0
 		if at >= 0 && at < len(order) {
-			extra["options"].(map[string]any)["skip_to"] = map[string]any{"track_index": order[at]}
+			start = order[at]
 		}
+		var ctxURI string
+		if a.playSource.filter == "" && a.playSource.sort == sortNone {
+			ctxURI = connectContextURI(a.activeSourceID())
+		}
+		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: queue, Start: start, ContextURI: ctxURI})
 		extra["options"].(map[string]any)["seek_to"] = a.pl.Position().Milliseconds()
 		extra["options"].(map[string]any)["initially_paused"] = a.pl.Playing()
 		a.connectJob(func() error { return connectCommand(state.client, target, "play", extra) })
@@ -832,11 +915,12 @@ func (a *app) connectControl(action string, value any) bool {
 		action = "seek_to"
 		extra["value"] = max(0, value.(time.Duration).Milliseconds())
 	case "advance":
-		if state.ref == nil {
+		if state.ref == nil || a.isRemoteConnect(state) {
 			return false
 		}
 		next := state.machine.States[state.ref.Index].Transitions.Advance
-		if uri, overlapping := value.(string); overlapping {
+		uri, overlapping := value.(string)
+		if overlapping {
 			// Keep playing to the end if Connect can't advance to the prepared song.
 			if next == nil {
 				return true
@@ -850,6 +934,20 @@ func (a *app) connectControl(action string, value any) bool {
 			a.pl.StopConnect()
 			a.playSource = playSource{}
 			return true
+		}
+		if !a.allowConnectAutoplay() {
+			if nextTrack, err := state.machine.Track(next.Index); err == nil {
+				state.mu.RLock()
+				cluster := state.cluster
+				state.mu.RUnlock()
+				if isAutoplayAdvance(cluster, nextTrack) {
+					if overlapping {
+						return true
+					}
+					a.stopConnectAutoplay(state)
+					return true
+				}
+			}
 		}
 		zero := int64(0)
 		a.applyConnect(next, &zero)
@@ -954,7 +1052,7 @@ func (a *app) connectControl(action string, value any) bool {
 		cluster := state.cluster
 		state.mu.RUnlock()
 		order, at := a.pl.PlayOrder()
-		body := reorderedQueue(cluster, a.pl.Queue(), order, at, value.(player.QueueMove))
+		body := reorderedQueueWithAutoplay(cluster, a.pl.Queue(), order, at, value.(player.QueueMove), a.allowConnectAutoplay())
 		if body == nil {
 			a.toast = l10n.T("这个播放队列无法调整顺序")
 			return true
@@ -984,12 +1082,16 @@ func connectMessage(err error) string {
 // is nil when the queue shown is not the cluster's, as the places of the
 // move would not be its places.
 func reorderedQueue(cluster spotify.ConnectCluster, queue []spotify.Track, order []int, at int, move player.QueueMove) map[string]any {
+	return reorderedQueueWithAutoplay(cluster, queue, order, at, move, true)
+}
+
+func reorderedQueueWithAutoplay(cluster spotify.ConnectCluster, queue []spotify.Track, order []int, at int, move player.QueueMove, includeAutoplay bool) map[string]any {
 	// The places in Next of the songs the queue shows (ConnectCluster.Queue):
 	// not its hidden repeats, nor the delimiters between them, which stay
 	// where they are.
 	var shown []int
 	for k, next := range cluster.Player.Next {
-		if next.Metadata["hidden"] != "true" && next.URI != "" && !strings.HasPrefix(next.URI, "spotify:delimiter") {
+		if next.Metadata["hidden"] != "true" && next.URI != "" && !strings.HasPrefix(next.URI, "spotify:delimiter") && (includeAutoplay || !strings.EqualFold(next.Provider, "autoplay")) {
 			shown = append(shown, k)
 		}
 	}
@@ -1062,6 +1164,24 @@ func (a *app) connectQueueBody(state *connectState, target string, request playe
 }
 
 func connectPlayBody(request player.QueueRequest) map[string]any {
+	if request.ContextURI != "" {
+		options := map[string]any{"license": "on-demand"}
+		if request.Start >= 0 && request.Start < len(request.Tracks) {
+			track := request.Tracks[request.Start]
+			if track.ID != "" {
+				skipTo := map[string]any{"track_uri": track.URI()}
+				if track.UID != "" && strings.HasPrefix(request.ContextURI, "spotify:playlist:") {
+					skipTo["track_uid"] = track.UID
+				}
+				options["skip_to"] = skipTo
+			}
+		}
+		return map[string]any{
+			"context":     map[string]any{"uri": request.ContextURI, "url": "context://" + request.ContextURI, "metadata": map[string]any{}},
+			"play_origin": map[string]any{},
+			"options":     options,
+		}
+	}
 	tracks := make([]map[string]string, 0, len(request.Tracks))
 	for _, track := range request.Tracks {
 		tracks = append(tracks, map[string]string{"uri": track.URI()})

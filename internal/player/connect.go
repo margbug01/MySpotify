@@ -6,8 +6,9 @@ import (
 )
 
 type QueueRequest struct {
-	Tracks []spotify.Track
-	Start  int
+	Tracks     []spotify.Track
+	Start      int
+	ContextURI string
 }
 
 func (p *Player) ConnectQueue(tracks []spotify.Track) {

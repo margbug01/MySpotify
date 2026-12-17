@@ -80,14 +80,27 @@ func (c ConnectCluster) Track() Track {
 // them: without the context's hidden repeats, and the delimiters between
 // them.
 func (c ConnectCluster) Queue() []Track {
+	return c.queue(true)
+}
+
+// QueueWithoutAutoplay is Queue with Spotify Connect autoplay entries left out.
+func (c ConnectCluster) QueueWithoutAutoplay() []Track {
+	return c.queue(false)
+}
+
+func (c ConnectCluster) queue(includeAutoplay bool) []Track {
 	if connectTrackID(c.Player.Track.URI) == "" {
 		return nil
 	}
 	queue := []Track{c.Track()}
 	for _, next := range c.Player.Next {
-		if next.Metadata["hidden"] != "true" && connectTrackID(next.URI) != "" {
-			queue = append(queue, next.track())
+		if next.Metadata["hidden"] == "true" || connectTrackID(next.URI) == "" {
+			continue
 		}
+		if !includeAutoplay && strings.EqualFold(next.Provider, "autoplay") {
+			continue
+		}
+		queue = append(queue, next.track())
 	}
 	return queue
 }

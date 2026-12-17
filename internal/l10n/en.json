@@ -575,5 +575,7 @@
   "保存为预设": "Save as preset",
   "给现在的曲线起个名字，以后在预设里选": "Name the curve as it is now, to choose it among the presets later",
   "预设名称": "Preset name",
-  "删除预设": "Delete preset"
+  "删除预设": "Delete preset",
+  "播完自动续播": "Autoplay similar songs",
+  "专辑或歌单播完后，继续播放 Spotify 推荐的相似歌曲；关闭后播完自动停止": "Keep playing similar tracks from Spotify after an album or playlist ends; when off, playback stops at the end"
 }

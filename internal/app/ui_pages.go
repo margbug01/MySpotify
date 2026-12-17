@@ -580,6 +580,70 @@ func (a *app) searchPage(c *ui.Context) {
 // searchSongs is how many songs a search lists until asked for all of them.
 const searchSongs = 10
 
+// playSearchTrack plays tracks[idx] from search results isolated to its
+// primary artist so mixed results from other artists are not queued together.
+func (a *app) playSearchTrack(tracks []spotify.Track, idx int) {
+	if idx < 0 || idx >= len(tracks) {
+		return
+	}
+	clicked := tracks[idx]
+	var primaryURI string
+	if len(clicked.Artists) > 0 && clicked.Artists[0].ID != "" {
+		primaryURI = artistURI(clicked.Artists[0].ID)
+	}
+	sameArtist := []spotify.Track{clicked}
+	start := 0
+	if primaryURI != "" {
+		sameArtist = make([]spotify.Track, 0, len(tracks))
+		start = -1
+		for i, tr := range tracks {
+			if i == idx {
+				start = len(sameArtist)
+				sameArtist = append(sameArtist, tr)
+				continue
+			}
+			if tr.Playable() && trackHasArtist(tr, primaryURI) {
+				sameArtist = append(sameArtist, tr)
+			}
+		}
+		if start < 0 {
+			sameArtist = []spotify.Track{clicked}
+			start = 0
+		}
+	}
+	if !a.playContext(primaryURI, sameArtist, start) {
+		return
+	}
+	a.queuedFrom = nil
+	if primaryURI != "" {
+		a.setPlaySource(primaryURI, sameArtist, "", sortNone, false)
+	}
+}
+
+// playSearchMV plays the music video of tracks[idx] from search results
+// without mixing tracks from other artists into the queue.
+func (a *app) playSearchMV(tracks []spotify.Track, idx int) {
+	if idx < 0 || idx >= len(tracks) {
+		return
+	}
+	if cur := a.pl.Current(); cur != nil && cur.ID == tracks[idx].ID {
+		a.pl.SetVideo(true)
+	} else {
+		a.pl.VideoNext()
+		a.playSearchTrack(tracks, idx)
+	}
+	a.nowPlaying = true
+}
+
+func trackHasArtist(tr spotify.Track, uri string) bool {
+	for _, ar := range tr.Artists {
+		if ar.ID != "" && artistURI(ar.ID) == uri {
+			return true
+		}
+	}
+	return false
+}
+
 // trackRows lists tracks under a header, and over a footer if any, which
 // scroll with them; a click plays the list from the track clicked. A filter
 // passes orig, the indexes of its matches: the rows show those tracks only,
@@ -711,7 +775,11 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 					if !tr.Playable() {
 						ui.Text(c, l10n.T("不可播放")).FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					} else if tr.Video && a.mvTag(c.Key("mv"), tr).Clicked() {
-						a.playMV(a.routeItem(), shown(), i)
+						if a.route.page == pageSearch {
+							a.playSearchMV(shown(), i)
+						} else {
+							a.playMV(a.routeItem(), shown(), i)
+						}
 					}
 					a.artistLinks(c.Key("by"), tr.Artists, 12.5, p.muted, p.text)
 				})
@@ -742,11 +810,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			})
 		})
 		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
-			if a.route.page == pagePlaylist {
+			switch a.route.page {
+			case pagePlaylist:
 				if pl := a.playlists[a.route.playlist]; pl != nil {
 					a.playPlaylistFrom(pl, shown(), i)
 					return
 				}
+			case pageSearch:
+				a.playSearchTrack(shown(), i)
+				return
 			}
 			a.playFrom(a.routeItem(), shown(), i)
 		}

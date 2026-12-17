@@ -74,6 +74,9 @@ type settings struct {
 	Normalize string `json:"normalize,omitempty"`
 	// Crossfade is how many seconds a song overlaps the next, 0 for none.
 	Crossfade float64 `json:"crossfade,omitempty"`
+	// Autoplay lets Spotify Connect keep playing recommended tracks after a
+	// list ends; off by default so an album or playlist stops at its last song.
+	Autoplay bool `json:"autoplay"`
 	// Volume is where the volume was left, from 0 to 1.
 	Volume float64 `json:"volume"`
 	// PodcastRate is how fast episodes play, 0 at their own pace.
