@@ -78,8 +78,9 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 		}
 		return
 	}
-	if position < 0 && same {
-		// Its page let go after a long pause: it goes on from where it was.
+	if position < 0 && p.track != nil && p.track.URI() == track.URI() {
+		// Its page let go after a long pause, or it was mirrored from the
+		// device handing it over: it goes on from where it was.
 		position = p.Position()
 	}
 	p.endRadioUnless(track)

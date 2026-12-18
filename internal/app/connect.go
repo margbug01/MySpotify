@@ -506,11 +506,16 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		}
 		oldActive := state.cluster.Active
 		wasPlaying := state.cluster.Player.Playing && !state.cluster.Player.Paused
+		playing := cluster.Player.Playing && !cluster.Player.Paused
 		state.setActiveLocked(cluster.Active)
+		// The device saying the asked play or pause took effect settles it:
+		// a change made there afterwards is news, not a duplicate.
+		if state.pendingPlay != nil && *state.pendingPlay == playing {
+			state.pendingPlay = nil
+		}
 		state.cluster = cluster
 		gen := state.activeGen
 		state.mu.Unlock()
-		playing := cluster.Player.Playing && !cluster.Player.Paused
 		if cluster.Active != oldActive || wasPlaying != playing {
 			log.Printf("connect: cluster generation=%d active=%t remote=%t playing=%t", gen, cluster.Active != "", state.isRemoteActive(), playing)
 		}

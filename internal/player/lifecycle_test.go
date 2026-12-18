@@ -121,6 +121,25 @@ func TestIdleReleaseKeepsRemoteOutput(t *testing.T) {
 	}
 }
 
+// With the unused page let go while the phone played, a transfer back that
+// named no position started the song again from 0.
+func TestRemoteTransferWithoutSeek(t *testing.T) {
+	ch, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})
+	defer p.CloseWeb()
+	track := *p.Current()
+	track.Duration = 60000
+	p.MirrorConnect(track, 23*time.Second, false)
+	p.releaseIdle(p.idleGen)
+	p.NewWeb = idleTestWeb
+	p.ApplyConnect(track, -1, true)
+	for p.Loading() {
+		next(t, ch)
+	}
+	if p.IsRemote() || p.Position() != 23*time.Second {
+		t.Fatalf("transferred back at %v, remote %v", p.Position(), p.IsRemote())
+	}
+}
+
 // Resuming invalidates a pause timeout even when it has already been posted.
 func TestIdleTimeoutCancelled(t *testing.T) {
 	_, p, _ := licensed(t, func(http.ResponseWriter, *http.Request) {})

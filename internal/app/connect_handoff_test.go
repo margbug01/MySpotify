@@ -181,6 +181,23 @@ func TestConnectMediaCommandsInFlight(t *testing.T) {
 	}
 }
 
+// A pause the phone had already confirmed swallowed the next one after the
+// listener resumed on the phone, so the Mac could no longer pause it.
+func TestConnectPauseAfterResumeOnPhone(t *testing.T) {
+	a := testConnectApp(t)
+	deviceSnapshot(a, "phone", true)
+	var sent []string
+	recordConnectControls(t, &sent)
+	a.pl.SetPlaying(false)
+	deviceSnapshot(a, "phone", false)
+	deviceSnapshot(a, "phone", true)
+	a.pl.SetPlaying(false)
+	runConnectJobs(t, a)
+	if !slices.Equal(sent, []string{"phone/pause", "phone/pause"}) {
+		t.Fatalf("pausing after a resume on the phone sent %v", sent)
+	}
+}
+
 // Failure, a full queue or a missing cluster after success must not prevent
 // retrying a pause, and starting another song separates two pauses.
 func TestConnectPlaybackRetry(t *testing.T) {
