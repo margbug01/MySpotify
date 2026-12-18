@@ -522,7 +522,7 @@ func (a *app) searchPage(c *ui.Context) {
 	}
 	// The artists first, then the songs, the most relevant few of them
 	// unless asked for all, then a row of albums, playlists and podcasts.
-	// The songs shown are the songs a click plays.
+	// Clicking a song plays that single track.
 	songs := a.results
 	if !a.songsOpen {
 		songs = songs[:min(len(songs), searchSongs)]
@@ -711,7 +711,11 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 					if !tr.Playable() {
 						ui.Text(c, l10n.T("不可播放")).FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					} else if tr.Video && a.mvTag(c.Key("mv"), tr).Clicked() {
-						a.playMV(a.routeItem(), shown(), i)
+						if a.route.page == pageSearch {
+							a.playMVContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
+						} else {
+							a.playMV(a.routeItem(), shown(), i)
+						}
 					}
 					a.artistLinks(c.Key("by"), tr.Artists, 12.5, p.muted, p.text)
 				})
@@ -742,11 +746,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			})
 		})
 		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
-			if a.route.page == pagePlaylist {
+			switch a.route.page {
+			case pagePlaylist:
 				if pl := a.playlists[a.route.playlist]; pl != nil {
 					a.playPlaylistFrom(pl, shown(), i)
 					return
 				}
+			case pageSearch:
+				a.playFromContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
+				return
 			}
 			a.playFrom(a.routeItem(), shown(), i)
 		}

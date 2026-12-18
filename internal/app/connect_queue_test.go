@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"vinyl/internal/spotify"
 )
 
@@ -100,5 +102,189 @@ func TestConnectFilteredQueuePlaysShuffled(t *testing.T) {
 	}
 	if startIndex != randomPlayable(matches) {
 		t.Fatalf("the play started at %v, want where the shuffle picked %d", startIndex, randomPlayable(matches))
+	}
+}
+
+type capturedConnectCmd struct {
+	target, endpoint string
+	extra            map[string]any
+}
+
+func captureConnectCommands(t *testing.T) *[]capturedConnectCmd {
+	t.Helper()
+	old := connectCommand
+	t.Cleanup(func() { connectCommand = old })
+	var sent []capturedConnectCmd
+	connectCommand = func(_ *spotify.Connect, target, endpoint string, extra map[string]any) error {
+		sent = append(sent, capturedConnectCmd{target: target, endpoint: endpoint, extra: extra})
+		return nil
+	}
+	return &sent
+}
+
+func drainConnectJobs(a *app) {
+	for len(a.connect.jobs) > 0 {
+		(<-a.connect.jobs)()
+	}
+}
+
+// Playing an artist or picking one of their top tracks sends the artist's
+// real Spotify Connect context URI without truncated pages.
+func TestConnectArtistPlaySendsArtistContext(t *testing.T) {
+	sent := captureConnectCommands(t)
+	a := testConnectApp(t)
+	a.profile = &spotify.Profile{UserID: "u1"}
+	artistID := "spotify:artist:ar1"
+	a.artists[artistID] = &spotify.ArtistPage{
+		ArtistCard: spotify.ArtistCard{ID: artistID, Name: "Artist One"},
+		TopTracks: []spotify.Track{
+			{ID: "t1", Name: "Song 1", Duration: 200000},
+			{ID: "t2", Name: "Song 2", Duration: 210000},
+		},
+	}
+	a.route = route{page: pageArtist, artist: artistID}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("播放"); err != nil {
+		t.Fatal(err)
+	}
+	drainConnectJobs(a)
+	if len(*sent) != 1 || (*sent)[0].endpoint != "play" {
+		t.Fatalf("artist Play sent %v", *sent)
+	}
+	check := func(body map[string]any, wantURI string) {
+		t.Helper()
+		ctx := body["context"].(map[string]any)
+		if ctx["uri"] != artistID || ctx["url"] != "context://"+artistID {
+			t.Fatalf("context = %v, want %q", ctx, artistID)
+		}
+		if _, hasPages := ctx["pages"]; hasPages {
+			t.Fatalf("artist context should not send truncated pages: %v", ctx)
+		}
+		skip := body["options"].(map[string]any)["skip_to"].(map[string]any)
+		if skip["track_uri"] != wantURI {
+			t.Fatalf("skip_to = %v, want track_uri %q", skip, wantURI)
+		}
+	}
+	check((*sent)[0].extra, "spotify:track:t1")
+
+	if err := tt.Click("Song 2"); err != nil {
+		t.Fatal(err)
+	}
+	drainConnectJobs(a)
+	if len(*sent) != 2 || (*sent)[1].endpoint != "play" {
+		t.Fatalf("artist track click sent %v", *sent)
+	}
+	check((*sent)[1].extra, "spotify:track:t2")
+}
+
+// Playing an album or a middle track of it sends the album's context URI and
+// starts at the clicked track.
+func TestConnectAlbumPlaySendsAlbumContext(t *testing.T) {
+	sent := captureConnectCommands(t)
+	a := testConnectApp(t)
+	a.profile = &spotify.Profile{UserID: "u1"}
+	album := &spotify.Playlist{
+		ID:   "spotify:album:alb1",
+		Name: "Album One",
+		Tracks: []spotify.Track{
+			{ID: "a1", Name: "Track A", Duration: 180000},
+			{ID: "a2", Name: "Track B", Duration: 190000},
+			{ID: "a3", Name: "Track C", Duration: 200000},
+		},
+	}
+	a.playlists[album.ID] = album
+	a.route = route{page: pagePlaylist, playlist: album.ID}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("Track B"); err != nil {
+		t.Fatal(err)
+	}
+	drainConnectJobs(a)
+	if len(*sent) != 1 || (*sent)[0].endpoint != "play" {
+		t.Fatalf("album click sent %v", *sent)
+	}
+	body := (*sent)[0].extra
+	ctx := body["context"].(map[string]any)
+	if ctx["uri"] != album.ID || ctx["url"] != "context://"+album.ID {
+		t.Fatalf("context = %v, want %q", ctx, album.ID)
+	}
+	if _, hasPages := ctx["pages"]; hasPages {
+		t.Fatalf("album context should not include pages: %v", ctx)
+	}
+	skip := body["options"].(map[string]any)["skip_to"].(map[string]any)
+	if skip["track_uri"] != "spotify:track:a2" {
+		t.Fatalf("skip_to = %v, want track_uri spotify:track:a2", skip)
+	}
+}
+
+// Unfiltered, unsorted playlists send their real context URI and track UID;
+// filtered or sorted playlists keep anonymous pages with only matching tracks.
+func TestConnectFilteredPlaylistKeepsAnonymousPages(t *testing.T) {
+	sent := captureConnectCommands(t)
+	a := testConnectApp(t)
+	a.profile = &spotify.Profile{UserID: "u1"}
+	pl := &spotify.Playlist{
+		ID:   "spotify:playlist:pl1",
+		Name: "My Mix",
+		Tracks: []spotify.Track{
+			{ID: "p1", UID: "uid1", Name: "Alpha", Duration: 180000},
+			{ID: "p2", UID: "uid2", Name: "Beta", Duration: 190000},
+		},
+	}
+	a.playlists[pl.ID] = pl
+	a.route = route{page: pagePlaylist, playlist: pl.ID}
+
+	a.playPlaylistFrom(pl, pl.Tracks, 1)
+	drainConnectJobs(a)
+	if len(*sent) != 1 {
+		t.Fatalf("unfiltered play sent %d commands", len(*sent))
+	}
+	ctx := (*sent)[0].extra["context"].(map[string]any)
+	skip := (*sent)[0].extra["options"].(map[string]any)["skip_to"].(map[string]any)
+	if ctx["uri"] != pl.ID || skip["track_uri"] != "spotify:track:p2" || skip["track_uid"] != "uid2" {
+		t.Fatalf("unfiltered playlist got ctx=%v skip=%v", ctx, skip)
+	}
+
+	a.plFilter = "Beta"
+	a.playPlaylistFrom(pl, pl.Tracks[1:2], 0)
+	drainConnectJobs(a)
+	ctx = (*sent)[1].extra["context"].(map[string]any)
+	tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
+	if ctx["uri"] != "" || len(tracks) != 1 || tracks[0]["uri"] != "spotify:track:p2" {
+		t.Fatalf("filtered playlist should use anonymous pages, got ctx=%v", ctx)
+	}
+
+	a.plFilter, a.plSort = "", sortTitle
+	a.playPlaylistFrom(pl, pl.Tracks, 0)
+	drainConnectJobs(a)
+	ctx = (*sent)[2].extra["context"].(map[string]any)
+	if ctx["uri"] != "" || ctx["pages"] == nil {
+		t.Fatalf("sorted playlist should use anonymous pages, got ctx=%v", ctx)
+	}
+}
+
+// Without Connect or when Connect is lost, artist and album playback fall back
+// to loading tracks into the local player queue.
+func TestLocalPlaybackFallbackWithoutConnect(t *testing.T) {
+	tracks := []spotify.Track{
+		{ID: "l1", Name: "Local 1", Duration: 180000},
+		{ID: "l2", Name: "Local 2", Duration: 190000},
+	}
+	album := &spotify.Playlist{ID: "spotify:album:loc1", Name: "Local Album", Tracks: tracks}
+	artist := &spotify.ArtistCard{ID: "spotify:artist:locA", Name: "Local Artist"}
+
+	a := newTestApp()
+	a.playFrom(spotify.HomeItem{List: album}, tracks, 1)
+	if cur := a.pl.Current(); cur == nil || cur.ID != "l2" || len(a.pl.Queue()) != 2 {
+		t.Fatalf("offline album fallback failed: cur=%v queue=%d", cur, len(a.pl.Queue()))
+	}
+
+	b := testConnectApp(t)
+	b.profile = &spotify.Profile{UserID: "u1"}
+	b.connect.lost = true
+	b.playFrom(spotify.HomeItem{Artist: artist}, tracks, 0)
+	if cur := b.pl.Current(); cur == nil || cur.ID != "l1" || len(b.pl.Queue()) != 2 {
+		t.Fatalf("lost-Connect artist fallback failed: cur=%v queue=%d", cur, len(b.pl.Queue()))
 	}
 }

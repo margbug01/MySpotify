@@ -898,11 +898,17 @@ func (a *app) connectControl(action string, value any) bool {
 	var fallback *player.QueueRequest
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
-		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: append([]spotify.Track(nil), a.pl.Queue()...), Start: 0})
+		queue := append([]spotify.Track(nil), a.pl.Queue()...)
 		order, at := a.pl.PlayOrder()
+		start := 0
 		if at >= 0 && at < len(order) {
-			extra["options"].(map[string]any)["skip_to"] = map[string]any{"track_index": order[at]}
+			start = order[at]
 		}
+		var ctxURI string
+		if a.playSource.filter == "" && a.playSource.sort == sortNone {
+			ctxURI = connectContextURI(a.activeSourceID())
+		}
+		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: queue, Start: start, ContextURI: ctxURI})
 		extra["options"].(map[string]any)["seek_to"] = a.pl.Position().Milliseconds()
 		extra["options"].(map[string]any)["initially_paused"] = a.pl.Playing()
 		a.connectJob(func() error { return state.command(gen, target, "play", extra) })
@@ -1172,6 +1178,24 @@ func (a *app) connectQueueBody(state *connectState, target string, request playe
 }
 
 func connectPlayBody(request player.QueueRequest) map[string]any {
+	if request.ContextURI != "" {
+		options := map[string]any{"license": "on-demand"}
+		if request.Start >= 0 && request.Start < len(request.Tracks) {
+			track := request.Tracks[request.Start]
+			if track.ID != "" {
+				skipTo := map[string]any{"track_uri": track.URI()}
+				if track.UID != "" && strings.HasPrefix(request.ContextURI, "spotify:playlist:") {
+					skipTo["track_uid"] = track.UID
+				}
+				options["skip_to"] = skipTo
+			}
+		}
+		return map[string]any{
+			"context":     map[string]any{"uri": request.ContextURI, "url": "context://" + request.ContextURI, "metadata": map[string]any{}},
+			"play_origin": map[string]any{},
+			"options":     options,
+		}
+	}
 	tracks := make([]map[string]string, 0, len(request.Tracks))
 	for _, track := range request.Tracks {
 		tracks = append(tracks, map[string]string{"uri": track.URI()})
