@@ -48,8 +48,8 @@ func TestSearchFoldsSongs(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if cur := a.pl.Current(); cur == nil || cur.ID != "2" || len(a.pl.Queue()) != 10 {
-		t.Fatalf("playing %v of %d, want 歌3 of the 10 shown", cur, len(a.pl.Queue()))
+	if cur := a.pl.Current(); cur == nil || cur.ID != "2" || len(a.pl.Queue()) != 1 {
+		t.Fatalf("playing %v of %d, want 歌3 alone", cur, len(a.pl.Queue()))
 	}
 
 	if err := tt.Click("显示全部"); err != nil {
@@ -102,9 +102,9 @@ func searchMixedTracks() []spotify.Track {
 	}
 }
 
-// Clicking a track in search results queues only playable tracks by its primary
-// artist and marks that artist as the active playback source.
-func TestSearchTrackClickExcludesOtherArtistsLocally(t *testing.T) {
+// Clicking a track in search results queues only that single track locally,
+// without pulling in other songs by the same or different artists.
+func TestSearchTrackClickPlaysSingleTrackLocally(t *testing.T) {
 	a := newTestApp()
 	a.route = route{page: pageSearch}
 	a.searched = "mixed"
@@ -121,23 +121,17 @@ func TestSearchTrackClickExcludesOtherArtistsLocally(t *testing.T) {
 		t.Fatalf("current track = %v, want tA2", cur)
 	}
 	queue := a.pl.Queue()
-	wantIDs := []string{"tA1", "tA2", "tA3"}
-	if len(queue) != len(wantIDs) {
-		t.Fatalf("queue length = %d (%v), want %v", len(queue), queue, wantIDs)
+	if len(queue) != 1 || queue[0].ID != "tA2" {
+		t.Fatalf("queue = %v, want single track tA2", queue)
 	}
-	for i, want := range wantIDs {
-		if queue[i].ID != want {
-			t.Fatalf("queue[%d] = %q, want %q", i, queue[i].ID, want)
-		}
-	}
-	if got := a.activeSourceID(); got != "spotify:artist:arA" {
-		t.Fatalf("activeSourceID = %q, want spotify:artist:arA", got)
+	if got := a.activeSourceID(); got != "" {
+		t.Fatalf("activeSourceID = %q, want empty", got)
 	}
 }
 
-// Clicking a track in search results sends its primary artist's Spotify Connect
-// context URI without pages and skips to the clicked track URI.
-func TestSearchTrackClickSendsPrimaryArtistContextToConnect(t *testing.T) {
+// Clicking a track in search results sends an anonymous single-track queue to
+// Connect with no artist context URI and no other search results.
+func TestSearchTrackClickPlaysSingleAnonymousTrackOnConnect(t *testing.T) {
 	sent := captureConnectCommands(t)
 	a := testConnectApp(t)
 	a.profile = &spotify.Profile{UserID: "u1"}
@@ -157,16 +151,19 @@ func TestSearchTrackClickSendsPrimaryArtistContextToConnect(t *testing.T) {
 	}
 	body := (*sent)[0].extra
 	ctx := body["context"].(map[string]any)
-	wantArtist := "spotify:artist:arA"
-	if ctx["uri"] != wantArtist || ctx["url"] != "context://"+wantArtist {
-		t.Fatalf("context = %v, want uri %q", ctx, wantArtist)
+	if ctx["uri"] != "" || ctx["url"] != "" {
+		t.Fatalf("context = %v, want empty anonymous context", ctx)
 	}
-	if _, hasPages := ctx["pages"]; hasPages {
-		t.Fatalf("search artist context should not send pages: %v", ctx)
+	tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
+	if len(tracks) != 1 || tracks[0]["uri"] != "spotify:track:tA2" {
+		t.Fatalf("Connect tracks = %v, want single spotify:track:tA2", tracks)
 	}
 	skip := body["options"].(map[string]any)["skip_to"].(map[string]any)
-	if skip["track_uri"] != "spotify:track:tA2" {
-		t.Fatalf("skip_to = %v, want track_uri spotify:track:tA2", skip)
+	if skip["track_index"] != 0 {
+		t.Fatalf("skip_to = %v, want track_index 0", skip)
+	}
+	if got := a.activeSourceID(); got != "" {
+		t.Fatalf("activeSourceID = %q, want empty", got)
 	}
 }
 
@@ -242,17 +239,19 @@ func TestSearchTrackClickWithoutArtistIDPlaysSingleTrack(t *testing.T) {
 	}
 }
 
-// Clicking a search result's MV tag opens Now Playing and keeps other artists
-// out of the queue.
-func TestSearchMVClickExcludesOtherArtists(t *testing.T) {
-	a := newTestApp()
-	a.route = route{page: pageSearch}
-	a.searched = "mv"
-	a.results = []spotify.Track{
+// Clicking a search result's MV tag opens Now Playing and plays only that
+// single track both locally and via an anonymous Spotify Connect queue.
+func TestSearchMVClickPlaysSingleTrack(t *testing.T) {
+	results := []spotify.Track{
 		{ID: "tA1", Name: "Artist A One", Duration: 180000, Artists: []spotify.Artist{{ID: "arA", Name: "Artist A"}}},
 		{ID: "tA2", Name: "Artist A Video", Duration: 190000, Video: true, Artists: []spotify.Artist{{ID: "arA", Name: "Artist A"}}},
 		{ID: "tB1", Name: "Artist B One", Duration: 210000, Artists: []spotify.Artist{{ID: "arB", Name: "Artist B"}}},
 	}
+
+	a := newTestApp()
+	a.route = route{page: pageSearch}
+	a.searched = "mv"
+	a.results = results
 
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
@@ -267,10 +266,39 @@ func TestSearchMVClickExcludesOtherArtists(t *testing.T) {
 		t.Fatalf("current track = %v, want tA2", cur)
 	}
 	queue := a.pl.Queue()
-	if len(queue) != 2 || queue[0].ID != "tA1" || queue[1].ID != "tA2" {
-		t.Fatalf("MV queue = %v, want only Artist A tracks [tA1 tA2]", queue)
+	if len(queue) != 1 || queue[0].ID != "tA2" {
+		t.Fatalf("MV queue = %v, want single track [tA2]", queue)
 	}
-	if got := a.activeSourceID(); got != "spotify:artist:arA" {
-		t.Fatalf("activeSourceID = %q, want spotify:artist:arA", got)
+	if got := a.activeSourceID(); got != "" {
+		t.Fatalf("activeSourceID = %q, want empty", got)
+	}
+
+	sent := captureConnectCommands(t)
+	b := testConnectApp(t)
+	b.profile = &spotify.Profile{UserID: "u1"}
+	b.route = route{page: pageSearch}
+	b.searched = "mv"
+	b.results = results
+
+	bt := ui.NewTester(b.view, 1200, 800)
+	bt.Frame()
+	if err := bt.Click(mvAction(l10n.T("播放"), "MV")); err != nil {
+		t.Fatal(err)
+	}
+	drainConnectJobs(b)
+
+	if !b.nowPlaying {
+		t.Fatal("expected Connect MV click to open Now Playing")
+	}
+	if len(*sent) != 1 || (*sent)[0].endpoint != "play" {
+		t.Fatalf("Connect MV click sent %v, want single play command", *sent)
+	}
+	ctx := (*sent)[0].extra["context"].(map[string]any)
+	if ctx["uri"] != "" || ctx["url"] != "" {
+		t.Fatalf("Connect MV context = %v, want empty anonymous context", ctx)
+	}
+	tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
+	if len(tracks) != 1 || tracks[0]["uri"] != "spotify:track:tA2" {
+		t.Fatalf("Connect MV tracks = %v, want single spotify:track:tA2", tracks)
 	}
 }

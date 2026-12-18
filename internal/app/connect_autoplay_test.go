@@ -2,10 +2,15 @@ package app
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
+	"vinyl/internal/l10n"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
@@ -30,9 +35,58 @@ func setupAutoplayMachine(t *testing.T, a *app, currentID, nextID string) {
 	t.Cleanup(a.pl.StopConnect)
 }
 
+// Autoplay defaults to enabled for fresh installs and legacy settings files without the field, and turning it off in Settings persists across reloads.
+func TestAutoplayDefaultAndPersistence(t *testing.T) {
+	if !defaultSettings().Autoplay {
+		t.Fatal("defaultSettings().Autoplay = false, want true")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+
+	if !loadSettings().Autoplay {
+		t.Fatal("missing settings.json loaded Autoplay = false, want true")
+	}
+
+	path, err := settingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"volume":0.5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded := loadSettings()
+	if !loaded.Autoplay {
+		t.Fatal("legacy settings.json without autoplay loaded Autoplay = false, want true")
+	}
+
+	a := newTestApp()
+	a.settings = loaded
+	tt := settingsTester(a)
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, l10n.T("播完自动续播"))
+	if !ok {
+		t.Fatal("autoplay switch not found in settings")
+	}
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.Frame()
+	if a.settings.Autoplay {
+		t.Fatal("Autoplay stayed true after toggling off in settings")
+	}
+	if reloaded := loadSettings(); reloaded.Autoplay {
+		t.Fatal("reloaded Autoplay = true after saving off, want false")
+	}
+}
+
 // With Autoplay disabled, Connect hides only provider "autoplay" tracks while keeping context and manually queued tracks; enabling Autoplay shows them all.
 func TestConnectHidesAutoplayTracksWhenDisabled(t *testing.T) {
 	a := testConnectApp(t)
+	a.settings = defaultSettings()
+	a.settings.Autoplay = false
 	setupAutoplayMachine(t, a, "one", "ctx")
 	cluster := json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"1000","player_state":{` +
 		`"context_uri":"spotify:album:a1","duration":"200000","queue_revision":"9",` +
@@ -80,6 +134,8 @@ func TestConnectStopsBeforeAutoplayAdvanceWhenDisabled(t *testing.T) {
 	}
 
 	a := testConnectApp(t)
+	a.settings = defaultSettings()
+	a.settings.Autoplay = false
 	setupAutoplayMachine(t, a, "last", "auto")
 	a.playSource = playSource{id: "spotify:album:a1"}
 	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"1000","player_state":{` +
@@ -112,6 +168,8 @@ func TestConnectStopsBeforeAutoplayAdvanceWhenDisabled(t *testing.T) {
 
 	// A manually queued track still advances even when Autoplay is disabled.
 	b := testConnectApp(t)
+	b.settings = defaultSettings()
+	b.settings.Autoplay = false
 	setupAutoplayMachine(t, b, "last", "queued")
 	b.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"1000","player_state":{` +
 		`"context_uri":"spotify:station:track:last","duration":"200000",` +
@@ -126,6 +184,8 @@ func TestConnectStopsBeforeAutoplayAdvanceWhenDisabled(t *testing.T) {
 
 	// Switching to a spotify:station: autoplay context without Radio also stops before advancing.
 	c := testConnectApp(t)
+	c.settings = defaultSettings()
+	c.settings.Autoplay = false
 	setupAutoplayMachine(t, c, "last", "station_next")
 	c.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"1000","player_state":{` +
 		`"context_uri":"spotify:station:album:a1","duration":"200000",` +
@@ -139,23 +199,26 @@ func TestConnectStopsBeforeAutoplayAdvanceWhenDisabled(t *testing.T) {
 	}
 }
 
-// Enabling Autoplay or playing an explicit Radio allows Connect to advance into autoplay tracks.
+// Default settings (Autoplay enabled) or playing an explicit Radio allow Connect to advance into autoplay tracks.
 func TestConnectAllowsAutoplayWhenEnabledOrInRadio(t *testing.T) {
 	oldReport := connectReport
 	t.Cleanup(func() { connectReport = oldReport })
 	connectReport = func(*spotify.Connect, any, int64, int64, float64) error { return nil }
 
 	for _, tc := range []struct {
-		name     string
-		autoplay bool
-		radio    bool
+		name            string
+		disableAutoplay bool
+		radio           bool
 	}{
-		{"enabled", true, false},
-		{"radio", false, true},
+		{"default", false, false},
+		{"radio", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testConnectApp(t)
-			a.settings.Autoplay = tc.autoplay
+			a.settings = defaultSettings()
+			if tc.disableAutoplay {
+				a.settings.Autoplay = false
+			}
 			setupAutoplayMachine(t, a, "last", "auto")
 			if tc.radio {
 				a.pl.AttachRadio("radio", func(func([]spotify.Track)) {})
@@ -187,6 +250,7 @@ func TestConnectAutoplayGuardDoesNotPauseRemoteDevice(t *testing.T) {
 	}
 
 	a := testConnectApp(t)
+	a.settings = defaultSettings()
 	a.settings.Autoplay = false
 	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{` +
 		`"is_playing":true,"is_paused":false,"position_as_of_timestamp":"5000","timestamp":"2000","duration":"200000",` +

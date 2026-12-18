@@ -338,8 +338,9 @@ func (a *app) settingsPage(c *ui.Context) {
 		group(l10n.T("播放选项"), func() {
 			row(l10n.T("播完自动续播"), l10n.T("专辑或歌单播完后，继续播放 Spotify 推荐的相似歌曲；关闭后播完自动停止"), func() {
 				if ui.Switch(c.Key("autoplay"), &s.Autoplay).Label(l10n.T("播完自动续播")).Changed() {
-					a.changed()
+					s.save()
 					a.refreshConnectQueue()
+					a.redraw()
 				}
 			})
 			if crossfadeHere {

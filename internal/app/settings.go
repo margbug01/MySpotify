@@ -75,7 +75,7 @@ type settings struct {
 	// Crossfade is how many seconds a song overlaps the next, 0 for none.
 	Crossfade float64 `json:"crossfade,omitempty"`
 	// Autoplay lets Spotify Connect keep playing recommended tracks after a
-	// list ends; off by default so an album or playlist stops at its last song.
+	// list ends; on by default to match Spotify, and off stops at the last song.
 	Autoplay bool `json:"autoplay"`
 	// Volume is where the volume was left, from 0 to 1.
 	Volume float64 `json:"volume"`
@@ -119,7 +119,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Appearance: "system", Volume: 0.8, CacheMB: 1024, MVLyrics: true, MVQueue: true, AutoUpdate: true}
+	return settings{NotchActivity: true, Appearance: "system", Autoplay: true, Volume: 0.8, CacheMB: 1024, MVLyrics: true, MVQueue: true, AutoUpdate: true}
 }
 
 func settingsPath() (string, error) {
