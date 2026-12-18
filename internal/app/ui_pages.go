@@ -712,7 +712,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 						ui.Text(c, l10n.T("不可播放")).FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					} else if tr.Video && a.mvTag(c.Key("mv"), tr).Clicked() {
 						if a.route.page == pageSearch {
-							a.playMV(spotify.HomeItem{}, []spotify.Track{*tr}, 0)
+							a.playMVContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
 						} else {
 							a.playMV(a.routeItem(), shown(), i)
 						}
@@ -753,7 +753,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 					return
 				}
 			case pageSearch:
-				a.playFrom(spotify.HomeItem{}, []spotify.Track{*tr}, 0)
+				a.playFromContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
 				return
 			}
 			a.playFrom(a.routeItem(), shown(), i)

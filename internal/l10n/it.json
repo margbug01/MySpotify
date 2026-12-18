@@ -575,7 +575,5 @@
   "保存为预设": "Salva come preset",
   "给现在的曲线起个名字，以后在预设里选": "Dai un nome alla curva com'è ora, per sceglierla poi tra i preset",
   "预设名称": "Nome del preset",
-  "删除预设": "Elimina preset",
-  "播完自动续播": "Riproduzione automatica",
-  "专辑或歌单播完后，继续播放 Spotify 推荐的相似歌曲；关闭后播完自动停止": "Continua a riprodurre brani simili da Spotify al termine di un album o di una playlist; se disattivato, la riproduzione si ferma alla fine"
+  "删除预设": "Elimina preset"
 }

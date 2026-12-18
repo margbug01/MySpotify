@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
 
@@ -129,15 +130,42 @@ func TestSearchTrackClickPlaysSingleTrackLocally(t *testing.T) {
 	}
 }
 
-// Clicking a track in search results sends an anonymous single-track queue to
-// Connect with no artist context URI and no other search results.
-func TestSearchTrackClickPlaysSingleAnonymousTrackOnConnect(t *testing.T) {
+func assertSingleTrackContextPlay(t *testing.T, body map[string]any, wantURI string) {
+	t.Helper()
+	ctx := body["context"].(map[string]any)
+	if ctx["uri"] != wantURI || ctx["url"] != "context://"+wantURI {
+		t.Fatalf("context = %v, want %q", ctx, wantURI)
+	}
+	if _, hasPages := ctx["pages"]; hasPages {
+		t.Fatalf("single-track context should not send pages: %v", ctx)
+	}
+	skip := body["options"].(map[string]any)["skip_to"].(map[string]any)
+	if skip["track_uri"] != wantURI {
+		t.Fatalf("skip_to = %v, want track_uri %q", skip, wantURI)
+	}
+	if _, hasUID := skip["track_uid"]; hasUID {
+		t.Fatalf("single-track skip_to should not include track_uid: %v", skip)
+	}
+}
+
+// Clicking a track in search results queues only that single track and sends
+// its own spotify:track:<ID> URI as the Connect playback context.
+func TestSearchTrackClickSendsTrackContextOnConnect(t *testing.T) {
 	sent := captureConnectCommands(t)
 	a := testConnectApp(t)
 	a.profile = &spotify.Profile{UserID: "u1"}
 	a.route = route{page: pageSearch}
 	a.searched = "mixed"
 	a.results = searchMixedTracks()
+
+	var playReqs []player.QueueRequest
+	origControl := a.pl.Control
+	a.pl.Control = func(action string, value any) bool {
+		if action == "play" {
+			playReqs = append(playReqs, value.(player.QueueRequest))
+		}
+		return origControl(action, value)
+	}
 
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
@@ -146,29 +174,20 @@ func TestSearchTrackClickPlaysSingleAnonymousTrackOnConnect(t *testing.T) {
 	}
 	drainConnectJobs(a)
 
+	if len(playReqs) != 1 || len(playReqs[0].Tracks) != 1 || playReqs[0].Tracks[0].ID != "tA2" || playReqs[0].ContextURI != "spotify:track:tA2" {
+		t.Fatalf("play requests = %+v, want single track tA2 with context spotify:track:tA2", playReqs)
+	}
 	if len(*sent) != 1 || (*sent)[0].endpoint != "play" {
 		t.Fatalf("search track click sent %v, want single play command", *sent)
 	}
-	body := (*sent)[0].extra
-	ctx := body["context"].(map[string]any)
-	if ctx["uri"] != "" || ctx["url"] != "" {
-		t.Fatalf("context = %v, want empty anonymous context", ctx)
-	}
-	tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
-	if len(tracks) != 1 || tracks[0]["uri"] != "spotify:track:tA2" {
-		t.Fatalf("Connect tracks = %v, want single spotify:track:tA2", tracks)
-	}
-	skip := body["options"].(map[string]any)["skip_to"].(map[string]any)
-	if skip["track_index"] != 0 {
-		t.Fatalf("skip_to = %v, want track_index 0", skip)
-	}
+	assertSingleTrackContextPlay(t, (*sent)[0].extra, "spotify:track:tA2")
 	if got := a.activeSourceID(); got != "" {
 		t.Fatalf("activeSourceID = %q, want empty", got)
 	}
 }
 
 // Clicking a search result without a primary artist ID plays only that single
-// track locally and sends an anonymous single-track queue to Connect.
+// track locally and sends its own spotify:track:<ID> context URI to Connect.
 func TestSearchTrackClickWithoutArtistIDPlaysSingleTrack(t *testing.T) {
 	results := []spotify.Track{
 		{ID: "tNoAr", Name: "No Artist Track", Duration: 180000},
@@ -228,19 +247,12 @@ func TestSearchTrackClickWithoutArtistIDPlaysSingleTrack(t *testing.T) {
 		if len(*sent) != idx+1 || (*sent)[idx].endpoint != "play" {
 			t.Fatalf("%s: Connect commands = %v", tc.label, *sent)
 		}
-		ctx := (*sent)[idx].extra["context"].(map[string]any)
-		if ctx["uri"] != "" {
-			t.Fatalf("%s: context.uri = %q, want empty", tc.label, ctx["uri"])
-		}
-		tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
-		if len(tracks) != 1 || tracks[0]["uri"] != tc.uri {
-			t.Fatalf("%s: Connect tracks = %v, want single %q", tc.label, tracks, tc.uri)
-		}
+		assertSingleTrackContextPlay(t, (*sent)[idx].extra, tc.uri)
 	}
 }
 
 // Clicking a search result's MV tag opens Now Playing and plays only that
-// single track both locally and via an anonymous Spotify Connect queue.
+// single track locally and with its spotify:track:<ID> context on Connect.
 func TestSearchMVClickPlaysSingleTrack(t *testing.T) {
 	results := []spotify.Track{
 		{ID: "tA1", Name: "Artist A One", Duration: 180000, Artists: []spotify.Artist{{ID: "arA", Name: "Artist A"}}},
@@ -282,6 +294,14 @@ func TestSearchMVClickPlaysSingleTrack(t *testing.T) {
 
 	bt := ui.NewTester(b.view, 1200, 800)
 	bt.Frame()
+	var mvReqs []player.QueueRequest
+	origControl := b.pl.Control
+	b.pl.Control = func(action string, value any) bool {
+		if action == "play" {
+			mvReqs = append(mvReqs, value.(player.QueueRequest))
+		}
+		return origControl(action, value)
+	}
 	if err := bt.Click(mvAction(l10n.T("播放"), "MV")); err != nil {
 		t.Fatal(err)
 	}
@@ -290,15 +310,11 @@ func TestSearchMVClickPlaysSingleTrack(t *testing.T) {
 	if !b.nowPlaying {
 		t.Fatal("expected Connect MV click to open Now Playing")
 	}
+	if len(mvReqs) != 1 || len(mvReqs[0].Tracks) != 1 || mvReqs[0].Tracks[0].ID != "tA2" || mvReqs[0].ContextURI != "spotify:track:tA2" {
+		t.Fatalf("Connect MV play requests = %+v, want single track tA2 with context spotify:track:tA2", mvReqs)
+	}
 	if len(*sent) != 1 || (*sent)[0].endpoint != "play" {
 		t.Fatalf("Connect MV click sent %v, want single play command", *sent)
 	}
-	ctx := (*sent)[0].extra["context"].(map[string]any)
-	if ctx["uri"] != "" || ctx["url"] != "" {
-		t.Fatalf("Connect MV context = %v, want empty anonymous context", ctx)
-	}
-	tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
-	if len(tracks) != 1 || tracks[0]["uri"] != "spotify:track:tA2" {
-		t.Fatalf("Connect MV tracks = %v, want single spotify:track:tA2", tracks)
-	}
+	assertSingleTrackContextPlay(t, (*sent)[0].extra, "spotify:track:tA2")
 }
