@@ -52,6 +52,9 @@ type settings struct {
 	DeskStyle string `json:"deskStyle,omitempty"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
+	// Zoom is how many times larger than usual the main window shows, 0 to
+	// follow the system's text size.
+	Zoom float64 `json:"zoom,omitempty"`
 	// MyPlaylistGrid shows the listener's own and saved playlists in the
 	// sidebar as a two-column grid of covers rather than a list.
 	MyPlaylistGrid bool `json:"myPlaylistGrid"`

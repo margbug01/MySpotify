@@ -576,5 +576,7 @@
   "保存为预设": "Salva come preset",
   "给现在的曲线起个名字，以后在预设里选": "Dai un nome alla curva com'è ora, per sceglierla poi tra i preset",
   "预设名称": "Nome del preset",
-  "删除预设": "Elimina preset"
+  "删除预设": "Elimina preset",
+  "界面缩放": "Zoom dell’interfaccia",
+  "跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "«Sistema» segue la dimensione del testo del sistema. Se la finestra non ha spazio, lo zoom è un po’ minore. Puoi usare anche %s e %s, e %s per tornare a seguire il sistema."
 }

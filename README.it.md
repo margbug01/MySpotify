@@ -109,6 +109,8 @@ Su entrambi: clicca «Accedi a Spotify» e accedi nella pagina di Spotify che si
 | Cerca | `Ctrl+F` |
 | Nuova playlist | `Ctrl+N` |
 | Impostazioni | `Ctrl+,` |
+| Ingrandisci / riduci l’interfaccia | `Ctrl+=` / `Ctrl+-` |
+| Zoom come la dimensione del testo di sistema | `Ctrl+0` (`⌥⌘0` su macOS) |
 | Avanti / indietro | Pulsanti laterali del mouse |
 | Video: schermo intero / un passo indietro | `F` / `Esc` |
 | Video: testo 0,5 s in anticipo / in ritardo | `[` / `]` |

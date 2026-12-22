@@ -470,8 +470,8 @@ func Run() error {
 			Title:         appName,
 			Width:         1180,
 			Height:        780,
-			MinWidth:      880,
-			MinHeight:     580,
+			MinWidth:      minWidth,
+			MinHeight:     minHeight,
 			StateKey:      "main",
 			TitleBarStyle: mygo.TitleBarHidden,
 			// As tall as the edge over a page (Linux, Windows).

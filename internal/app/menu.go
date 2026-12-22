@@ -90,6 +90,12 @@ func (a *app) setMenu() {
 		}
 	}
 	name := appName
+	// Elsewhere Ctrl+0 has the zoom follow the system again (zoomShortcuts):
+	// it reaches the app in the window alone, which shows already.
+	showMain := &mygo.MenuItem{Label: name, Click: run(a.showMain)}
+	if runtime.GOOS == "darwin" {
+		showMain.Accelerator = "CmdOrCtrl+0"
+	}
 	appMenu := []*mygo.MenuItem{
 		{Role: mygo.RoleAbout, Label: fmt.Sprintf(l10n.T("关于%s"), name)},
 		{Label: l10n.T("检查更新…"), Click: run(func() {
@@ -152,7 +158,7 @@ func (a *app) setMenu() {
 			{Role: mygo.RoleZoom, Label: l10n.T("缩放")},
 			{Role: mygo.RoleClose, Label: l10n.T("关闭")},
 			mygo.Separator(),
-			{Label: name, Accelerator: "CmdOrCtrl+0", Click: run(a.showMain)},
+			showMain,
 			{Role: mygo.RoleFront, Label: l10n.T("前置全部窗口")},
 		}},
 	}))

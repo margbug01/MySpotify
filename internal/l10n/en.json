@@ -576,5 +576,7 @@
   "保存为预设": "Save as preset",
   "给现在的曲线起个名字，以后在预设里选": "Name the curve as it is now, to choose it among the presets later",
   "预设名称": "Preset name",
-  "删除预设": "Delete preset"
+  "删除预设": "Delete preset",
+  "界面缩放": "Interface zoom",
+  "跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "System follows the system’s text size. It shows a little smaller where the window has no room. %s and %s zoom too, and %s goes back to System."
 }

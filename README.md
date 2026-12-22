@@ -109,6 +109,8 @@ On both: click 登录 Spotify (Sign in) and sign in on the Spotify page that ope
 | Search | `Ctrl+F` |
 | New playlist | `Ctrl+N` |
 | Settings | `Ctrl+,` |
+| Zoom in / out | `Ctrl+=` / `Ctrl+-` |
+| Zoom as the system sets text size | `Ctrl+0` (`⌥⌘0` on macOS) |
 | Forward / back | Mouse side buttons |
 | Video: full screen / step back out | `F` / `Esc` |
 | Video: lyrics 0.5 s earlier / later | `[` / `]` |

@@ -174,6 +174,25 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.changed()
 				}
 			})
+			zoomIn, zoomOut, zoomReset := zoomKeys()
+			row(l10n.T("界面缩放"), fmt.Sprintf(l10n.T("跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统"), zoomIn, zoomOut, zoomReset), func() {
+				labels := []string{l10n.T("跟随系统")}
+				chosen := labels[0]
+				for _, z := range zoomSteps {
+					label := fmt.Sprintf("%.0f%%", z*100)
+					labels = append(labels, label)
+					if z == s.Zoom {
+						chosen = label
+					}
+				}
+				if ui.Select(c.Key("zoom"), &chosen, labels).Label(l10n.T("界面缩放")).Width(160).Changed() {
+					z := 0.0
+					if i := slices.Index(labels, chosen); i > 0 {
+						z = zoomSteps[i-1]
+					}
+					a.setZoom(c, z)
+				}
+			})
 			row(l10n.T("侧栏歌单视图"), "", func() {
 				i := 0
 				if s.MyPlaylistGrid {

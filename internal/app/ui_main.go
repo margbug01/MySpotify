@@ -38,7 +38,11 @@ func (a *app) view(c *ui.Context) {
 	t.Accent, t.AccentText = p.accent, p.onAccent
 	t.Selection = p.accent.Alpha(0.3)
 	t.Font = appFont()
+	// The zoom makes all of the window as large as the system has text, not
+	// what takes the theme's size alone.
+	t.FontSize /= c.Preferences().TextScale
 	c.SetTheme(&t)
+	c.SetZoom(a.zoom(c))
 
 	a.shortcuts(c)
 
@@ -120,6 +124,7 @@ func (a *app) shortcuts(c *ui.Context) {
 	c.OnShortcut(0, ui.KeyForward, a.goForward)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
+	a.zoomShortcuts(c)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
 		if !a.nowPlaying && a.route.page == pagePlaylist && a.filterable(a.playlists[a.route.playlist]) {
 			a.filterOpen = true
@@ -360,8 +365,8 @@ const buttonsHeight = topBarHeight + topEdgePad
 func topBar(c *ui.Context) float32 {
 	if runtime.GOOS != "darwin" {
 		// The whole edge, which the buttons fill: what sits in the strip
-		// centers on their glyphs.
-		return buttonsHeight
+		// centers on their glyphs. They keep their size as the view zooms.
+		return max(c.TitleBar().Height, buttonsHeight)
 	}
 	return max(c.TitleBar().Height, topBarHeight)
 }
