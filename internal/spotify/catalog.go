@@ -48,6 +48,9 @@ type Track struct {
 	// same song in the listener's country (relinked): the one in their
 	// library, which hearts go by.
 	LinkedFrom string `json:"linkedFrom,omitempty"`
+	// Queued says the listener put it in the queue, rather than what the
+	// queue was played from.
+	Queued bool `json:"queued,omitempty"`
 	// Released is an episode's release date, formatted as 2006-01-02.
 	Released string `json:"released,omitempty"`
 }

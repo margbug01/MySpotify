@@ -15,11 +15,16 @@ import (
 // playQueue plays tracks from start, or asks for a sign-in first if nobody
 // is signed in. It reports whether it played.
 func (a *app) playQueue(tracks []spotify.Track, start int) bool {
+	return a.playContext("", tracks, start)
+}
+
+// playContext plays tracks from start, sending contextURI to Connect when non-empty.
+func (a *app) playContext(contextURI string, tracks []spotify.Track, start int) bool {
 	if !a.canPlay() {
 		return false
 	}
 	a.playSource = playSource{}
-	a.pl.PlayQueue(tracks, start)
+	a.pl.PlayContext(contextURI, tracks, start)
 	return true
 }
 

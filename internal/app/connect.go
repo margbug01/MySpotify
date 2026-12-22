@@ -758,7 +758,7 @@ func (a *app) connectQueue(index int) {
 	state.mu.RUnlock()
 	for i := range queue {
 		if queue[i].URI() == track.URI() {
-			track.UID = queue[i].UID
+			track.UID, track.Queued = queue[i].UID, queue[i].Queued
 			// The machine names some tracks' artists only by URI; the
 			// cluster may name them.
 			if track.Unnamed() && !queue[i].Unnamed() {
@@ -782,7 +782,7 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 			continue
 		}
 		if known, ok := state.known[t.URI()]; ok {
-			known.UID = t.UID
+			known.UID, known.Queued = t.UID, t.Queued
 			queue[i] = known
 		} else {
 			missing = true
@@ -898,11 +898,13 @@ func (a *app) connectControl(action string, value any) bool {
 	var fallback *player.QueueRequest
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
-		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: append([]spotify.Track(nil), a.pl.Queue()...), Start: 0})
+		queue := append([]spotify.Track(nil), a.pl.Queue()...)
 		order, at := a.pl.PlayOrder()
+		start := 0
 		if at >= 0 && at < len(order) {
-			extra["options"].(map[string]any)["skip_to"] = map[string]any{"track_index": order[at]}
+			start = order[at]
 		}
+		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: queue, Start: start, ContextURI: a.resumeContextURI()})
 		extra["options"].(map[string]any)["seek_to"] = a.pl.Position().Milliseconds()
 		extra["options"].(map[string]any)["initially_paused"] = a.pl.Playing()
 		a.connectJob(func() error { return state.command(gen, target, "play", extra) })
@@ -1171,7 +1173,47 @@ func (a *app) connectQueueBody(state *connectState, target string, request playe
 	return body
 }
 
+// resumeContextURI is the context the queue here goes on in, or "" for its
+// songs to be sent themselves: narrowed or sorted, or with songs the
+// listener queued still to play, which the context does not have.
+func (a *app) resumeContextURI() string {
+	if a.playSource.filter != "" || a.playSource.sort != sortNone {
+		return ""
+	}
+	queue := a.pl.Queue()
+	order, at := a.pl.PlayOrder()
+	for _, i := range order[max(at, 0):] {
+		if queue[i].Queued {
+			return ""
+		}
+	}
+	return connectContextURI(a.activeSourceID())
+}
+
 func connectPlayBody(request player.QueueRequest) map[string]any {
+	if request.ContextURI != "" {
+		options := map[string]any{"license": "on-demand"}
+		if request.Start >= 0 && request.Start < len(request.Tracks) {
+			track := request.Tracks[request.Start]
+			// The context lists the song asked for, not the one Spotify
+			// plays in its place.
+			if track.LinkedFrom != "" {
+				track.ID = track.LinkedFrom
+			}
+			if track.ID != "" {
+				skipTo := map[string]any{"track_uri": track.URI()}
+				if track.UID != "" && strings.HasPrefix(request.ContextURI, "spotify:playlist:") {
+					skipTo["track_uid"] = track.UID
+				}
+				options["skip_to"] = skipTo
+			}
+		}
+		return map[string]any{
+			"context":     map[string]any{"uri": request.ContextURI, "url": "context://" + request.ContextURI, "metadata": map[string]any{}},
+			"play_origin": map[string]any{},
+			"options":     options,
+		}
+	}
 	tracks := make([]map[string]string, 0, len(request.Tracks))
 	for _, track := range request.Tracks {
 		tracks = append(tracks, map[string]string{"uri": track.URI()})
