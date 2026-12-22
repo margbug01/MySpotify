@@ -102,7 +102,7 @@ func (t ConnectTrack) track() Track {
 		cover = "https://i.scdn.co/image/" + strings.TrimPrefix(cover, "spotify:image:")
 	}
 	duration, _ := strconv.ParseInt(meta["duration"], 10, 64)
-	track := Track{ID: connectTrackID(t.URI), UID: t.UID, Episode: strings.HasPrefix(t.URI, "spotify:episode:"), Name: meta["title"], Duration: duration, Album: Album{ID: meta["album_uri"], Name: meta["album_title"], PicURL: cover}}
+	track := Track{ID: connectTrackID(t.URI), UID: t.UID, Queued: t.Provider == "queue", Episode: strings.HasPrefix(t.URI, "spotify:episode:"), Name: meta["title"], Duration: duration, Album: Album{ID: meta["album_uri"], Name: meta["album_title"], PicURL: cover}}
 	track.LinkedFrom = linkedFrom(track.ID, meta["requested_uri"])
 	// The artists after the first are artist_name:1, artist_name:2...
 	for i := 0; ; i++ {

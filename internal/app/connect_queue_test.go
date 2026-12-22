@@ -2,10 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
 
@@ -286,5 +288,67 @@ func TestLocalPlaybackFallbackWithoutConnect(t *testing.T) {
 	b.playFrom(spotify.HomeItem{Artist: artist}, tracks, 0)
 	if cur := b.pl.Current(); cur == nil || cur.ID != "l1" || len(b.pl.Queue()) != 2 {
 		t.Fatalf("lost-Connect artist fallback failed: cur=%v queue=%d", cur, len(b.pl.Queue()))
+	}
+}
+
+// resumeBody is what pressing play sends for a queue left paused here.
+func resumeBody(t *testing.T, a *app, sent *[]capturedConnectCmd) (ctx, options map[string]any) {
+	t.Helper()
+	n := len(*sent)
+	a.pl.TogglePlay()
+	drainConnectJobs(a)
+	if len(*sent) != n+1 || (*sent)[n].endpoint != "play" {
+		t.Fatalf("resuming sent %v", (*sent)[n:])
+	}
+	body := (*sent)[n].extra
+	return body["context"].(map[string]any), body["options"].(map[string]any)
+}
+
+// A paused album resumes in its own context, but one with a song the
+// listener queued after it sends the queue, before and after a restart: the
+// album's context alone would drop that song.
+func TestConnectResumeKeepsQueuedSongs(t *testing.T) {
+	sent := captureConnectCommands(t)
+	path := filepath.Join(t.TempDir(), "session.json")
+	defer func(old func() (string, error)) { sessionPath = old }(sessionPath)
+	sessionPath = func() (string, error) { return path, nil }
+
+	album := []spotify.Track{{ID: "a1", Name: "A", Duration: 180000}, {ID: "a2", Name: "B", Duration: 190000}}
+	a := testConnectApp(t)
+	a.pl.Cue(album)
+	a.setPlaySource("spotify:album:alb1", album, "", sortNone, false)
+	if ctx, _ := resumeBody(t, a, sent); ctx["uri"] != "spotify:album:alb1" {
+		t.Fatalf("the album resumed in %v", ctx)
+	}
+
+	a.pl.AddToQueue(spotify.Track{ID: "mine", Name: "Mine", Duration: 200000})
+	a.saveSession()
+	b := testConnectApp(t)
+	b.pl = player.New(func(func()) {})
+	b.pl.Control = b.connectControl
+	b.restoreSession()
+	for name, app := range map[string]*app{"paused": a, "restarted": b} {
+		ctx, _ := resumeBody(t, app, sent)
+		if ctx["uri"] != "" {
+			t.Fatalf("%s: resumed in %v, without the song queued", name, ctx)
+		}
+		tracks := ctx["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
+		if len(tracks) != 3 || tracks[2]["uri"] != "spotify:track:mine" {
+			t.Fatalf("%s: sent %v, want the song queued last", name, tracks)
+		}
+	}
+}
+
+// A song Spotify plays another of resumes at the one its context lists:
+// the other is not in it to skip to.
+func TestConnectResumeFindsRelinkedSong(t *testing.T) {
+	sent := captureConnectCommands(t)
+	a := testConnectApp(t)
+	album := []spotify.Track{{ID: "played", LinkedFrom: "listed", Name: "A", Duration: 180000}}
+	a.pl.Cue(album)
+	a.setPlaySource("spotify:album:alb1", album, "", sortNone, false)
+	_, options := resumeBody(t, a, sent)
+	if skip := options["skip_to"].(map[string]any); skip["track_uri"] != "spotify:track:listed" {
+		t.Fatalf("skips to %v, want the song the album lists", skip)
 	}
 }

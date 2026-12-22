@@ -801,6 +801,7 @@ func (p *Player) PlayNext(tr spotify.Track) {
 		}
 		p.order = slices.Insert(p.order, p.at+1, i)
 	} else {
+		tr.Queued = true
 		p.order = slices.Insert(p.order, p.at+1, len(p.queue))
 		p.queue = append(p.queue, tr)
 	}
@@ -823,6 +824,7 @@ func (p *Player) AddToQueue(tr spotify.Track) bool {
 	if slices.ContainsFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID }) {
 		return false
 	}
+	tr.Queued = true
 	p.order = append(p.order, len(p.queue))
 	p.queue = append(p.queue, tr)
 	p.sync()

@@ -86,7 +86,7 @@ func (a *app) notePlayed() {
 		return
 	}
 	t := *tr
-	t.UID = "" // its place in a playlist, not here
+	t.UID, t.Queued = "", false // its place in a playlist or the queue, not here
 	played := slices.DeleteFunc(slices.Clone(a.played), func(p spotify.Track) bool { return p.ID == t.ID })
 	a.played = append([]spotify.Track{t}, played[:min(len(played), maxPlayed-1)]...)
 	a.keepPlayed("played.json", a.played)

@@ -67,7 +67,7 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	if tr != nil {
 		// As it is now: Connect may name its artist after it began.
 		h.note.Track = *tr
-		h.note.Track.UID = ""
+		h.note.Track.UID, h.note.Track.Queued = "", false
 		if sounding {
 			h.since = now
 		}
