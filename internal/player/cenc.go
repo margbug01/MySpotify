@@ -107,11 +107,11 @@ func boxOf(moov []byte, typ string) []byte {
 			continue
 		}
 		start := i - 4
-		size := int(binary.BigEndian.Uint32(moov[start:i]))
-		if size < 8 || start+size > len(moov) {
-			return nil
+		size := uint64(binary.BigEndian.Uint32(moov[start:i]))
+		if size < 8 || uint64(start)+size > uint64(len(moov)) {
+			continue
 		}
-		return moov[start : start+size]
+		return moov[start : start+int(size)]
 	}
 	return nil
 }
