@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -189,10 +188,7 @@ func TestAutoUpdateSetting(t *testing.T) {
 	a, _ := updateApp(nil, nil)
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	tt := settingsTester(a)
-	// The last row can sit behind the player as settings grow.
-	tt.Scroll(800, 400, 0, 100000)
-	tt.Advance(time.Second)
-	tt.Frame()
+	// The switch, at the end of its row: its label is the row's too.
 	label, ok1 := tt.Find("自动检查更新")
 	desc, ok2 := tt.Find("打开时和之后每 12 小时问一次 GitHub，只提示，不自己装")
 	if !ok1 || !ok2 {

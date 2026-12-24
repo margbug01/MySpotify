@@ -74,33 +74,6 @@ func (a *app) forgetPlays() {
 	}()
 }
 
-// forgetActions leaves both the listening stats and the Spotify library alone.
-func (a *app) forgetActions() {
-	h := a.actionHistory()
-	if h == nil {
-		return
-	}
-	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent: a.win, Type: mygo.MessageWarning, Message: l10n.T("清除操作记录？"),
-			Detail:  l10n.T("本机所有账号的操作记录将永久删除。听歌统计和 Spotify 音乐库不受影响。"),
-			Buttons: []string{l10n.T("取消"), l10n.T("清除")}, CancelButton: 0, DestructiveButtons: []int{1},
-		})
-		if err != nil || res.Button != 1 {
-			return
-		}
-		err = h.clear()
-		a.post(func() {
-			if err != nil {
-				log.Printf("actions: %v", err)
-				a.toast = l10n.T("清除失败，请稍后再试")
-				return
-			}
-			a.toast = l10n.T("已清除操作记录")
-		})
-	}()
-}
-
 // listened says how long, as hours and minutes.
 func listened(d time.Duration) string {
 	h, m := int(d.Hours()), int(d.Minutes())%60

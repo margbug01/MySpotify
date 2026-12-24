@@ -24,7 +24,7 @@ type actionNote struct {
 	Tracks   []actionTrack `json:"tracks,omitempty"`
 	UndoOf   string        `json:"undo_of,omitempty"`
 
-	logStamp
+	path string
 }
 
 type actionTrack struct {
@@ -33,23 +33,21 @@ type actionTrack struct {
 	Artists []spotify.Artist `json:"artists,omitempty"`
 }
 
-// actionHistory runs on the app thread, including for a clear before the
-// first action of this run. Scenes and tests without a data path keep none.
-func (a *app) actionHistory() *historyLog {
-	if a.actions == nil && a.playsFile != "" {
-		a.actions = &historyLog{path: filepath.Join(filepath.Dir(a.playsFile), "actions.jsonl")}
+func (a *app) actionsPath() string {
+	if a.playsFile == "" {
+		return ""
 	}
-	return a.actions
+	return filepath.Join(filepath.Dir(a.playsFile), "actions.jsonl")
 }
 
 func (a *app) newAction(event, id, name string, songs ...spotify.Track) actionNote {
-	h := a.actionHistory()
-	if h == nil || a.profile == nil || a.profile.UserID == "" {
+	path := a.actionsPath()
+	if path == "" || a.profile == nil || a.profile.UserID == "" {
 		return actionNote{}
 	}
 	n := actionNote{
 		ID: rand.Text(), Account: a.profile.UserID, At: time.Now(), Event: event,
-		TargetID: id, Name: name, logStamp: h.stamp(),
+		TargetID: id, Name: name, path: path,
 	}
 	for _, t := range songs {
 		n.Tracks = append(n.Tracks, actionTrack{ID: t.ID, Name: t.Name, Artists: slices.Clone(t.Artists)})
@@ -58,13 +56,11 @@ func (a *app) newAction(event, id, name string, songs ...spotify.Track) actionNo
 }
 
 // record runs off the app thread, only after the requested change succeeds.
-// A request sent before a clear must not put the cleared history back.
 func (n actionNote) record(err error) {
-	h := n.log
-	if err != nil || h == nil || n.TargetID == "" {
+	if err != nil || n.path == "" || n.TargetID == "" {
 		return
 	}
-	if err := n.appendTo(h.path, n); err != nil {
+	if err := appendNote(n.path, n, logStamp{}); err != nil {
 		log.Printf("actions: %v", err)
 	}
 }
@@ -85,7 +81,7 @@ func (a *app) repeatAction(before, after player.RepeatMode) actionNote {
 
 func (a *app) repeatCycled(before, after player.RepeatMode) {
 	n := a.repeatAction(before, after)
-	if n.log != nil {
-		n.log.local.Go(func() { n.record(nil) })
+	if n.path != "" {
+		a.playHistory().local.Go(func() { n.record(nil) })
 	}
 }

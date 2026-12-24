@@ -93,12 +93,11 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	return done, ended
 }
 
-// History is local to the app. A clear invalidates both pending writes
-// and the song still playing, independently for each file.
+// Clearing listening stats invalidates pending plays and the song still playing.
 type historyLog struct {
 	path       string
 	generation atomic.Uint64
-	local      sync.WaitGroup
+	local      sync.WaitGroup // pending local writes for plays and repeat changes
 }
 
 type logStamp struct {
@@ -139,11 +138,11 @@ func (a *app) notePlay(n playNote) {
 }
 
 func writePlay(path string, n playNote) error {
-	return n.appendTo(path, n)
+	return appendNote(path, n, n.logStamp)
 }
 
-// appendTo starts a new line even after a crash cut one short.
-func (s logStamp) appendTo(path string, n any) error {
+// appendNote starts a new line even after a crash cut one short.
+func appendNote(path string, n any, s logStamp) error {
 	line, err := json.Marshal(n)
 	if err != nil {
 		return err

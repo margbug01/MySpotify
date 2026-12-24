@@ -49,7 +49,7 @@ func wantActions(t *testing.T, a *app, events ...string) []actionNote {
 	return notes
 }
 
-// Clearing either history discards late writes to it, including a paused song previously restored on quit.
+// Clearing listening stats discards late plays but preserves past and pending library edits.
 func TestClearHistory(t *testing.T) {
 	a := historyApp(t)
 	tr := statsSong("a", "A", "1", "x")
@@ -58,6 +58,7 @@ func TestClearHistory(t *testing.T) {
 	a.listenAt(at.Add(time.Minute), &tr, false)
 	before := a.hear.note
 	a.newAction("track_liked", tr.ID, tr.Name, tr).record(nil)
+	late := a.newAction("track_unliked", tr.ID, tr.Name)
 	if err := a.playHistory().clear(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,17 +69,8 @@ func TestClearHistory(t *testing.T) {
 	a.listenAt(at.Add(time.Hour), &tr, true)
 	a.listenAt(at.Add(time.Hour+31*time.Second), nil, false)
 	a.plays.local.Wait()
-	wantActions(t, a, "track_liked")
-
-	// Clearing actions discards late replies but keeps the new play.
-	late := a.newAction("track_unliked", tr.ID, tr.Name)
-	if err := a.actionHistory().clear(); err != nil {
-		t.Fatal(err)
-	}
 	late.record(nil)
-	wantActions(t, a)
-	a.newAction("track_liked", tr.ID, tr.Name).record(nil)
-	wantActions(t, a, "track_liked")
+	wantActions(t, a, "track_liked", "track_unliked")
 	plays, err := readPlays(a.playsFile)
 	if err != nil || len(plays) != 1 || plays[0].Heard != 31*time.Second || plays[0].ID == before.ID {
 		t.Fatalf("plays after clear: %v, error %v", plays, err)
@@ -92,7 +84,7 @@ func TestLocalRepeatHistory(t *testing.T) {
 	a.pl.Cue(a.playlists[pl10].Tracks)
 	for range 3 {
 		a.pl.CycleRepeat()
-		a.actionHistory().local.Wait()
+		a.playHistory().local.Wait()
 	}
 	for _, n := range wantActions(t, a, "repeat_one_on", "repeat_one_off") {
 		if n.TargetID != "1" {
@@ -235,29 +227,6 @@ func TestPlaylistNameActions(t *testing.T) {
 			renamed.TargetID != pl11 || renamed.OldName != before || renamed.Name != "Night" ||
 			removed.TargetID != pl11 || removed.Name != "Night" {
 			t.Fatalf("playlist names: %+v", notes)
-		}
-	})
-}
-
-// Clearing history during playlist creation used to let its initial songs reappear in the log.
-func TestClearDuringPlaylistCreation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		a := historyApp(t)
-		var sent []string
-		addToPlaylist = func(_ string, ids ...string) error { sent = append(sent, ids...); return nil }
-		defer func() { addToPlaylist = spotify.AddToPlaylist }()
-		created := a.newAction("playlist_created", pl12, "Weekend")
-		if err := a.actionHistory().clear(); err != nil {
-			t.Fatal(err)
-		}
-		tracks := a.playlists[pl10].Tracks
-		a.addTracks(pl12, tracks[:1], created.logStamp)
-		synctest.Wait()
-		a.addTo(pl12, tracks[1:])
-		synctest.Wait()
-		n := wantActions(t, a, "playlist_tracks_added")[0]
-		if !slices.Equal(sent, []string{"1", "2"}) || len(n.Tracks) != 1 || n.Tracks[0].ID != "2" {
-			t.Fatalf("sent %v, recorded %+v", sent, n)
 		}
 	})
 }

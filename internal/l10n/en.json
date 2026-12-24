@@ -1,10 +1,5 @@
 {
   "@@locale": "en",
-  "清除操作记录": "Clear activity history",
-  "删除本机记录的收藏、关注、歌单编辑和单曲循环操作": "Remove local records of likes, saves, follows, playlist edits and repeat-one changes",
-  "清除操作记录？": "Clear activity history?",
-  "本机所有账号的操作记录将永久删除。听歌统计和 Spotify 音乐库不受影响。": "This permanently deletes activity history for all accounts on this computer. Your listening stats and Spotify library will stay intact.",
-  "已清除操作记录": "Activity history cleared",
   "albums": "Albums",
   "compilations": "Compilations",
   "songKind": "Song",

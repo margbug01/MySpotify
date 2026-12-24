@@ -224,8 +224,7 @@ type app struct {
 	undo           undoToast // a toast with an Undo button, to show
 
 	pendingPlay *playRequest // the choice awaiting local playback
-	actions     *historyLog  // confirmed changes to repeat and the music library
-	plays       *historyLog  // listening history, independent of the action log
+	plays       *historyLog
 
 	hear      hearing // the song playing, and how long it was heard, for the stats
 	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
@@ -565,9 +564,6 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
-		if a.actions != nil {
-			a.actions.local.Wait()
-		}
 		if a.plays != nil {
 			a.plays.local.Wait()
 		}
