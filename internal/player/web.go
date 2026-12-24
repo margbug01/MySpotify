@@ -530,6 +530,7 @@ var licenseOrigin = "https://spclient.wg.spotify.com"
 // the identity down. The track it is for, gen in the query, notes the
 // answer.
 func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target string) {
+	identity := spotify.IdentityForRequest()
 	var body []byte
 	if method == http.MethodPost {
 		b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -544,10 +545,7 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 	var res *http.Response
 	var out []byte
 	for attempt := 0; ; attempt++ {
-		id, err := spotify.CurrentIdentity()
-		if attempt > 0 {
-			id, err = spotify.RenewedIdentity()
-		}
+		id, err := identity(attempt > 0)
 		if err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
 			// An identity the network kept from being renewed, or Spotify's

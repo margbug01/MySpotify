@@ -33,7 +33,7 @@ func TestQueryReportsFailedRoots(t *testing.T) {
 			SetIdentity(Identity{Token: "t", Expires: time.Now().Add(time.Hour)})
 			defer func() { pathfinderURL = pf; SetIdentity(Identity{}) }()
 			var out map[string]json.RawMessage
-			err := queryAs("probe", "hash", nil, &out)
+			err := currentLogin().queryAs("probe", "hash", nil, &out)
 			if (err != nil) != tc.failed || errors.Is(err, errStaleQuery) != tc.stale {
 				t.Fatalf("error = %v, want failed=%v stale=%v", err, tc.failed, tc.stale)
 			}
