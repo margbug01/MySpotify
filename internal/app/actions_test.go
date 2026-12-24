@@ -144,7 +144,9 @@ func TestHeartHistory(t *testing.T) {
 		old := likeSong
 		defer func() { likeSong = old }()
 		likeSong = func(string, bool) error { <-accepted; return nil }
-		tr := spotify.Track{ID: "played", LinkedFrom: "asked", Name: "晴天", Artists: []spotify.Artist{{Name: "周杰伦"}}}
+		// Joining the credits into one string used to lose each artist's ID.
+		artists := []spotify.Artist{{ID: "1", Name: "周杰伦"}, {ID: "2", Name: "温岚"}}
+		tr := spotify.Track{ID: "played", LinkedFrom: "asked", Name: "屋顶", Artists: slices.Clone(artists)}
 		a.toggleLike(&tr)
 		synctest.Wait()
 		wantActions(t, a)
@@ -162,7 +164,7 @@ func TestHeartHistory(t *testing.T) {
 		got := wantActions(t, a, "track_liked", "track_unliked")
 		n := got[0]
 		if n.Account != "1" || got[1].Account != "second" || n.TargetID != "asked" ||
-			n.Name != "晴天" || len(n.Tracks) != 1 || n.Tracks[0].Artist != "周杰伦" {
+			n.Name != "屋顶" || len(n.Tracks) != 1 || !slices.Equal(n.Tracks[0].Artists, artists) {
 			t.Fatalf("wrong account or song: %+v", got)
 		}
 	})
@@ -282,7 +284,7 @@ func TestPlaylistAddActions(t *testing.T) {
 		synctest.Wait()
 		n := wantActions(t, a, "playlist_tracks_added")[0]
 		if n.TargetID != pl10 || n.Name != before || len(n.Tracks) != 1 ||
-			n.Tracks[0] != (actionTrack{"3", "Replay", "Artist"}) {
+			n.Tracks[0].ID != song.ID || n.Tracks[0].Name != song.Name || !slices.Equal(n.Tracks[0].Artists, song.Artists) {
 			t.Fatalf("wrong addition: %+v", n)
 		}
 	})

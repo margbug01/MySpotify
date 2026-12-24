@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"log"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"vinyl/internal/player"
@@ -27,9 +28,9 @@ type actionNote struct {
 }
 
 type actionTrack struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Artist string `json:"artist,omitempty"`
+	ID      string           `json:"id"`
+	Name    string           `json:"name"`
+	Artists []spotify.Artist `json:"artists,omitempty"`
 }
 
 // actionHistory runs on the app thread, including for a clear before the
@@ -51,7 +52,7 @@ func (a *app) newAction(event, id, name string, songs ...spotify.Track) actionNo
 		TargetID: id, Name: name, logStamp: h.stamp(),
 	}
 	for _, t := range songs {
-		n.Tracks = append(n.Tracks, actionTrack{ID: t.ID, Name: t.Name, Artist: t.ArtistNames()})
+		n.Tracks = append(n.Tracks, actionTrack{ID: t.ID, Name: t.Name, Artists: slices.Clone(t.Artists)})
 	}
 	return n
 }
