@@ -1,5 +1,10 @@
 {
   "@@locale": "it",
+  "清除操作记录": "Cancella la cronologia delle attività",
+  "删除本机记录的收藏、关注、歌单编辑和单曲循环操作": "Elimina le attività salvate su questo computer, come i Mi piace, i profili seguiti, le modifiche alle playlist e la ripetizione di un brano",
+  "清除操作记录？": "Cancellare la cronologia delle attività?",
+  "本机所有账号的操作记录将永久删除。听歌统计和 Spotify 音乐库不受影响。": "La cronologia delle attività di tutti gli account su questo computer verrà eliminata definitivamente. Le statistiche di ascolto e la libreria di Spotify resteranno invariate.",
+  "已清除操作记录": "Cronologia delle attività cancellata",
   "albums": "Album",
   "compilations": "Raccolte",
   "songKind": "Brano",

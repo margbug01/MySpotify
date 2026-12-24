@@ -222,11 +222,14 @@ type app struct {
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
 	undo           undoToast // a toast with an Undo button, to show
 
-	hear        hearing      // the song playing, and how long it was heard, for the stats
 	pendingPlay *playRequest // the choice awaiting local playback
-	playsFile   string       // plays.jsonl, where the stats are kept; "" to keep none
-	statsSpan   int          // the span the stats page shows, of statsSpans
-	statsOf     []stats      // the stats of each span, nil till added up
+	actions     *historyLog  // confirmed changes to repeat and the music library
+	plays       *historyLog  // listening history, independent of the action log
+
+	hear      hearing // the song playing, and how long it was heard, for the stats
+	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
+	statsSpan int     // the span the stats page shows, of statsSpans
+	statsOf   []stats // the stats of each span, nil till added up
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
@@ -454,6 +457,7 @@ func Run() error {
 		}
 		a.pl.Changed = a.playbackChanged
 		a.pl.Cued = a.trackCued
+		a.pl.RepeatCycled = a.repeatCycled
 		a.serveScripts()
 		a.applyHotkeys()
 		a.played, a.playedFrom = loadPlayed()
@@ -560,6 +564,12 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
+		if a.actions != nil {
+			a.actions.local.Wait()
+		}
+		if a.plays != nil {
+			a.plays.local.Wait()
+		}
 		// The song playing counts as far as it was heard.
 		if n, ok := a.hear.hear(time.Now(), nil, false); ok && a.playsFile != "" {
 			if err := writePlay(a.playsFile, n); err != nil {

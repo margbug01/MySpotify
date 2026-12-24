@@ -90,8 +90,11 @@ func (a *app) toggleFollow(pg *spotify.ArtistPage) {
 	follow := !pg.Followed
 	pg.Followed = follow
 	uri := pg.ID
+	note := a.newAction(libraryEvent(follow, "artist_followed", "artist_unfollowed"), uri, pg.Name)
+	send := saveToLibrary
 	go func() {
-		err := saveToLibrary(uri, follow)
+		err := send(uri, follow)
+		note.record(err)
 		a.post(func() {
 			if err != nil {
 				if pg := a.artists[uri]; pg != nil {

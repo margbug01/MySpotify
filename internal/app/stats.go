@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vinyl/internal/spotify"
@@ -31,6 +32,7 @@ type playNote struct {
 	Heard   time.Duration `json:"heard"`
 	Track   spotify.Track `json:"track"`
 	playOrigin
+	logStamp
 }
 
 // counts reports whether a song of length was heard long enough to be
@@ -80,8 +82,30 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	return done, ended
 }
 
-// playsMu has one reader or writer of plays.jsonl at a time.
-var playsMu sync.Mutex
+// History is local to the app. A clear invalidates both pending writes
+// and the song still playing, independently for each file.
+type historyLog struct {
+	path       string
+	generation atomic.Uint64
+	local      sync.WaitGroup
+}
+
+type logStamp struct {
+	log        *historyLog
+	generation uint64
+}
+
+func (h *historyLog) stamp() logStamp { return logStamp{h, h.generation.Load()} }
+func (s logStamp) expired() bool      { return s.log != nil && s.generation != s.log.generation.Load() }
+
+func (a *app) playHistory() *historyLog {
+	if a.plays == nil && a.playsFile != "" {
+		a.plays = &historyLog{path: a.playsFile}
+	}
+	return a.plays
+}
+
+var historyMu sync.Mutex
 
 // notePlay adds n to the plays kept in path, and has the stats page, if it
 // shows, count it.
@@ -90,7 +114,7 @@ func (a *app) notePlay(n playNote) {
 	if path == "" {
 		return
 	}
-	go func() {
+	a.playHistory().local.Go(func() {
 		if err := writePlay(path, n); err != nil {
 			log.Printf("plays: %v", err)
 			return
@@ -100,18 +124,24 @@ func (a *app) notePlay(n playNote) {
 				a.loadStats()
 			}
 		})
-	}()
+	})
 }
 
-// writePlay adds n to the plays kept in path, a line of its own: after one
-// a crash cut short, on the next, or it would be lost with it.
 func writePlay(path string, n playNote) error {
+	return n.appendTo(path, n)
+}
+
+// appendTo starts a new line even after a crash cut one short.
+func (s logStamp) appendTo(path string, n any) error {
 	line, err := json.Marshal(n)
 	if err != nil {
 		return err
 	}
-	playsMu.Lock()
-	defer playsMu.Unlock()
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	if s.expired() {
+		return nil
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -138,9 +168,9 @@ func (a *app) heardNow() {
 // readPlays returns the plays kept in path; a line it cannot read, as one
 // cut short by a crash, is passed over.
 func readPlays(path string) ([]playNote, error) {
-	playsMu.Lock()
+	historyMu.Lock()
 	b, err := os.ReadFile(path)
-	playsMu.Unlock()
+	historyMu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -159,13 +189,13 @@ func readPlays(path string) ([]playNote, error) {
 	return plays, nil
 }
 
-// clearPlays forgets every play kept in path.
-func clearPlays(path string) error {
-	playsMu.Lock()
-	defer playsMu.Unlock()
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (h *historyLog) clear() error {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	h.generation.Add(1)
 	return nil
 }
 

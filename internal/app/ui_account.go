@@ -340,6 +340,7 @@ func (a *app) signedIn(prof *spotify.Profile) {
 	if !same {
 		a.pendingPlay = nil
 		a.listenAt(time.Now(), nil, false)
+		a.naming, a.deleting, a.undo = nameDialog{}, deleteDialog{}, undoToast{}
 	}
 	if same && prof.Email == "" {
 		// Until loadEmail asks again, for the picture it finds.

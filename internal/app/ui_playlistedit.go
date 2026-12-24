@@ -96,9 +96,12 @@ func (a *app) submitName() {
 			return
 		}
 		old := pl.Name
+		note := a.newAction("playlist_renamed", id, name)
+		note.OldName = old
 		a.setPlaylistName(id, name)
 		go func() {
 			err := renamePlaylist(id, name)
+			note.record(err)
 			a.post(func() {
 				if err != nil {
 					a.setPlaylistName(id, old)
@@ -110,9 +113,17 @@ func (a *app) submitName() {
 	}
 	d.busy = true
 	add, user := d.add, a.profile.UserID
+	note := a.newAction("playlist_created", "", name)
 	go func() {
 		pl, err := createPlaylist(user, name)
+		if err == nil {
+			note.TargetID = pl.ID
+			note.record(nil)
+		}
 		a.post(func() {
+			if a.profile == nil || a.profile.UserID != user {
+				return // don't add the initial tracks under another account
+			}
 			a.naming.busy = false
 			if err != nil {
 				a.toast = l10n.T("创建歌单失败，请稍后再试")
@@ -151,6 +162,7 @@ func (a *app) deleteChosen() {
 		return
 	}
 	pl, user := a.mine[i], a.profile.UserID
+	note := a.newAction("playlist_removed", id, pl.Name)
 	a.mine = slices.Delete(slices.Clone(a.mine), i, i+1)
 	// Leave no way back to its page, and leave it for the page before.
 	gone := func(r route) bool { return r.page == pagePlaylist && r.playlist == id }
@@ -165,6 +177,7 @@ func (a *app) deleteChosen() {
 	}
 	go func() {
 		err := deletePlaylist(user, id)
+		note.record(err)
 		a.post(func() {
 			if err != nil {
 				a.mine = slices.Insert(a.mine, min(i, len(a.mine)), pl)
@@ -186,6 +199,17 @@ func (a *app) setPlaylistName(id, name string) {
 	}
 }
 
+// A menu may name a playlist the listener hasn't opened yet.
+func (a *app) playlistName(pid string) string {
+	if pl := a.editable(pid); pl != nil {
+		return pl.Name
+	}
+	if pl := a.playlists[pid]; pl != nil {
+		return pl.Name
+	}
+	return ""
+}
+
 // addTo adds songs to the listener's playlist pid, in one go; a toast says
 // how it went. Spotify would list a song twice: one there already, or
 // chosen twice, is not added again.
@@ -195,17 +219,21 @@ func (a *app) addTo(pid string, songs []spotify.Track) {
 		there = pl.Tracks
 	}
 	var ids []string
+	var added []spotify.Track
 	for _, tr := range songs {
 		if !slices.Contains(ids, tr.ID) && !slices.ContainsFunc(there, func(t spotify.Track) bool { return t.ID == tr.ID }) {
 			ids = append(ids, tr.ID)
+			added = append(added, tr)
 		}
 	}
 	if len(ids) == 0 {
 		a.toast = l10n.T("歌曲已在歌单中")
 		return
 	}
+	note := a.newAction("playlist_tracks_added", pid, a.playlistName(pid), added...)
 	go func() {
 		err := addToPlaylist(pid, ids...)
+		note.record(err)
 		a.post(func() {
 			if err != nil {
 				a.toast = l10n.T("添加失败，请稍后再试")
@@ -236,18 +264,23 @@ func (a *app) removeFrom(pid string, songs []spotify.Track) {
 		}
 		back = true
 	}
+	note := a.newAction("playlist_tracks_removed", pid, a.playlistName(pid), songs...)
 	removed := make(chan bool, 1)
 	if pl != nil {
 		holes = holesOf(pl.Tracks, uids)
 		// A new list: the player may be playing the old one.
 		pl.Tracks = slices.DeleteFunc(slices.Clone(pl.Tracks), func(t spotify.Track) bool { return slices.Contains(uids, t.UID) })
 		a.undo = undoToast{l10n.Count("removedSongCount", len(songs)), func() {
+			if note.Account != "" && (a.profile == nil || a.profile.UserID != note.Account) {
+				return
+			}
 			listBack()
-			a.putBack(pid, holes, removed)
+			a.putBack(pid, holes, removed, note.ID)
 		}}
 	}
 	go func() {
 		err := removeFromPlaylist(pid, uids...)
+		note.record(err)
 		removed <- err == nil
 		a.post(func() {
 			if err != nil {
@@ -316,12 +349,19 @@ func putIn(tracks []spotify.Track, holes []hole) []spotify.Track {
 // putBack has Spotify put the songs of holes back in the playlist pid where
 // they were, once it has taken them out, if it did. The playlist is loaded
 // again after: the songs back have new places.
-func (a *app) putBack(pid string, holes []hole, removed <-chan bool) {
+func (a *app) putBack(pid string, holes []hole, removed <-chan bool, undoOf string) {
+	var songs []spotify.Track
+	for _, h := range holes {
+		songs = append(songs, h.songs...)
+	}
+	note := a.newAction("playlist_tracks_restored", pid, a.playlistName(pid), songs...)
+	note.UndoOf = undoOf
 	go func() {
 		if !<-removed {
 			return
 		}
 		var err error
+		restored := 0
 		for _, h := range holes {
 			ids := make([]string, len(h.songs))
 			for i, t := range h.songs {
@@ -330,6 +370,12 @@ func (a *app) putBack(pid string, holes []hole, removed <-chan bool) {
 			if err = putInPlaylist(pid, ids, h.after); err != nil {
 				break
 			}
+			restored += len(ids)
+		}
+		// Each run is a separate request. A failure leaves earlier runs in place.
+		if restored > 0 && len(note.Tracks) > 0 {
+			note.Tracks = note.Tracks[:restored]
+			note.record(nil)
 		}
 		a.post(func() {
 			if err != nil {

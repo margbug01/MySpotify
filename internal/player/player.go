@@ -77,6 +77,9 @@ type Player struct {
 	// plays changed.
 	Changed func()
 	Control func(string, any) bool
+	// RepeatCycled hears local choices only. Connect handles its own
+	// requests, which the other device may refuse.
+	RepeatCycled func(before, after RepeatMode)
 	// Cued, if set, hears the next track as the previous output stops,
 	// before loading succeeds. Automatic means the previous track ended
 	// or faded into this one, including a transition through Connect.
@@ -928,7 +931,11 @@ func (p *Player) CycleRepeat() {
 	if p.control("repeat", mode) {
 		return
 	}
+	before := p.repeat
 	p.repeat = mode
+	if p.RepeatCycled != nil {
+		p.RepeatCycled(before, mode)
+	}
 }
 
 // Current returns the track playing or loading, or nil.

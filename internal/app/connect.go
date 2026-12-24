@@ -974,6 +974,7 @@ func (a *app) connectControl(action string, value any) bool {
 		return true
 	case "shuffle", "repeat":
 		// Shown at once, as Spotify is asked.
+		var note actionNote
 		answered := func(took bool) {}
 		if action == "shuffle" {
 			v := value.(bool)
@@ -982,6 +983,7 @@ func (a *app) connectControl(action string, value any) bool {
 			action, extra["value"] = "set_shuffling_context", v
 		} else {
 			mode := value.(player.RepeatMode)
+			note = a.repeatAction(a.pl.Repeat(), mode)
 			ask := state.repeat.set(mode)
 			answered = func(took bool) { state.repeat.answered(ask, took) }
 			action = "set_options"
@@ -991,6 +993,9 @@ func (a *app) connectControl(action string, value any) bool {
 		a.connectOptions(spotify.ConnectOptions{})
 		sent := a.connectJob(func() error {
 			err := state.command(gen, target, action, extra)
+			if state.currentDevice(gen) {
+				note.record(err)
+			}
 			a.post(func() {
 				if a.connect == state && state.currentDevice(gen) {
 					answered(err == nil)

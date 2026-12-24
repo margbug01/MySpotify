@@ -408,6 +408,11 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.forgetPlays()
 				}
 			})
+			row(l10n.T("清除操作记录"), l10n.T("删除本机记录的收藏、关注、歌单编辑和单曲循环操作"), func() {
+				if ui.Button(c.Key("clear-actions"), l10n.T("清除")).Clicked() {
+					a.forgetActions()
+				}
+			})
 		})
 
 		group(l10n.T("关于"), func() { a.aboutRows(c, row) })

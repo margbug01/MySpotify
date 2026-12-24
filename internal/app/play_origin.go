@@ -97,6 +97,9 @@ func (a *app) trackCued(tr spotify.Track, automatic bool) {
 }
 
 func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
+	if a.hear.note.expired() {
+		a.hear = hearing{}
+	}
 	if n, ok := a.hear.hear(now, tr, sounding); ok {
 		a.notePlay(n)
 	}
@@ -112,6 +115,9 @@ func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
 		return
 	}
 	n.ID = rand.Text()
+	if h := a.playHistory(); h != nil {
+		n.logStamp = h.stamp()
+	}
 	if a.profile != nil {
 		n.Account = a.profile.UserID
 	}
