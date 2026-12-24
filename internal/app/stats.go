@@ -65,8 +65,18 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 		}
 	}
 	if tr != nil {
-		// As it is now: Connect may name its artist after it began.
+		// Connect may name the artist later, or give just the URI on
+		// handoff. Keep what we already know about this song.
+		prev := h.note.Track
 		h.note.Track = *tr
+		h.note.Track.Duration = cmp.Or(tr.Duration, prev.Duration)
+		h.note.Track.Name = cmp.Or(tr.Name, prev.Name)
+		if len(tr.Artists) == 0 {
+			h.note.Track.Artists = prev.Artists
+		}
+		if tr.Album == (spotify.Album{}) {
+			h.note.Track.Album = prev.Album
+		}
 		h.note.Track.UID, h.note.Track.Queued = "", false
 		if sounding {
 			h.since = now
