@@ -125,6 +125,7 @@ type Player struct {
 	waiting   bool
 	throttles int // the times in a row, to wait longer each
 	offline   int // the times in a row the network was down, likewise
+	outages   int // the times in a row Spotify's servers failed, likewise
 	flaky     int // the times this track failed on the network, Spotify answering
 	// cooling is whether Spotify's wait is still running: a track picked
 	// meanwhile waits with it, rather than asking for a licence the
@@ -363,7 +364,7 @@ func (p *Player) ended() {
 	}
 	// Played to its end, under Spotify Connect too: the next 429 waits
 	// 30 seconds again, not the 8 minutes the last ones came to.
-	p.throttles, p.flaky = 0, 0
+	p.throttles, p.flaky, p.outages = 0, 0, 0
 	if p.control("advance", nil) {
 		return
 	}
@@ -406,10 +407,12 @@ func (p *Player) failed(msg string, licence int, wait time.Duration) {
 		p.loadSkipping(p.at, p.skipped, true, from)
 		return
 	}
-	switch licence {
-	case http.StatusTooManyRequests:
+	switch {
+	case licence >= 500:
+		p.outage()
+	case licence == http.StatusTooManyRequests:
 		p.throttled(wait)
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case licence == http.StatusUnauthorized, licence == http.StatusForbidden:
 		// Turned down: the rest of the queue would be too, one after
 		// another. Or offline, the identity could not be renewed.
 		p.unlessOffline(false, func() {
@@ -482,10 +485,27 @@ func netFault(err error) bool {
 
 // pageNetFault reports whether the page could not play the track for the
 // network: hls.js's network errors, the media element's, or a licence or
-// certificate request no answer came back for (licence 0, or 5xx).
+// certificate request no answer came back for (licence 0).
 func pageNetFault(msg string, licence int) bool {
 	return strings.HasPrefix(msg, "networkError ") || strings.HasPrefix(msg, "media 2 ") ||
-		strings.HasPrefix(msg, "keySystemError ") && (licence == 0 || licence >= 500)
+		strings.HasPrefix(msg, "keySystemError ") && licence == 0
+}
+
+// serverFault reports whether err is Spotify's own servers failing.
+func serverFault(err error) bool {
+	var se *spotify.ServerError
+	return errors.As(err, &se)
+}
+
+// outage waits for Spotify's servers to work again, longer each time they
+// still do not, then loads the track again from where it was. No other track
+// would play meanwhile: passed off as the network's, a 500 for each licence
+// had the queue skipping through its songs (2026-12-24).
+func (p *Player) outage() {
+	wait := min(5*time.Second<<min(p.outages, 4), time.Minute)
+	p.outages++
+	log.Printf("player: Spotify's servers fail, again in %v", wait)
+	p.again(wait, "Spotify 服务异常，稍后自动重试")
 }
 
 // throttled waits as Spotify asked, wait, or longer each time if it did not
@@ -1152,7 +1172,7 @@ func (p *Player) nearEnd() {
 		return
 	}
 	p.crossing = time.Duration(p.crossfade * float64(time.Second))
-	p.throttles, p.flaky = 0, 0
+	p.throttles, p.flaky, p.outages = 0, 0, 0
 	// With Spotify Connect, the song goes on as it does at the end of one: its
 	// state moves on, which loads the next.
 	if p.control("advance", next.URI()) {
@@ -1459,6 +1479,10 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 				var thr *spotify.Throttled
 				if errors.As(err, &thr) {
 					p.throttled(thr.Wait)
+					return
+				}
+				if serverFault(err) {
+					p.outage()
 					return
 				}
 				if !errors.Is(err, spotify.ErrNoAudioHere) {

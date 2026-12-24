@@ -550,13 +550,17 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		}
 		if err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
-			// An identity the network kept from being renewed was not
-			// turned down: the track is tried again, not stopped at.
-			status := http.StatusUnauthorized
-			if netFault(err) {
-				status = http.StatusBadGateway
+			// An identity the network kept from being renewed, or Spotify's
+			// servers failing, was not turned down: the track is tried
+			// again, not stopped at.
+			answer, status := http.StatusUnauthorized, http.StatusUnauthorized
+			switch {
+			case serverFault(err):
+				answer, status = http.StatusBadGateway, http.StatusBadGateway
+			case netFault(err):
+				answer, status = 0, http.StatusBadGateway
 			}
-			o.answered(status, 0)
+			o.answered(answer, 0)
 			http.Error(rw, err.Error(), status)
 			return
 		}
@@ -570,7 +574,7 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		}
 		if res, err = spotify.Client.Do(req); err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
-			o.answered(http.StatusBadGateway, 0)
+			o.answered(0, 0)
 			http.Error(rw, err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -849,8 +853,8 @@ func (o *webOut) Fault() (msg string, licence int, wait time.Duration) {
 	return o.err, o.licence, o.wait
 }
 
-// answered notes how the licence service answered the track's request. It
-// does nothing for a track gone.
+// answered notes how the licence service answered the track's request, 0 if
+// no answer came: a 5xx is Spotify's own. It does nothing for a track gone.
 func (o *webOut) answered(status int, wait time.Duration) {
 	if o == nil {
 		return

@@ -127,6 +127,20 @@ func (e *Throttled) Error() string {
 	return fmt.Sprintf("spotify: too many requests, again in %v", e.Wait)
 }
 
+// ServerError is what a request fails with as Spotify's own servers do, with
+// a 5xx: it was reached, and what is asked for is not to blame.
+type ServerError struct{ msg string }
+
+func (e *ServerError) Error() string { return e.msg }
+
+// turnedDown is the error of a response of status, which msg describes.
+func turnedDown(status int, msg string) error {
+	if status >= 500 {
+		return &ServerError{msg}
+	}
+	return errors.New(msg)
+}
+
 // RetryAfter reads how long a response asks to wait before asking again:
 // its Retry-After, in seconds or as a date. It is 0 if it does not say.
 func RetryAfter(h http.Header) time.Duration {
@@ -354,7 +368,7 @@ func do(build func() (*http.Request, error)) ([]byte, error) {
 			// "Invalid query hash": the web player was updated.
 			return nil, fmt.Errorf("%w: %s", errStaleQuery, snippet(body))
 		}
-		return nil, fmt.Errorf("spotify: %s %s: %s", req.URL.Host, res.Status, snippet(body))
+		return nil, turnedDown(res.StatusCode, fmt.Sprintf("spotify: %s %s: %s", req.URL.Host, res.Status, snippet(body)))
 	}
 }
 
