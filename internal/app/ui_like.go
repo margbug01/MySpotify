@@ -80,10 +80,15 @@ func (a *app) toggleLike(tr *spotify.Track) {
 		a.liking = map[string]*liking{}
 	}
 	a.liking[id] = l
+	var note actionNote
+	if !tr.Episode {
+		note = a.newAction(libraryEvent(like, "track_liked", "track_unliked"), id, tr.Name, *tr)
+	}
 	// Read before the goroutine, as tests put theirs back.
 	send := likeSong
 	go func() {
 		err := send(id, like)
+		note.record(err)
 		a.post(func() {
 			if a.liking[id] != l {
 				return // liked or unliked again since, or signed out

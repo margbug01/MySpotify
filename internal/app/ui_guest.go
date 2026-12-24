@@ -15,15 +15,33 @@ import (
 // playQueue plays tracks from start, or asks for a sign-in first if nobody
 // is signed in. It reports whether it played.
 func (a *app) playQueue(tracks []spotify.Track, start int) bool {
-	return a.playContext("", tracks, start)
+	return a.playContext("", tracks, start, spotify.HomeItem{}, "", "track")
 }
 
 // playContext plays tracks from start, sending contextURI to Connect when non-empty.
-func (a *app) playContext(contextURI string, tracks []spotify.Track, start int) bool {
+func (a *app) playContext(contextURI string, tracks []spotify.Track, start int, from spotify.HomeItem, kind, selection string) bool {
 	if !a.canPlay() {
 		return false
 	}
 	a.playSource = playSource{}
+	if kind == "" && from.ID() == "" && selection == "track" {
+		// These pages share the same song rows but have no collection URI.
+		switch a.route.page {
+		case pageSearch:
+			kind = "search"
+		case pageDaily:
+			kind = "daily"
+		case pageRecent:
+			kind = "recent"
+		case pageStats:
+			kind = "history"
+		case pageListen:
+			kind = "recognition"
+		case pageTrack:
+			kind = "track"
+		}
+	}
+	a.expectPlay(tracks, start, from, kind, selection)
 	a.pl.PlayContext(contextURI, tracks, start)
 	return true
 }
@@ -34,6 +52,7 @@ func (a *app) playRadio(name string, tracks []spotify.Track) bool {
 		return false
 	}
 	a.playSource = playSource{}
+	a.expectPlay(tracks, 0, spotify.HomeItem{}, "radio", "collection")
 	a.pl.PlayRadio(name, tracks, a.radioFeed())
 	return true
 }

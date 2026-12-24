@@ -726,6 +726,7 @@ func (a *app) queuePane(c *ui.Context) {
 			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(0.4))
 		})
 		if row.Clicked() && tr.Playable() && !playing {
+			a.expectPlay(pl.Queue(), i, spotify.HomeItem{}, "queue", "track")
 			pl.Jump(i)
 		}
 	}).Grow(1).Padding(8, 14, 40, 0).Gap(2) // the right, the scrollbar's: it does not cover the rows

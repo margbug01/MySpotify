@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vinyl/internal/spotify"
@@ -24,9 +25,14 @@ import (
 // A playNote is a song Vinyl played long enough to count: the song, when it
 // began, and how long it was heard, pauses aside.
 type playNote struct {
-	At    time.Time     `json:"at"`
-	Heard time.Duration `json:"heard"`
-	Track spotify.Track `json:"track"`
+	ID      string        `json:"play_id,omitempty"`
+	Account string        `json:"account_id,omitempty"`
+	At      time.Time     `json:"at"`
+	EndedAt time.Time     `json:"ended_at,omitzero"`
+	Heard   time.Duration `json:"heard"`
+	Track   spotify.Track `json:"track"`
+	playOrigin
+	logStamp
 }
 
 // counts reports whether a song of length was heard long enough to be
@@ -44,7 +50,8 @@ func counts(heard, length time.Duration) bool {
 // noted once another song plays.
 type hearing struct {
 	note  playNote
-	since time.Time // when it last began to sound, zero while it does not
+	since time.Time    // when it last began to sound, zero while it does not
+	list  *playRequest // local list that survives songs inserted into its queue
 }
 
 // hear tells the clock what plays at now: tr, nil for nothing, sounding or
@@ -53,6 +60,7 @@ type hearing struct {
 func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNote, bool) {
 	if !h.since.IsZero() {
 		h.note.Heard += now.Sub(h.since)
+		h.note.EndedAt = now
 		h.since = time.Time{}
 	}
 	var done playNote
@@ -60,9 +68,6 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	if tr == nil || tr.ID != h.note.Track.ID {
 		done, ended = h.note, h.note.Track.ID != "" && !h.note.Track.Episode && counts(h.note.Heard, h.note.Track.Length())
 		h.note = playNote{}
-		if tr != nil {
-			h.note.At = now
-		}
 	}
 	if tr != nil {
 		// Connect may name the artist later, or give just the URI on
@@ -79,14 +84,38 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 		}
 		h.note.Track.UID, h.note.Track.Queued = "", false
 		if sounding {
+			if h.note.At.IsZero() {
+				h.note.At = now
+			}
 			h.since = now
 		}
 	}
 	return done, ended
 }
 
-// playsMu has one reader or writer of plays.jsonl at a time.
-var playsMu sync.Mutex
+// Clearing listening stats invalidates pending plays and the song still playing.
+type historyLog struct {
+	path       string
+	generation atomic.Uint64
+	local      sync.WaitGroup // pending local writes for plays and repeat changes
+}
+
+type logStamp struct {
+	log        *historyLog
+	generation uint64
+}
+
+func (h *historyLog) stamp() logStamp { return logStamp{h, h.generation.Load()} }
+func (s logStamp) expired() bool      { return s.log != nil && s.generation != s.log.generation.Load() }
+
+func (a *app) playHistory() *historyLog {
+	if a.plays == nil && a.playsFile != "" {
+		a.plays = &historyLog{path: a.playsFile}
+	}
+	return a.plays
+}
+
+var historyMu sync.Mutex
 
 // notePlay adds n to the plays kept in path, and has the stats page, if it
 // shows, count it.
@@ -95,7 +124,7 @@ func (a *app) notePlay(n playNote) {
 	if path == "" {
 		return
 	}
-	go func() {
+	a.playHistory().local.Go(func() {
 		if err := writePlay(path, n); err != nil {
 			log.Printf("plays: %v", err)
 			return
@@ -105,18 +134,24 @@ func (a *app) notePlay(n playNote) {
 				a.loadStats()
 			}
 		})
-	}()
+	})
 }
 
-// writePlay adds n to the plays kept in path, a line of its own: after one
-// a crash cut short, on the next, or it would be lost with it.
 func writePlay(path string, n playNote) error {
+	return appendNote(path, n, n.logStamp)
+}
+
+// appendNote starts a new line even after a crash cut one short.
+func appendNote(path string, n any, s logStamp) error {
 	line, err := json.Marshal(n)
 	if err != nil {
 		return err
 	}
-	playsMu.Lock()
-	defer playsMu.Unlock()
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	if s.expired() {
+		return nil
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -137,18 +172,15 @@ func writePlay(path string, n playNote) error {
 // heardNow follows what plays here for the stats: playing on another
 // device through Connect, this one hears nothing.
 func (a *app) heardNow() {
-	sounding := a.pl.Playing() && a.pl.Ready() && !a.isRemote()
-	if n, ok := a.hear.hear(time.Now(), a.pl.Current(), sounding); ok {
-		a.notePlay(n)
-	}
+	a.listenAt(time.Now(), a.pl.Current(), a.pl.Playing() && a.pl.Ready() && !a.isRemote())
 }
 
 // readPlays returns the plays kept in path; a line it cannot read, as one
 // cut short by a crash, is passed over.
 func readPlays(path string) ([]playNote, error) {
-	playsMu.Lock()
+	historyMu.Lock()
 	b, err := os.ReadFile(path)
-	playsMu.Unlock()
+	historyMu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -167,13 +199,13 @@ func readPlays(path string) ([]playNote, error) {
 	return plays, nil
 }
 
-// clearPlays forgets every play kept in path.
-func clearPlays(path string) error {
-	playsMu.Lock()
-	defer playsMu.Unlock()
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (h *historyLog) clear() error {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	h.generation.Add(1)
 	return nil
 }
 

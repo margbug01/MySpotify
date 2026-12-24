@@ -337,6 +337,11 @@ func (a *app) openLogin() {
 func (a *app) signedIn(prof *spotify.Profile) {
 	// The one restoreHome showed: what showed stays until it loads again.
 	same := prof != nil && a.profile != nil && a.profile.UserID == prof.UserID
+	if !same {
+		a.pendingPlay = nil
+		a.listenAt(time.Now(), nil, false)
+		a.naming, a.deleting, a.undo = nameDialog{}, deleteDialog{}, undoToast{}
+	}
 	if same && prof.Email == "" {
 		// Until loadEmail asks again, for the picture it finds.
 		prof.Email = a.profile.Email

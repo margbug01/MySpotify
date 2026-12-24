@@ -19,6 +19,7 @@ func (a *app) loadStats() {
 		a.statsOf = make([]stats, len(statsSpans))
 		return
 	}
+	stamp := a.playHistory().stamp()
 	go func() {
 		plays, err := readPlays(path)
 		if err != nil {
@@ -33,14 +34,21 @@ func (a *app) loadStats() {
 			}
 			of[i] = tally(plays, since)
 		}
-		a.post(func() { a.statsOf = of })
+		a.post(func() {
+			if !stamp.expired() {
+				a.statsOf = of
+			}
+		})
 	}()
 }
 
 // forgetPlays clears the stats kept, from the settings, once the listener
 // says so: there is no getting them back.
 func (a *app) forgetPlays() {
-	path := a.playsFile
+	h := a.playHistory()
+	if h == nil {
+		return
+	}
 	go func() {
 		// Message blocks until the listener answers, waiting on the main
 		// thread.
@@ -52,7 +60,7 @@ func (a *app) forgetPlays() {
 		if err != nil || res.Button != 1 {
 			return
 		}
-		err = clearPlays(path)
+		err = h.clear()
 		a.post(func() {
 			a.statsOf = nil
 			if err != nil {
@@ -61,6 +69,7 @@ func (a *app) forgetPlays() {
 				return
 			}
 			a.toast = l10n.T("已清除听歌统计")
+			a.heardNow()
 		})
 	}()
 }

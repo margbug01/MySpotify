@@ -127,7 +127,7 @@ func TestPlaysKept(t *testing.T) {
 	if err != nil || len(plays) != 2 || plays[0].Track.Name != "一张相片" || plays[1].Track.Name != "宝船" {
 		t.Fatalf("read %v, %+v", err, plays)
 	}
-	if err := clearPlays(path); err != nil {
+	if err := (&historyLog{path: path}).clear(); err != nil {
 		t.Fatal(err)
 	}
 	if plays, _ := readPlays(path); len(plays) != 0 {

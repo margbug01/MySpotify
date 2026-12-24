@@ -552,11 +552,7 @@ func (a *app) mvTag(c *ui.Context, tr *spotify.Track) ui.Element {
 // playMV plays tracks from i as a list does, the music video of the one at
 // i rather than it, and shows it in Now Playing.
 func (a *app) playMV(from spotify.HomeItem, tracks []spotify.Track, i int) {
-	id := from.ID()
-	if from.Artist != nil && id != "" {
-		id = artistURI(id)
-	}
-	a.playMVContext(from, connectContextURI(id), tracks, i)
+	a.playMVContext(from, itemContextURI(from), tracks, i)
 }
 
 func (a *app) playMVContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, i int) {
@@ -564,7 +560,7 @@ func (a *app) playMVContext(from spotify.HomeItem, contextURI string, tracks []s
 		a.pl.SetVideo(true)
 	} else {
 		a.pl.VideoNext()
-		a.playFromContext(from, contextURI, tracks, i)
+		a.playFromContext(from, contextURI, tracks, i, "track")
 	}
 	a.nowPlaying = true
 }

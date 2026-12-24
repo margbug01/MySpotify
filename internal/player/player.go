@@ -77,6 +77,14 @@ type Player struct {
 	// plays changed.
 	Changed func()
 	Control func(string, any) bool
+	// RepeatCycled hears local choices only. Connect handles its own
+	// requests, which the other device may refuse.
+	RepeatCycled func(before, after RepeatMode)
+	// Cued, if set, hears the next track as the previous output stops,
+	// before loading succeeds. Automatic means the previous track ended
+	// or faded into this one, including a transition through Connect.
+	Cued      func(track spotify.Track, automatic bool)
+	advancing bool // inside the automatic transition and any synchronous Connect command
 
 	queue   []spotify.Track
 	order   []int // the queue's indices in play order: shuffled or not
@@ -103,6 +111,7 @@ type Player struct {
 	radioGen   int             // counts radios, to drop what an old one gives
 	feeding    bool            // the feed is asked
 	awaiting   bool            // at the queue's end, for what the feed gives
+	autoFeed   bool            // an end, not a skip, began the wait
 
 	track *spotify.Track
 	out   Output
@@ -365,6 +374,8 @@ func (p *Player) ended() {
 	// Played to its end, under Spotify Connect too: the next 429 waits
 	// 30 seconds again, not the 8 minutes the last ones came to.
 	p.throttles, p.flaky, p.outages = 0, 0, 0
+	p.advancing = true
+	defer func() { p.advancing = false }()
 	if p.control("advance", nil) {
 		return
 	}
@@ -749,6 +760,8 @@ func (p *Player) refill() {
 		case !p.awaiting:
 		case p.at+1 < len(p.order):
 			p.awaiting = false
+			p.advancing = p.autoFeed
+			defer func() { p.advancing = false }()
 			p.load(p.at + 1)
 		default:
 			// The radio has nothing more: it stops at its end.
@@ -762,6 +775,7 @@ func (p *Player) refill() {
 // awaitFeed waits at the end of a radio's queue for what its feed gives.
 func (p *Player) awaitFeed() {
 	p.awaiting = true
+	p.autoFeed = p.advancing
 	p.refill()
 }
 
@@ -937,7 +951,11 @@ func (p *Player) CycleRepeat() {
 	if p.control("repeat", mode) {
 		return
 	}
+	before := p.repeat
 	p.repeat = mode
+	if p.RepeatCycled != nil {
+		p.RepeatCycled(before, mode)
+	}
 }
 
 // Current returns the track playing or loading, or nil.
@@ -1175,6 +1193,8 @@ func (p *Player) nearEnd() {
 	p.throttles, p.flaky, p.outages = 0, 0, 0
 	// With Spotify Connect, the song goes on as it does at the end of one: its
 	// state moves on, which loads the next.
+	p.advancing = true
+	defer func() { p.advancing = false }()
 	if p.control("advance", next.URI()) {
 		p.crossing = 0
 		return
@@ -1724,6 +1744,9 @@ func (p *Player) cue(at int, play bool, from time.Duration) (int, spotify.Track)
 	p.lyrics, p.lyricsLoaded = nil, false
 	p.pending = from
 	p.cover = nil
+	if p.Cued != nil {
+		p.Cued(t, p.advancing)
+	}
 	p.announce(&t, nil)
 	p.refill()
 
