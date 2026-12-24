@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -190,6 +192,71 @@ func TestSameSongRepeatsInPlace(t *testing.T) {
 	next(t, ch)
 	if p.gen != gen || p.out != out || !out.Playing() || p.Position() != 0 {
 		t.Fatalf("repeating one song: gen %d→%d, same output %v, playing %v at %v", gen, p.gen, p.out == out, out.Playing(), p.Position())
+	}
+}
+
+// Spotify's servers failing, the track waits where it is, longer each time,
+// and plays once they work again. Each 500 for a licence passed for the
+// network's: the queue skipped on after three, through one song after another
+// that could not play either (2026-12-24).
+func TestSpotifyDownStaysAtTheTrack(t *testing.T) {
+	down := true
+	ch, p, waits := licensed(t, func(w http.ResponseWriter, r *http.Request) {
+		if down {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	var asked []time.Duration
+	pick := afterFunc
+	afterFunc = func(d time.Duration, fn func()) { asked = append(asked, d); pick(d, fn) }
+	for i := range 6 {
+		fails(t, ch, p, strconv.Itoa(p.gen))
+		if p.Current().ID != "1" || !p.Playing() || p.Err() != "Spotify 服务异常，稍后自动重试" || len(*waits) != i+1 {
+			t.Fatalf("failure %d: track %s, playing %v, err %q, %d waits", i+1, p.Current().ID, p.Playing(), p.Err(), len(*waits))
+		}
+		(*waits)[i]()
+		next(t, ch) // the wait is over
+		next(t, ch) // its audio is resolved
+	}
+	want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute}
+	if !slices.Equal(asked, want) {
+		t.Fatalf("waits %v, want %v", asked, want)
+	}
+	down = false
+	if code := page(p, http.MethodPost, "/license?gen="+strconv.Itoa(p.gen), "challenge"); code != http.StatusOK || p.out == nil || p.Err() != "" {
+		t.Fatalf("working again: licence %d, loaded %v, err %q", code, p.out != nil, p.Err())
+	}
+}
+
+// Spotify's servers failing where the audio is, or as the identity is renewed
+// for a licence, the track waits too, rather than being passed over or
+// stopped at.
+func TestSpotifyDownElsewhereWaits(t *testing.T) {
+	failure := fmt.Errorf("renew: %w", &spotify.ServerError{})
+	ch, p, waits := licensed(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	spotify.Renew = func() (spotify.Identity, error) { return spotify.Identity{}, failure }
+	fails(t, ch, p, "1")
+	if p.Current().ID != "1" || !p.Playing() || p.Err() != "Spotify 服务异常，稍后自动重试" || len(*waits) != 1 {
+		t.Fatalf("renewing: track %s, playing %v, err %q, %d waits", p.Current().ID, p.Playing(), p.Err(), len(*waits))
+	}
+	resolve = func(string) (*spotify.Media, error) { return nil, failure }
+	p.Next()
+	next(t, ch)
+	if p.Current().ID != "2" || !p.Playing() || p.Err() != "Spotify 服务异常，稍后自动重试" || len(*waits) != 2 {
+		t.Fatalf("resolving: track %s, playing %v, err %q, %d waits", p.Current().ID, p.Playing(), p.Err(), len(*waits))
+	}
+}
+
+// A licence request the network cut is the network's, not Spotify's servers
+// failing, which the app's own 502 for it looked like.
+func TestLicenceCutIsTheNetworks(t *testing.T) {
+	ch, p, _ := licensed(t, func(w http.ResponseWriter, r *http.Request) { panic(http.ErrAbortHandler) })
+	fails(t, ch, p, "1")
+	next(t, ch) // the network is up
+	if p.Current().ID != "1" || p.Err() != "网络不稳定，正在重试" {
+		t.Fatalf("track %s, err %q", p.Current().ID, p.Err())
 	}
 }
 

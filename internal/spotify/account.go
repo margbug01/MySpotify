@@ -178,7 +178,7 @@ func apiToken(cookies string) (tokenReply, error) {
 		return tokenReply{}, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return tokenReply{}, fmt.Errorf("/api/token: %s", res.Status)
+		return tokenReply{}, turnedDown(res.StatusCode, "/api/token: "+res.Status)
 	}
 	return parseTokenReply(body)
 }

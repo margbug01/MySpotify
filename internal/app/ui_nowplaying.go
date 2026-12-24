@@ -173,9 +173,14 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, tin
 		}
 
 		side := float32(math.Min(float64(w)*0.36, 440))
+		// Zoomed until the sidebar is away, the lyrics need the margins' room.
+		gap := float32(72)
+		if sideWidth(w) == 0 {
+			side, gap = max(side, 264), 32
+		}
 		// The cover leaves room below it for the song's details and controls.
 		coverSize := min(side, h-404)
-		ui.Row(c).Grow(1).Padding(0, 72, 44, 72).Gap(72).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Grow(1).Padding(0, gap, 44, gap).Gap(gap).AlignItems(ui.Stretch).Children(func() {
 			var coverTop float32
 			ui.Column(c).Width(side).Justify(ui.Center).Gap(0).Children(func() {
 				coverTop = ui.Box(c.Key("cover-top")).Height(0).LayoutBounds().Y

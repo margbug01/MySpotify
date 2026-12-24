@@ -425,6 +425,7 @@
   "更改…": "Change…",
   "选择缓存位置": "Choose cache location",
   "这个文件夹写不进去，换一个": "Can't write to this folder. Choose another one.",
+  "Spotify 服务异常，稍后自动重试": "Spotify is having problems. Trying again soon…",
   "Spotify 暂时限流，稍后重试": "Spotify is rate limiting requests. Please try again shortly.",
   "连续三首无法播放，已停止自动切歌": "Stopped after three consecutive songs could not play",
   "电台暂时没有更多歌曲": "No more songs available for this radio",
@@ -583,5 +584,6 @@
   "预设名称": "Preset name",
   "删除预设": "Delete preset",
   "界面缩放": "Interface zoom",
-  "跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "System follows the system’s text size. It shows a little smaller where the window has no room. %s and %s zoom too, and %s goes back to System."
+  "跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "System follows the system’s text size. The window keeps its size: the sidebar tucks away where it gets narrow, and the zoom is a little smaller where there is still no room, until you enlarge the window. %s and %s zoom too, and %s goes back to System.",
+  "侧边栏": "Sidebar"
 }

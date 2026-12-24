@@ -99,19 +99,19 @@ func topBox(b []byte, typ string) []byte {
 // A moov is a kilobyte or two of what the file is, with no samples in it, so
 // a search for the type is enough: the boxes on the way to tenc (trak, mdia,
 // minf, stbl, stsd, an encrypted sample entry, sinf, schi) need not be
-// walked one by one, and a box's type is four bytes nothing else in a moov
-// spells by accident.
+// walked one by one. Metadata may spell the type too: what comes before it
+// there is no size a box could have, and the search goes on.
 func boxOf(moov []byte, typ string) []byte {
 	for i := 4; i+4 <= len(moov); i++ {
 		if string(moov[i:i+4]) != typ {
 			continue
 		}
 		start := i - 4
-		size := int(binary.BigEndian.Uint32(moov[start:i]))
-		if size < 8 || start+size > len(moov) {
-			return nil
+		size := uint64(binary.BigEndian.Uint32(moov[start:i]))
+		if size < 8 || uint64(start)+size > uint64(len(moov)) {
+			continue
 		}
-		return moov[start : start+size]
+		return moov[start : start+int(size)]
 	}
 	return nil
 }

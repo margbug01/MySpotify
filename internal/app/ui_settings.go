@@ -175,7 +175,7 @@ func (a *app) settingsPage(c *ui.Context) {
 				}
 			})
 			zoomIn, zoomOut, zoomReset := zoomKeys()
-			row(l10n.T("界面缩放"), fmt.Sprintf(l10n.T("跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统"), zoomIn, zoomOut, zoomReset), func() {
+			row(l10n.T("界面缩放"), fmt.Sprintf(l10n.T("跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统"), zoomIn, zoomOut, zoomReset), func() {
 				labels := []string{l10n.T("跟随系统")}
 				chosen := labels[0]
 				for _, z := range zoomSteps {
@@ -190,7 +190,7 @@ func (a *app) settingsPage(c *ui.Context) {
 					if i := slices.Index(labels, chosen); i > 0 {
 						z = zoomSteps[i-1]
 					}
-					a.setZoom(c, z)
+					a.setZoom(z)
 				}
 			})
 			row(l10n.T("侧栏歌单视图"), "", func() {
