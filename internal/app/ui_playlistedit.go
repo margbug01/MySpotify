@@ -140,7 +140,7 @@ func (a *app) submitName() {
 			a.playlists[pl.ID] = pl
 			a.open(route{page: pagePlaylist, playlist: pl.ID})
 			if len(add) > 0 {
-				a.addTo(pl.ID, add)
+				a.addTracks(pl.ID, add, note.logStamp)
 			}
 		})
 	}()
@@ -214,6 +214,10 @@ func (a *app) playlistName(pid string) string {
 // how it went. Spotify would list a song twice: one there already, or
 // chosen twice, is not added again.
 func (a *app) addTo(pid string, songs []spotify.Track) {
+	a.addTracks(pid, songs, logStamp{})
+}
+
+func (a *app) addTracks(pid string, songs []spotify.Track, creation logStamp) {
 	var there []spotify.Track
 	if pl := a.playlists[pid]; pl != nil {
 		there = pl.Tracks
@@ -231,6 +235,11 @@ func (a *app) addTo(pid string, songs []spotify.Track) {
 		return
 	}
 	note := a.newAction("playlist_tracks_added", pid, a.playlistName(pid), added...)
+	// Initial tracks belong to the create request, even if the listener
+	// cleared history while Spotify was making the playlist.
+	if creation.log != nil {
+		note.logStamp = creation
+	}
 	go func() {
 		err := addToPlaylist(pid, ids...)
 		note.record(err)

@@ -237,6 +237,29 @@ func TestPlaylistNameActions(t *testing.T) {
 	})
 }
 
+// Clearing history during playlist creation used to let its initial songs reappear in the log.
+func TestClearDuringPlaylistCreation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := historyApp(t)
+		var sent []string
+		addToPlaylist = func(_ string, ids ...string) error { sent = append(sent, ids...); return nil }
+		defer func() { addToPlaylist = spotify.AddToPlaylist }()
+		created := a.newAction("playlist_created", pl12, "Weekend")
+		if err := a.actionHistory().clear(); err != nil {
+			t.Fatal(err)
+		}
+		tracks := a.playlists[pl10].Tracks
+		a.addTracks(pl12, tracks[:1], created.logStamp)
+		synctest.Wait()
+		a.addTo(pl12, tracks[1:])
+		synctest.Wait()
+		n := wantActions(t, a, "playlist_tracks_added")[0]
+		if !slices.Equal(sent, []string{"1", "2"}) || len(n.Tracks) != 1 || n.Tracks[0].ID != "2" {
+			t.Fatalf("sent %v, recorded %+v", sent, n)
+		}
+	})
+}
+
 // Only songs actually added count, and the playlist name belongs to the time of the request.
 func TestPlaylistAddActions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
