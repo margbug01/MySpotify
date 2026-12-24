@@ -50,6 +50,24 @@ func TestHearingCountsPlays(t *testing.T) {
 	}
 }
 
+// A Connect handoff with only the URI used to erase the length of a short song and lose a qualifying play.
+func TestHearingKeepsShortSongOnHandoff(t *testing.T) {
+	var h hearing
+	at := time.Unix(1000, 0)
+	song := statsSong("s", "间奏", "1", "x")
+	song.Duration = 40000
+	start := song
+	start.Artists = nil
+	h.hear(at, &start, true)
+	h.hear(at.Add(time.Second), &spotify.Track{ID: song.ID, Artists: song.Artists}, true)
+	h.hear(at.Add(21*time.Second), &spotify.Track{ID: song.ID}, false)
+	n, ok := h.hear(at.Add(time.Minute), nil, false)
+	if !ok || n.Heard != 21*time.Second || n.Track.Duration != song.Duration || n.Track.Name != song.Name ||
+		n.Track.ArtistNames() != song.ArtistNames() || n.Track.Album.ID != song.Album.ID {
+		t.Fatalf("after handoff: counted %v, %+v", ok, n)
+	}
+}
+
 // The tops go by plays, then by time heard, and a span counts its plays
 // only; an artist named by URI and by ID is one.
 func TestTallyTops(t *testing.T) {
