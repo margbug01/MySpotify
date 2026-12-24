@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -325,6 +326,20 @@ func TestLicenceRenewsIdentity(t *testing.T) {
 	}
 	if code := page(p, http.MethodPost, "/license?gen=1", "challenge"); code != http.StatusOK || renewed != 1 {
 		t.Fatalf("answered %d, renewed %d times", code, renewed)
+	}
+}
+
+// A licence refused after a switch used to be requested again as the next listener.
+func TestLicenceStopsOnAccountSwitch(t *testing.T) {
+	var attempts atomic.Int32
+	_, p, _ := licensed(t, func(w http.ResponseWriter, _ *http.Request) {
+		attempts.Add(1)
+		spotify.SetIdentity(spotify.Identity{Token: "other", Expires: time.Now().Add(time.Hour)})
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	code := page(p, http.MethodPost, "/license?gen=1", "challenge")
+	if code != http.StatusUnauthorized || attempts.Load() != 1 {
+		t.Fatalf("licence answered %d after %d attempts", code, attempts.Load())
 	}
 }
 

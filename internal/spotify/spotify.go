@@ -248,9 +248,9 @@ func currentLogin() *login {
 // is about to run out.
 func CurrentIdentity() (Identity, error) { return currentLogin().identity(false) }
 
-// RenewedIdentity renews the identity now, as the service turned the
-// current one down, and returns it.
-func RenewedIdentity() (Identity, error) { return currentLogin().identity(true) }
+// IdentityForRequest ties a request and its retries to this login.
+// Pass true after a 401 to renew the token, or get an error if the login changed.
+func IdentityForRequest() func(stale bool) (Identity, error) { return currentLogin().identity }
 
 // renewAhead is how long before its end an identity is renewed; heldUntil
 // how long before it a token renewal handed back again is (see held).

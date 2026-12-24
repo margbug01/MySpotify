@@ -10,23 +10,39 @@ import (
 	"time"
 )
 
-// A like rejected after a switch used to retry as the next listener.
-func TestLikeRetryKeepsItsListener(t *testing.T) {
+// Library, Connect and Cast requests used to retry as the next listener.
+func TestRetryKeepsItsListener(t *testing.T) {
 	oldClient, oldRenew, oldGuest := Client, Renew, RenewGuest
 	defer func() { Client, Renew, RenewGuest = oldClient, oldRenew, oldGuest; SignOut() }()
+	oldDelay := transferBackoffBase
+	defer func() { transferBackoffBase = oldDelay }()
+	transferBackoffBase = 0
 	id := func(token string) Identity {
 		return Identity{Token: token, ClientToken: "c", Expires: time.Now().Add(time.Hour)}
 	}
 	RenewGuest = func() (Identity, error) { return id("guest"), nil }
+	like := func() error { return Like("song", true) }
+	transfer := func() error { return NewConnect("me", "Vinyl", nil).Transfer("speaker") }
+	cast := func() error {
+		_, err := NewCastWakeupClient().fetchDeviceAuthToken(t.Context(), "client", "speaker", true)
+		return err
+	}
+	switchAccount := func() { SignOut(); SetIdentity(id("second")) }
 	for _, tc := range []struct {
 		name   string
+		send   func() error
 		status int
 		change func()
 	}{
-		{"renew", 401, nil},
-		{"signed out", 401, func() { SignOut(); Renew = nil }},
-		{"switched", 401, func() { SignOut(); SetIdentity(id("second")) }},
-		{"new query hash", 412, func() { SetIdentity(id("second")) }},
+		{"like", like, 401, nil},
+		{"like signed out", like, 401, func() { SignOut(); Renew = nil }},
+		{"like switched", like, 401, switchAccount},
+		{"new query hash", like, 412, switchAccount},
+		{"connect", transfer, 401, nil},
+		{"connect switched", transfer, 401, switchAccount},
+		{"transfer conflict switched", transfer, 409, switchAccount},
+		{"cast", cast, 401, nil},
+		{"cast switched", cast, 401, switchAccount},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			SetIdentity(id("first"))
@@ -52,9 +68,9 @@ func TestLikeRetryKeepsItsListener(t *testing.T) {
 						t.Cleanup(func() { ops["addToLibrary"] = old })
 					}
 				}
-				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"data":{}}`))}, nil
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"data":{},"accessToken":"cast"}`))}, nil
 			})}
-			err := Like("song", true)
+			err := tc.send()
 			want := []string{"Bearer first"}
 			if tc.change == nil {
 				want = append(want, "Bearer renewed")
