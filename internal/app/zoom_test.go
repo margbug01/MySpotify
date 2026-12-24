@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,7 +71,7 @@ func TestZoomLeavesRoom(t *testing.T) {
 	for _, width := range []int{880, 914, 1100, 1180, 1500} {
 		tt.SetSize(width, 780)
 		tt.Frame()
-		if w < minWidth-0.1 || h < minHeight-0.1 {
+		if w < narrowWidth-0.1 || h < minHeight-0.1 {
 			t.Fatalf("%d wide, the layout has %v×%v", width, w, h)
 		}
 		clear(zooms)
@@ -83,21 +82,57 @@ func TestZoomLeavesRoom(t *testing.T) {
 	}
 }
 
-// Growing for the zoom, the window stays on its display.
-func TestGrowStaysOnDisplay(t *testing.T) {
-	area := mygo.Rectangle{X: 0, Y: 25, Width: 1536, Height: 900}
-	for _, tc := range []struct {
-		b      mygo.Rectangle
-		dw, dh int
-		want   mygo.Rectangle
-	}{
-		{mygo.Rectangle{X: 100, Y: 100, Width: 900, Height: 600}, 200, 0, mygo.Rectangle{X: 100, Y: 100, Width: 1100, Height: 600}},
-		{mygo.Rectangle{X: 600, Y: 300, Width: 900, Height: 600}, 420, 270, mygo.Rectangle{X: 216, Y: 55, Width: 1320, Height: 870}},
-		{mygo.Rectangle{X: 100, Y: 100, Width: 900, Height: 600}, 860, 560, mygo.Rectangle{X: 0, Y: 25, Width: 1536, Height: 900}},
-	} {
-		if got := grow(tc.b, area, tc.dw, tc.dh); got != tc.want {
-			t.Errorf("%v grown by %d×%d is %v, want %v", tc.b, tc.dw, tc.dh, got, tc.want)
+// Zoomed until the page needs the whole window, the sidebar opens over it with
+// its button or the key of the search, and goes with Escape, a press outside
+// it or a page opened. A display 960 wide stopped at 109% to keep it beside.
+func TestZoomTucksSidebarAway(t *testing.T) {
+	a := searchApp()
+	var zoom float32
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c); zoom = c.Zoom() }, 960, 1200)
+	tt.SetPreferences(ui.Preferences{TextScale: 1.5})
+	tt.Frame()
+	if zoom < 1.45 {
+		t.Fatalf("960 wide zooms to %v, want nearly 1.5", zoom)
+	}
+	shows := func(want bool, after string) {
+		t.Helper()
+		tt.Frame()
+		if _, ok := tt.Find("排行榜"); ok != want {
+			t.Fatalf("after %s, the sidebar shows: %v, want %v", after, ok, want)
 		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows(false, "zooming")
+	click("侧边栏")
+	shows(true, "its button")
+	tt.Key(0, ui.KeyEscape)
+	shows(false, "Escape")
+	click("侧边栏")
+	shows(true, "its button")
+	click("关闭")
+	shows(false, "a press outside it")
+	tt.Key(ui.Cmd, ui.KeyF)
+	shows(true, "the key of the search")
+	tt.Type("晴天")
+	tt.Frame()
+	if a.query != "晴天" {
+		t.Fatalf("typed after the key of the search, it holds %q", a.query)
+	}
+	click("每日推荐")
+	shows(false, "opening a page")
+	if a.route.page != pageDaily {
+		t.Fatalf("on page %v, want the daily mix", a.route.page)
+	}
+	click("侧边栏")
+	tt.SetSize(1500, 1200)
+	shows(true, "the window grew")
+	if a.sideOpen {
+		t.Fatal("beside the page, the sidebar is over it too")
 	}
 }
 
@@ -113,5 +148,24 @@ func TestZoomFrames(t *testing.T) {
 			tt.Advance(time.Second) // the bars' edges fade in
 			saveTestFrame(t, tt, fmt.Sprintf("zoom-%v-%v.png", z, page))
 		}
+	}
+	for _, name := range []string{"page", "sidebar", "playing", "stage"} {
+		a := searchApp()
+		a.settings.Zoom = 1.5
+		a.pl.Cue(a.results)
+		a.pl.Hold(0)
+		a.nowPlaying = name == "playing" || name == "stage"
+		if name == "stage" {
+			a.npPane = paneStage
+		}
+		tt := ui.NewTester(a.view, 960, 1000)
+		tt.Frame()
+		if name == "sidebar" {
+			if err := tt.Click("侧边栏"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tt.Advance(time.Second)
+		saveTestFrame(t, tt, "narrow-"+name+".png")
 	}
 }

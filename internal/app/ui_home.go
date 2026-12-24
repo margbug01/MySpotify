@@ -205,7 +205,7 @@ func (a *app) shortcutGrid(c *ui.Context) {
 // shortcutColumns is how many columns the grid has: four where they fit.
 func (a *app) shortcutColumns(c *ui.Context) int {
 	w, _ := c.Size()
-	if w-sidebarWidth-2*pagePad >= 4*190 {
+	if w-sideWidth(w)-2*pagePad >= 4*190 {
 		return 4
 	}
 	return 2
@@ -249,7 +249,7 @@ func (a *app) shortcutTile(c *ui.Context, it *spotify.HomeItem) (ui.Color, bool)
 func (a *app) shelf(c *ui.Context, s *spotify.HomeSection) {
 	cols := a.columns(c, homeCardMin)
 	width, _ := c.Size()
-	cardWidth := max(float32(homeCardMin), (width-sidebarWidth-2*pagePad+24)/float32(cols))
+	cardWidth := max(float32(homeCardMin), (width-sideWidth(width)-2*pagePad+24)/float32(cols))
 	key := a.homeFacet + ":" + sectionKey(s)
 	if a.homeShelves == nil {
 		a.homeShelves = map[string]*ui.ScrollState{}

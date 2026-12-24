@@ -20,7 +20,7 @@ const pagePad = 40
 // columns returns how many cards of at least min DIPs fit across the page.
 func (a *app) columns(c *ui.Context, min float32) int {
 	w, _ := c.Size()
-	inner := w - sidebarWidth - 2*pagePad
+	inner := w - sideWidth(w) - 2*pagePad
 	return max(2, int((inner+20)/(min+20)))
 }
 
@@ -595,7 +595,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	}
 	cur := a.pl.Current()
 	w, _ := c.Size()
-	wide := w-sidebarWidth > 820
+	wide := w-sideWidth(w) > 820
 	top, bottom := a.insets(c)
 	// Rows out of view are not built, their marks with them: a list
 	// scrolled away from its start or end has content under the bars.

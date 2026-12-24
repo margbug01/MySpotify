@@ -480,7 +480,7 @@ func (a *app) playerBar(c *ui.Context) {
 		controls += 32 + 4
 	}
 	w, _ := c.Size()
-	room := w - sidebarWidth - 1 - 2*20 - 2*20 - 150 - 300 - controls
+	room := w - sideWidth(w) - 1 - 2*20 - 2*20 - 150 - 300 - controls
 	mv := tr != nil && pl.HasVideo() && room >= 32+4
 	videoSpace := float32(0)
 	if mv {

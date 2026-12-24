@@ -161,6 +161,7 @@ type app struct {
 	searching bool
 	searchErr string
 	searchBox ui.Handle
+	sideOpen  bool // the sidebar shows over the page, too narrow for both
 
 	plFilter       string    // the playlist filter as typed in its field
 	filterBox      ui.Handle // the playlist filter's field, for focusing it

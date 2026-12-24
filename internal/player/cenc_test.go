@@ -91,6 +91,8 @@ func TestEncryptionOfSomethingElse(t *testing.T) {
 	}
 }
 
+// Metadata that spells a box's type ahead of the box does not hide it: the
+// search stopped there, and the file read as not encrypted.
 func TestEncryptionOfSkipsFalseFourCCMatchesInMoov(t *testing.T) {
 	keyID := bytes.Repeat([]byte{0xab}, 16)
 	tencBody := append([]byte{0, 0, 0, 0, 0, 0, 1, 8}, keyID...)

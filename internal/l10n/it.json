@@ -578,5 +578,6 @@
   "预设名称": "Nome del preset",
   "删除预设": "Elimina preset",
   "界面缩放": "Zoom dell’interfaccia",
-  "跟随系统时，和系统的文本大小一样放大；窗口放不下时会小一些。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "«Sistema» segue la dimensione del testo del sistema. Se la finestra non ha spazio, lo zoom è un po’ minore. Puoi usare anche %s e %s, e %s per tornare a seguire il sistema."
+  "跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "«Sistema» segue la dimensione del testo del sistema. La finestra non cambia dimensione: se lo spazio è poco la barra laterale si nasconde, e se ancora non basta lo zoom è un po’ minore finché non allarghi la finestra. Puoi usare anche %s e %s, e %s per tornare a seguire il sistema.",
+  "侧边栏": "Barra laterale"
 }

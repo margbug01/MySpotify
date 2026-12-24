@@ -62,6 +62,11 @@ func (a *app) view(c *ui.Context) {
 	}
 	npOpen, npSettled := a.npState(c)
 	a.syncFullScreen(npOpen)
+	w, _ := c.Size()
+	narrow := sideWidth(w) == 0
+	if !narrow || npOpen {
+		a.sideOpen = false
+	}
 	root.Children(func() {
 		page := ui.Row(c).Fill().AlignItems(ui.Stretch)
 		page.Children(func() {
@@ -72,14 +77,20 @@ func (a *app) view(c *ui.Context) {
 				// trackList), so it shows again as it was.
 				return
 			}
-			side := ui.Column(c).Width(sidebarWidth)
-			if !c.Vibrancy() {
-				side.Background(p.sidebar)
+			if !narrow {
+				side := ui.Column(c).Width(sidebarWidth)
+				if !c.Vibrancy() {
+					side.Background(p.sidebar)
+				}
+				side.Children(func() { a.sidebar(c) })
 			}
-			side.Children(func() { a.sidebar(c) })
+			border := p.hairline
+			if narrow {
+				border = ui.Transparent // along the window's edge, not a sidebar
+			}
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
-			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, 1).BorderColor(p.hairline).Children(func() {
+			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
 				a.content(c)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
@@ -87,6 +98,9 @@ func (a *app) view(c *ui.Context) {
 				a.playerBar(c)
 			})
 		})
+		if a.sideOpen {
+			a.sideDrawer(c)
+		}
 		a.nowPlayingLayer(c, npOpen, npSettled)
 		a.playlistNameDialog(c)
 		a.deletePlaylistDialog(c)
@@ -117,6 +131,21 @@ func (a *app) view(c *ui.Context) {
 	a.syncWindows()
 }
 
+// sideDrawer shows the sidebar over a page too narrow to have it beside. A
+// press outside it or Escape closes it, as opening a page from it does.
+func (a *app) sideDrawer(c *ui.Context) {
+	shut := func() { a.sideOpen = false }
+	c.OnShortcut(0, ui.KeyEscape, shut)
+	scrim := ui.ButtonBase(c.Key("side-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		FocusRing(false).Label(l10n.T("关闭")).Background(ui.RGBA(0, 0, 0, 0.28))
+	if scrim.Clicked() {
+		shut()
+	}
+	ui.Column(c.Key("side-drawer")).Absolute().Top(0).Left(0).Bottom(0).Width(sidebarWidth).
+		Background(a.pal.sidebar).Shadow(0, 0, 32, 0, ui.RGBA(0, 0, 0, 0.3)).
+		Children(func() { a.sidebar(c) })
+}
+
 func (a *app) shortcuts(c *ui.Context) {
 	// The side buttons of a mouse, the keys of keyboards that have them
 	// and swipes between pages, and the keys of Music.
@@ -132,6 +161,8 @@ func (a *app) shortcuts(c *ui.Context) {
 			return
 		}
 		a.nowPlaying = false
+		w, _ := c.Size()
+		a.sideOpen = sideWidth(w) == 0
 		a.searchBox.Focus(c)
 	})
 	if a.nowPlaying {
@@ -155,7 +186,7 @@ func (a *app) filterable(pl *spotify.Playlist) bool {
 // go opens a page, remembering the one before for the back button. The
 // page open already is shown too, from under Now Playing.
 func (a *app) open(r route) {
-	a.nowPlaying = false
+	a.nowPlaying, a.sideOpen = false, false
 	if r == a.route {
 		return
 	}
@@ -172,6 +203,7 @@ type pageSpot struct {
 // leave keeps where the page is scrolled, for going back to it, and has the
 // next start at its top.
 func (a *app) leave() {
+	a.sideOpen = false
 	// A hotkey left waiting for its keys will not see its button lose the
 	// focus again: the page it sat on is not built once left. Leaving a
 	// page gives the recording up, and the global shortcuts, unregistered
@@ -407,14 +439,27 @@ func edgeShown(el ui.Element, under bool) float32 {
 
 // pageTop is the strip over the top of a page, frosting what scrolls under
 // it as macOS 26's hard scroll edge does: it drags the window, and holds
-// the back button once there is a page to go back to.
+// the button of the sidebar where that is away, and the back button once
+// there is a page to go back to.
 func (a *app) pageTop(c *ui.Context) {
 	top, _ := a.insets(c)
 	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 		Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
 	edge.Opacity(edgeShown(edge, a.underTop))
-	if len(a.history) > 0 || len(a.forward) > 0 {
-		ui.Row(c).Absolute().Top(0).Left(20).Height(topBar(c)).AlignItems(ui.Center).Children(func() {
+	w, _ := c.Size()
+	narrow := sideWidth(w) == 0
+	left := float32(20)
+	if narrow && c.TitleBar().Left > 0 {
+		left = c.TitleBar().Left + 8 // clear of the traffic lights
+	}
+	if narrow || len(a.history) > 0 || len(a.forward) > 0 {
+		ui.Row(c).Absolute().Top(0).Left(left).Height(topBar(c)).AlignItems(ui.Center).Children(func() {
+			if narrow && iconButton(c.Key("side"), iconSidebar, 18, a.pal.muted, l10n.T("侧边栏")).Clicked() {
+				a.sideOpen = true
+			}
+			if len(a.history) == 0 && len(a.forward) == 0 {
+				return
+			}
 			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, l10n.T("返回")).Disabled(len(a.history) == 0)
 			if len(a.history) == 0 {
 				back.Opacity(0.35)

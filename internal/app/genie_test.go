@@ -47,8 +47,8 @@ func TestGenieTargetIsTheCover(t *testing.T) {
 	if !ok {
 		t.Fatal("no player bar")
 	}
-	if r.X != genieCoverLeft {
-		t.Errorf("the cover starts at %v, the genie goes to %v", r.X, float32(genieCoverLeft))
+	if r.X != genieCoverLeft(1180) {
+		t.Errorf("the cover starts at %v, the genie goes to %v", r.X, genieCoverLeft(1180))
 	}
 	if y := 780 - float32(genieCoverRise); math.Abs(float64(r.Y+r.H/2-(y+genieCoverSize/2))) > 1 {
 		t.Errorf("the cover's middle is at %v, the genie's at %v", r.Y+r.H/2, y+genieCoverSize/2)
@@ -126,7 +126,7 @@ func TestGenieEndsOnTheCover(t *testing.T) {
 			})
 		}, w, h)
 		tt.Frame()
-		r, _, _, _ := tt.Image().At(genieCoverLeft+genieCoverSize/2, h-genieCoverRise+genieCoverSize/2).RGBA()
+		r, _, _, _ := tt.Image().At(int(genieCoverLeft(float32(w)))+genieCoverSize/2, h-genieCoverRise+genieCoverSize/2).RGBA()
 		return r >> 8
 	}
 	if v := coverAt(0); v > 16 {
