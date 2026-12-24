@@ -91,6 +91,27 @@ func TestEncryptionOfSomethingElse(t *testing.T) {
 	}
 }
 
+func TestEncryptionOfSkipsFalseFourCCMatchesInMoov(t *testing.T) {
+	keyID := bytes.Repeat([]byte{0xab}, 16)
+	tencBody := append([]byte{0, 0, 0, 0, 0, 0, 1, 8}, keyID...)
+	schmBody := append([]byte{0, 0, 0, 0}, []byte("cbcs\x00\x01\x00\x00")...)
+	udta := box("udta", []byte("meta:tenc:and:schm:text"))
+	moov := box("moov", bytes.Join([][]byte{
+		udta,
+		box("schm", schmBody),
+		box("tenc", tencBody),
+	}, nil))
+	head := append(box("ftyp", []byte("isom")), moov...)
+
+	enc, err := encryptionOf(head)
+	if err != nil {
+		t.Fatalf("encryptionOf failed past false fourcc match: %v", err)
+	}
+	if enc.Scheme != "cbcs" || enc.IVSize != 8 || !bytes.Equal(enc.KeyID, keyID) {
+		t.Fatalf("encryptionOf = %+v, want cbcs iv=8 keyID=%x", enc, keyID)
+	}
+}
+
 // box is an ISO BMFF box of type typ around body.
 func box(typ string, body []byte) []byte {
 	b := make([]byte, 8, 8+len(body))
