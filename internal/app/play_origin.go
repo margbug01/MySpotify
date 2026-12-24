@@ -19,7 +19,8 @@ type playOrigin struct {
 }
 
 type playRequest struct {
-	TrackID string
+	TrackID, LinkedFrom string
+	tracks              map[string]bool // only for local lists without a Spotify context URI
 	playOrigin
 }
 
@@ -72,24 +73,27 @@ func (a *app) expectPlay(tracks []spotify.Track, start int, from spotify.HomeIte
 		o.SourceType = kind
 	}
 	o.Selection = selection
-	a.pendingPlay = &playRequest{TrackID: libraryID(&tracks[start]), playOrigin: o}
+	tr := tracks[start]
+	a.pendingPlay = &playRequest{TrackID: tr.ID, LinkedFrom: tr.LinkedFrom, playOrigin: o}
+	switch kind {
+	case "daily", "recent", "history":
+		a.pendingPlay.tracks = trackIDs(tracks)
+	}
 }
 
 func (p *playRequest) matches(tr *spotify.Track) bool {
-	return p != nil && p.TrackID != "" && (p.TrackID == tr.ID || p.TrackID == tr.LinkedFrom)
+	if p == nil {
+		return false
+	}
+	matches := func(id string) bool { return id != "" && (id == tr.ID || id == tr.LinkedFrom) }
+	return matches(p.TrackID) || matches(p.LinkedFrom)
 }
 
 // Stop the old clock at the change of output, so waiting for a licence
 // doesn't add listening time to either song.
 func (a *app) trackCued(tr spotify.Track, automatic bool) {
 	if automatic {
-		o := playOrigin{Selection: "auto"}
-		// These local queues have no Spotify context URI.
-		switch old := a.hear.note.SourceType; old {
-		case "daily", "recent", "history":
-			o.SourceType = old
-		}
-		a.pendingPlay = &playRequest{TrackID: libraryID(&tr), playOrigin: o}
+		a.pendingPlay = &playRequest{TrackID: tr.ID, LinkedFrom: tr.LinkedFrom, playOrigin: playOrigin{Selection: "auto"}}
 	} else if !a.pendingPlay.matches(&tr) {
 		a.pendingPlay = nil
 	}
@@ -103,15 +107,25 @@ func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
 	if n, ok := a.hear.hear(now, tr, sounding); ok {
 		a.notePlay(n)
 	}
-	if !sounding || tr == nil || tr.Episode {
+	if tr == nil || tr.Episode {
+		a.hear.list = nil
 		return
 	}
-	n := &a.hear.note
 	var o playOrigin
-	if a.pendingPlay.matches(tr) {
-		o, a.pendingPlay = a.pendingPlay.playOrigin, nil
+	if p := a.pendingPlay; p.matches(tr) {
+		// The queue takes over at cue, even if its first song never
+		// sounds. Jumps inside that queue keep the list it came from.
+		if p.tracks != nil {
+			a.hear.list = p
+		} else if p.Selection != "auto" && p.SourceType != "queue" {
+			a.hear.list = nil
+		}
+		if sounding {
+			o, a.pendingPlay = p.playOrigin, nil
+		}
 	}
-	if n.ID != "" {
+	n := &a.hear.note
+	if !sounding || n.ID != "" {
 		return
 	}
 	n.ID = rand.Text()
@@ -132,6 +146,9 @@ func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
 		o = playOrigin{SourceType: "radio", SourceID: id, SourceName: label, Selection: o.Selection}
 	case o.SourceType == "":
 		src := a.originOf(spotify.HomeItem{}, a.activeSourceID())
+		if list := a.hear.list; src.SourceType == "" && list != nil && (list.tracks[tr.ID] || list.tracks[tr.LinkedFrom]) {
+			src.SourceType = list.SourceType
+		}
 		src.Selection = o.Selection
 		o = src
 	}

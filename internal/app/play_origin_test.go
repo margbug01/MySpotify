@@ -67,6 +67,42 @@ func TestPlayOriginChanges(t *testing.T) {
 	}
 }
 
+// A playable replacement without its original ID and an inserted song both used to lose the local list.
+func TestLocalListAfterQueue(t *testing.T) {
+	for _, kind := range []string{"daily", "recent", "history"} {
+		a := newTestApp()
+		songs := []spotify.Track{{ID: "a", LinkedFrom: "original"}, {ID: "b", LinkedFrom: "other"}}
+		play := func(tr spotify.Track, source, selection string) {
+			t.Helper()
+			a.trackCued(tr, selection == "auto")
+			at := time.Unix(1000, 0)
+			a.listenAt(at, &tr, true)
+			if n := a.hear.note; n.SourceType != source || n.Selection != selection {
+				t.Fatalf("%s, track %s: got %+v, want %s/%s", kind, tr.ID, n.playOrigin, source, selection)
+			}
+			a.listenAt(at.Add(time.Second), &tr, false)
+		}
+		a.expectPlay(songs, 0, spotify.HomeItem{}, kind, "track")
+		play(spotify.Track{ID: "a"}, kind, "track")
+		play(spotify.Track{ID: "x", Queued: true}, "queue", "auto")
+		play(spotify.Track{ID: "y", Queued: true}, "queue", "auto")
+		play(spotify.Track{ID: "unrelated"}, "unknown", "auto")
+		play(spotify.Track{ID: "other"}, kind, "auto")
+
+		// Starting a new source on the same song replaces the old list.
+		a.expectPlay(songs, 1, spotify.HomeItem{}, "search", "track")
+		same := spotify.Track{ID: "other"}
+		a.listenAt(time.Unix(1002, 0), &same, true)
+		a.listenAt(time.Unix(1003, 0), &same, false)
+		play(songs[0], "unknown", "auto")
+
+		// The new queue can take over even if its first song is skipped before it sounds.
+		a.expectPlay(songs, 0, spotify.HomeItem{}, kind, "collection")
+		a.trackCued(songs[0], false)
+		play(songs[1], kind, "auto")
+	}
+}
+
 // Skips, a command rejected during reconnection and a remote handoff must not leave an old selection on a later song.
 func TestPlayChoiceCancelled(t *testing.T) {
 	a := testConnectApp(t)

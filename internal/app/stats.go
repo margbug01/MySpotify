@@ -50,7 +50,8 @@ func counts(heard, length time.Duration) bool {
 // noted once another song plays.
 type hearing struct {
 	note  playNote
-	since time.Time // when it last began to sound, zero while it does not
+	since time.Time    // when it last began to sound, zero while it does not
+	list  *playRequest // local list that survives songs inserted into its queue
 }
 
 // hear tells the clock what plays at now: tr, nil for nothing, sounding or

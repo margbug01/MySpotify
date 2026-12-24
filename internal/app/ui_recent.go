@@ -116,6 +116,17 @@ func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, so
 		a.playSource = playSource{}
 		return
 	}
+	a.playSource = playSource{
+		id:     id,
+		filter: strings.TrimSpace(filter),
+		sort:   sort,
+		desc:   desc,
+		tracks: trackIDs(tracks),
+	}
+}
+
+// Spotify may return the requested song or its playable replacement.
+func trackIDs(tracks []spotify.Track) map[string]bool {
 	set := make(map[string]bool, len(tracks))
 	for _, t := range tracks {
 		if t.ID != "" {
@@ -125,13 +136,7 @@ func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, so
 			set[t.LinkedFrom] = true
 		}
 	}
-	a.playSource = playSource{
-		id:     id,
-		filter: strings.TrimSpace(filter),
-		sort:   sort,
-		desc:   desc,
-		tracks: set,
-	}
+	return set
 }
 
 // activeSourceID returns the URI of the collection currently active in the

@@ -535,6 +535,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		}
 		if cluster.Active != "" && cluster.Active != state.client.ID {
 			a.pendingPlay = nil
+			a.hear.list = nil
 			if oldActive == state.client.ID || oldActive == "" {
 				a.localVolume = a.volume
 			}
@@ -618,6 +619,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		case "replace_state":
 			if command.Ref == nil {
 				a.pendingPlay = nil
+				a.hear.list = nil
 				hadRef := state.ref != nil
 				state.ref = nil
 				if !a.isRemote() {
@@ -667,6 +669,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			}
 		case "log_out":
 			a.pendingPlay = nil
+			a.hear.list = nil
 			state.ref = nil
 			a.pl.StopConnect()
 			a.playSource = playSource{}
