@@ -749,14 +749,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			switch a.route.page {
 			case pagePlaylist:
 				if pl := a.playlists[a.route.playlist]; pl != nil {
-					a.playPlaylistFrom(pl, shown(), i)
+					a.playPlaylistSelection(pl, shown(), i, "track")
 					return
 				}
 			case pageSearch:
-				a.playFromContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
+				a.playFromContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0, "track")
 				return
 			}
-			a.playFrom(a.routeItem(), shown(), i)
+			from := a.routeItem()
+			a.playFromContext(from, itemContextURI(from), shown(), i, "track")
 		}
 	}).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
 }

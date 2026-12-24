@@ -534,6 +534,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			a.connectOptions(options)
 		}
 		if cluster.Active != "" && cluster.Active != state.client.ID {
+			a.pendingPlay = nil
 			if oldActive == state.client.ID || oldActive == "" {
 				a.localVolume = a.volume
 			}
@@ -616,6 +617,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		switch command.Type {
 		case "replace_state":
 			if command.Ref == nil {
+				a.pendingPlay = nil
 				hadRef := state.ref != nil
 				state.ref = nil
 				if !a.isRemote() {
@@ -664,6 +666,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				state.applying = false
 			}
 		case "log_out":
+			a.pendingPlay = nil
 			state.ref = nil
 			a.pl.StopConnect()
 			a.playSource = playSource{}
@@ -879,11 +882,17 @@ func (a *app) sendPlayback(s *connectState, target string, gen uint64, value any
 
 func (a *app) connectControl(action string, value any) bool {
 	state := a.connect
+	if action == "skip_prev" || action == "skip_next" {
+		a.pendingPlay = nil
+	}
 	if state == nil || state.applying || state.lost {
 		return false
 	}
 	if !state.observer || !state.receiver {
 		if a.isRemote() || state.ref != nil {
+			if action == "play" || action == "jump" {
+				a.pendingPlay = nil
+			}
 			a.toast = l10n.T("Connect 正在重连，请稍后")
 			return true
 		}
@@ -896,6 +905,7 @@ func (a *app) connectControl(action string, value any) bool {
 		target = state.client.ID
 	}
 	var fallback *player.QueueRequest
+	var choice *playRequest
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
 		queue := append([]spotify.Track(nil), a.pl.Queue()...)
@@ -912,6 +922,7 @@ func (a *app) connectControl(action string, value any) bool {
 	}
 	switch action {
 	case "play":
+		choice = a.pendingPlay
 		extra = a.connectQueueBody(state, target, value.(player.QueueRequest))
 	case "toggle", "set_playing":
 		if target != state.client.ID {
@@ -1014,6 +1025,7 @@ func (a *app) connectControl(action string, value any) bool {
 			return false
 		}
 		track := map[string]string{"uri": queue[i].URI(), "uid": queue[i].UID}
+		choice = a.pendingPlay
 		fallback = &player.QueueRequest{Tracks: append([]spotify.Track(nil), queue...), Start: i}
 		action, extra = "skip_next", map[string]any{"track": track}
 	case "queue":
@@ -1067,10 +1079,20 @@ func (a *app) connectControl(action string, value any) bool {
 		err := state.command(gen, target, action, extra)
 		if err != nil && fallback != nil {
 			log.Printf("connect: jump: %v; playing the queue from there instead", err)
-			return state.command(gen, target, "play", connectPlayBody(*fallback))
+			err = state.command(gen, target, "play", connectPlayBody(*fallback))
+		}
+		if err != nil && choice != nil {
+			a.post(func() {
+				if a.pendingPlay == choice {
+					a.pendingPlay = nil
+				}
+			})
 		}
 		return err
 	})
+	if !sent && choice != nil {
+		a.pendingPlay = nil
+	}
 	if sent && (action == "play" || action == "skip_next" || action == "skip_prev") {
 		// A pause after starting another song is a new request.
 		state.mu.Lock()

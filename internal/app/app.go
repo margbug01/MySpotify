@@ -222,10 +222,11 @@ type app struct {
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
 	undo           undoToast // a toast with an Undo button, to show
 
-	hear      hearing // the song playing, and how long it was heard, for the stats
-	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
-	statsSpan int     // the span the stats page shows, of statsSpans
-	statsOf   []stats // the stats of each span, nil till added up
+	hear        hearing      // the song playing, and how long it was heard, for the stats
+	pendingPlay *playRequest // the choice awaiting local playback
+	playsFile   string       // plays.jsonl, where the stats are kept; "" to keep none
+	statsSpan   int          // the span the stats page shows, of statsSpans
+	statsOf     []stats      // the stats of each span, nil till added up
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
@@ -452,6 +453,7 @@ func Run() error {
 			return web, err
 		}
 		a.pl.Changed = a.playbackChanged
+		a.pl.Cued = a.trackCued
 		a.serveScripts()
 		a.applyHotkeys()
 		a.played, a.playedFrom = loadPlayed()

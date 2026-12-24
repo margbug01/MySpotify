@@ -24,9 +24,13 @@ import (
 // A playNote is a song Vinyl played long enough to count: the song, when it
 // began, and how long it was heard, pauses aside.
 type playNote struct {
-	At    time.Time     `json:"at"`
-	Heard time.Duration `json:"heard"`
-	Track spotify.Track `json:"track"`
+	ID      string        `json:"play_id,omitempty"`
+	Account string        `json:"account_id,omitempty"`
+	At      time.Time     `json:"at"`
+	EndedAt time.Time     `json:"ended_at,omitzero"`
+	Heard   time.Duration `json:"heard"`
+	Track   spotify.Track `json:"track"`
+	playOrigin
 }
 
 // counts reports whether a song of length was heard long enough to be
@@ -53,6 +57,7 @@ type hearing struct {
 func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNote, bool) {
 	if !h.since.IsZero() {
 		h.note.Heard += now.Sub(h.since)
+		h.note.EndedAt = now
 		h.since = time.Time{}
 	}
 	var done playNote
@@ -60,15 +65,15 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	if tr == nil || tr.ID != h.note.Track.ID {
 		done, ended = h.note, h.note.Track.ID != "" && !h.note.Track.Episode && counts(h.note.Heard, h.note.Track.Length())
 		h.note = playNote{}
-		if tr != nil {
-			h.note.At = now
-		}
 	}
 	if tr != nil {
 		// As it is now: Connect may name its artist after it began.
 		h.note.Track = *tr
 		h.note.Track.UID, h.note.Track.Queued = "", false
 		if sounding {
+			if h.note.At.IsZero() {
+				h.note.At = now
+			}
 			h.since = now
 		}
 	}
@@ -127,10 +132,7 @@ func writePlay(path string, n playNote) error {
 // heardNow follows what plays here for the stats: playing on another
 // device through Connect, this one hears nothing.
 func (a *app) heardNow() {
-	sounding := a.pl.Playing() && a.pl.Ready() && !a.isRemote()
-	if n, ok := a.hear.hear(time.Now(), a.pl.Current(), sounding); ok {
-		a.notePlay(n)
-	}
+	a.listenAt(time.Now(), a.pl.Current(), a.pl.Playing() && a.pl.Ready() && !a.isRemote())
 }
 
 // readPlays returns the plays kept in path; a line it cannot read, as one
