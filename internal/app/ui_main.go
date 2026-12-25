@@ -236,6 +236,11 @@ func (a *app) showAgain(r route) {
 // show shows the page of r.
 func (a *app) show(r route) {
 	a.leave()
+	if a.route.page == pageStats && r.page != pageStats {
+		// Release the songs of past days once outside the stats.
+		a.statsGen++
+		a.statsOf = nil
+	}
 	a.route = r
 	switch r.page {
 	case pageSettings:
@@ -251,7 +256,9 @@ func (a *app) show(r route) {
 	case pageRecent:
 		a.loadRecent()
 	case pageStats:
-		a.loadStats()
+		if a.statsOf == nil {
+			a.loadStats()
+		}
 	case pageTrack:
 		a.loadTrack(r.track)
 		a.loadCredits(r.track)
@@ -686,8 +693,7 @@ func randomPlayable(tracks []spotify.Track) int {
 
 func (a *app) search(q string) {
 	a.history, a.forward = append(a.history, a.route), nil
-	a.leave()
-	a.route = route{page: pageSearch}
+	a.show(route{page: pageSearch})
 	a.nowPlaying = false
 	a.noteSearch(q)
 	startSearch(a, q)
