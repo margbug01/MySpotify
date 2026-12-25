@@ -90,7 +90,8 @@ func TestTallyTops(t *testing.T) {
 		}
 		return out
 	}
-	month := tally(plays, now.AddDate(0, 0, -28))
+	spans := statsFor(plays, now)
+	month := spans[0]
 	if got, want := names(month.songs), []string{"宝船", "一张相片", "晴天"}; !slices.Equal(got, want) {
 		t.Errorf("the month's songs %v, want %v", got, want)
 	}
@@ -103,9 +104,50 @@ func TestTallyTops(t *testing.T) {
 	if len(month.albums) != 2 || month.albums[0].ID != "spotify:album:x" {
 		t.Errorf("the month's albums %+v, want x first, played thrice", month.albums)
 	}
-	all := tally(plays, time.Time{})
+	all := spans[2]
 	if got := names(all.songs); got[0] != "晴天" {
 		t.Errorf("all time, the songs go %v; 晴天, played as often for an hour more, comes first", got)
+	}
+}
+
+// Every calendar ranks the day's songs by repeats, duration and recency,
+// even when the winner lacks artwork or was played in a previous year.
+func TestStatsDayTop(t *testing.T) {
+	today := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	month := today.AddDate(0, 0, -1)
+	half := today.AddDate(0, 0, -90)
+	history := today.AddDate(-2, 0, 0)
+	a, b := statsSong("a", "宝船", "1", "x"), statsSong("b", "晴天", "2", "y")
+	missing := a
+	a.Album.PicURL, b.Album.PicURL = "cover-a", "cover-b"
+	incomplete := spotify.Track{ID: a.ID}
+	spans := statsFor([]playNote{
+		{At: history, Heard: time.Minute, Track: a},
+		{At: history.Add(time.Minute), Heard: 10 * time.Minute, Track: b},
+		{At: history.Add(time.Hour), Heard: time.Minute, Track: incomplete},
+		{At: half.Add(time.Hour), Heard: time.Minute, Track: b},
+		{At: half, Heard: time.Minute, Track: a},
+		{At: month, Heard: time.Minute, Track: a},
+		{At: today, Heard: 2 * time.Minute, Track: missing},
+		{At: today.Add(time.Hour), Heard: time.Minute, Track: b},
+	}, today.Add(2*time.Hour))
+	old := spans[2].days[history]
+	if old.top == nil || old.top.ID != a.ID || old.top.Album.PicURL != a.Album.PicURL || old.top.ArtistNames() != a.ArtistNames() {
+		t.Fatalf("the most played song should use its earlier credits and cover: %+v", old.top)
+	}
+	if len(old.songs) != 3 || old.songs[1].ID != b.ID || old.songs[2].Name != "" || old.songs[2].Album.PicURL != "" {
+		t.Fatal("picking a representative play changed the replay queue")
+	}
+	if top := spans[1].days[half].top; top == nil || top.ID != b.ID {
+		t.Fatalf("the last play should break a tie: %+v", top)
+	}
+	if top := spans[0].days[month].top; top == nil || top.ID != a.ID {
+		t.Fatalf("a single play should win its day: %+v", top)
+	}
+	for i, s := range spans {
+		if top := s.days[today].top; top == nil || top.ID != a.ID || top.Album.PicURL != "" {
+			t.Fatalf("span %d should show the longer listen even without artwork: %+v", i, top)
+		}
 	}
 }
 
@@ -135,41 +177,44 @@ func TestPlaysKept(t *testing.T) {
 	}
 }
 
-// The stats page shows the span chosen; its songs play from it, and its
-// artists open their page.
+// Browsing even an empty year used to filter the all-time total and
+// the ranked songs queued when a row was clicked.
 func TestStatsPage(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	now := time.Now()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.Local)
 	old, recent := statsSong("o", "晴天", "3", "x"), statsSong("r", "一张相片", "1", "y")
-	plays := []playNote{{At: now.AddDate(-1, 0, 0), Heard: time.Hour, Track: old}, {At: now.Add(-time.Hour), Heard: time.Minute, Track: recent}}
-	for _, span := range statsSpans {
-		since := time.Time{}
-		if span > 0 {
-			since = now.Add(-span)
+	plays := []playNote{{At: now.AddDate(-2, 0, 0), Heard: time.Hour, Track: old}, {At: now.Add(-time.Hour), Heard: time.Minute, Track: recent}}
+	a := listeningApp(now, plays)
+	tt := ui.NewTester(a.view, 1200, 1300)
+	tt.Frame()
+	play := func(song spotify.Track) {
+		t.Helper()
+		if !tt.HasText(listened(time.Hour + time.Minute)) {
+			t.Fatal("the all-time duration lost plays outside the calendar year")
 		}
-		a.statsOf = append(a.statsOf, tally(plays, since))
+		click(t, tt, song.Name)
+		if cur := a.pl.Current(); cur == nil || cur.ID != song.ID {
+			t.Fatalf("clicking %s played %v", song.Name, cur)
+		}
+		if q := a.pl.Queue(); len(q) != 2 || q[0].ID != old.ID || q[1].ID != recent.ID {
+			t.Fatalf("expected both years' songs in ranked order, got %+v", q)
+		}
 	}
-	a.route = route{page: pageStats}
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
-	if _, ok := tt.Find("晴天"); ok {
-		t.Fatal("a song played a year ago is among the last four weeks'")
+	if _, ok := tt.Find(old.Name); ok {
+		t.Fatal("a song from two years ago is among the last four weeks'")
 	}
-	if err := tt.Click("全部"); err != nil {
-		t.Fatal(err)
+	click(t, tt, "全部")
+	play(old)
+	click(t, tt, "上一年")
+	if a.statsYear != 2025 {
+		t.Fatal("could not browse the year with no plays")
 	}
-	tt.Frame()
-	if err := tt.Click("晴天"); err != nil {
-		t.Fatalf("all time does not list 晴天: %v", err)
+	play(recent)
+	click(t, tt, "下一年")
+	if a.statsYear != 2026 {
+		t.Fatal("could not return to the current year")
 	}
-	if cur := a.pl.Current(); cur == nil || cur.ID != "o" {
-		t.Errorf("clicking the top song plays %v", cur)
-	}
-	if err := tt.Click("歌手3"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	play(old)
+	click(t, tt, "歌手3")
 	if a.route.page != pageArtist || a.route.artist != "spotify:artist:3" {
 		t.Errorf("clicking the top artist opens %+v", a.route)
 	}

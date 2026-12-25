@@ -228,6 +228,17 @@ type app struct {
 	statsSpan int     // the span the stats page shows, of statsSpans
 	statsOf   []stats // the stats of each span, nil till added up
 
+	statsYear   int  // the year of the all-time calendar, zero for this year
+	statsGen    int  // only the latest read may put the stats back on screen
+	statsFailed bool // offer a retry if the initial load failed
+
+	// Keep the visible weeks across resizes and span changes.
+	weekYear               int
+	weekX                  float32 // last position set by the layout, before scrolling
+	weekBrowsing           bool    // the listener has scrolled away from the latest week
+	weekScroll, halfScroll ui.ScrollState
+	weekPitch, halfPitch   float32
+
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
 	proxyErr    string          // why what was typed cannot be set

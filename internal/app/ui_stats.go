@@ -15,26 +15,34 @@ import (
 // loadStats adds up the plays kept, for each span the stats page shows.
 func (a *app) loadStats() {
 	path := a.playsFile
+	a.statsFailed = false
+	a.statsGen++
+	gen := a.statsGen
 	if path == "" {
-		a.statsOf = make([]stats, len(statsSpans))
+		a.statsOf = statsFor(nil, time.Now())
 		return
 	}
 	go func() {
 		plays, err := readPlays(path)
-		if err != nil {
-			log.Printf("plays: %v", err)
+		var of []stats
+		if err == nil {
+			of = statsFor(plays, time.Now())
 		}
-		now := time.Now()
-		of := make([]stats, len(statsSpans))
-		for i, span := range statsSpans {
-			since := time.Time{}
-			if span > 0 {
-				since = now.Add(-span)
-			}
-			of[i] = tally(plays, since)
-		}
-		a.post(func() { a.statsOf = of })
+		a.post(func() { a.receiveStats(gen, of, err) })
 	}()
+}
+
+// A failed refresh leaves the last successful read on screen.
+func (a *app) receiveStats(gen int, of []stats, err error) {
+	if gen != a.statsGen {
+		return
+	}
+	a.statsFailed = err != nil
+	if err != nil {
+		log.Printf("plays: %v", err)
+		return
+	}
+	a.statsOf = of
 }
 
 // forgetPlays clears the stats kept, from the settings, once the listener
@@ -54,19 +62,33 @@ func (a *app) forgetPlays() {
 		}
 		err = clearPlays(path)
 		a.post(func() {
-			a.statsOf = nil
 			if err != nil {
 				log.Printf("plays: %v", err)
 				a.toast = l10n.T("清除失败，请稍后再试")
 				return
 			}
+			a.playsCleared()
 			a.toast = l10n.T("已清除听歌统计")
 		})
 	}()
 }
 
-// listened says how long, as hours and minutes.
+// Clear the calendar and have both scrolling views follow today again.
+func (a *app) playsCleared() {
+	a.statsGen++
+	a.statsOf = nil
+	a.statsYear, a.weekYear = 0, 0
+	a.halfPitch, a.halfScroll = 0, ui.ScrollState{}
+	if a.route.page == pageStats {
+		a.loadStats()
+	}
+}
+
+// listened includes seconds for a play shorter than a minute.
 func listened(d time.Duration) string {
+	if d > 0 && d < time.Minute {
+		return fmt.Sprintf(l10n.T("%d 秒"), int(d.Seconds()))
+	}
 	h, m := int(d.Hours()), int(d.Minutes())%60
 	if h == 0 {
 		return fmt.Sprintf(l10n.T("%d 分钟"), m)
@@ -74,35 +96,66 @@ func listened(d time.Duration) string {
 	return fmt.Sprintf(l10n.T("%d 小时 %d 分钟"), h, m)
 }
 
-// statsPage shows what was played most here, over the last four weeks, six
-// months or all time: how long, the artists, the albums, and the songs,
-// which play from there as any list does.
+// Keep the whole stats overview aligned with the calendar at its widest.
+func statsWidth(w float32) float32 {
+	return min(w-sideWidth(w)-2*pagePad-2, calendarMaxWidth)
+}
+
+// The selected span determines totals and rankings. Browsing years
+// only changes the days shown on the all-time calendar.
 func (a *app) statsPage(c *ui.Context) {
 	p := a.pal
-	var s stats
-	if a.statsSpan < len(a.statsOf) {
-		s = a.statsOf[a.statsSpan]
+	if len(a.statsOf) == 0 {
+		if a.statsFailed {
+			a.centered(c, l10n.T("加载失败，请稍后再试"), a.loadStats)
+			return
+		}
+		// A list with no songs would reset the place restored by Back.
+		a.trackSkeleton(c, a.pageShimmer(c), true, func(c *ui.Context) {
+			a.heading(c, l10n.T("听歌统计"), fmt.Sprintf(l10n.T("在%s里"), appName))
+		})
+		return
 	}
+	all := a.statsOf[len(a.statsOf)-1]
+	s := a.statsOf[a.statsSpan]
 	header := func(c *ui.Context) {
-		a.heading(c, l10n.T("听歌统计"), fmt.Sprintf(l10n.T("在%s里"), appName))
+		w, h := c.Size()
+		width := statsWidth(w)
 		ui.Column(c).PaddingX(12).Margin(0, 0, 8, 0).Children(func() {
-			ui.Row(c).Children(func() {
-				segmented(c.Key("span"), &a.statsSpan, l10n.T("最近 4 周"), l10n.T("最近 6 个月"), l10n.T("全部"))
-			})
-			if s.plays == 0 {
-				return
+			topGap := float32(20)
+			if h < 658 {
+				topGap = 10
+				ui.Text(c, l10n.T("听歌统计")).FontSize(30).FontWeight(700).LetterSpacing(-0.6).Margin(0, 0, 9, 0)
+			} else {
+				a.heading(c, l10n.T("听歌统计"), fmt.Sprintf(l10n.T("在%s里"), appName))
 			}
-			ui.Row(c).Gap(48).Margin(24, 0, 0, 0).Children(func() {
-				for _, it := range [][2]string{{listened(s.heard), l10n.T("收听时长")}, {strconv.Itoa(s.plays), l10n.T("播放次数")}} {
+			ui.Row(c).Children(func() {
+				if segmented(c.Key("span"), &a.statsSpan, l10n.T("最近 4 周"), l10n.T("最近 6 个月"), l10n.T("全部")) {
+					a.chosen.Clear()
+				}
+			})
+			ui.Row(c).Gap(48).Margin(topGap, 0, 0, 0).Children(func() {
+				for _, it := range [][2]string{
+					{listened(s.heard), l10n.T("收听时长")},
+					{strconv.Itoa(s.plays), l10n.T("播放次数")},
+					{strconv.Itoa(len(s.days)), l10n.T("听歌天数")},
+				} {
 					ui.Column(c).Gap(4).Children(func() {
-						ui.Text(c, it[0]).FontSize(26).FontWeight(700).FontFeatures("tnum").LetterSpacing(-0.4)
-						ui.Text(c, it[1]).FontSize(12.5).TextColor(p.muted)
+						ui.Text(c, it[0]).FontSize(26).FontWeight(700).FontFeatures("tnum").LetterSpacing(-0.4).SingleLine()
+						ui.Text(c, it[1]).FontSize(12.5).TextColor(p.muted).SingleLine()
 					})
 				}
 			})
+			a.listeningCalendar(c, s, width)
+			if s.plays == 0 {
+				if all.plays == 0 {
+					ui.Text(c, fmt.Sprintf(l10n.T("听歌统计说明"), appName)).Margin(24, 0, 0, 0).TextColor(p.muted).FontSize(13)
+				}
+				return
+			}
 			if len(s.artists) > 0 {
 				a.section(c, l10n.T("最常听的歌手"))
-				ui.Grid(c).Columns(a.columns(c, 200)).GapX(20).GapY(6).Children(func() {
+				ui.Grid(c).Columns(gridColumns(width, 180)).GapX(20).GapY(6).Children(func() {
 					for i, ar := range s.artists {
 						ui.Row(c.Key(ar.ID)).Gap(12).AlignItems(ui.Center).Height(32).Children(func() {
 							ui.Textf(c, "%d", i+1).FontSize(13).FontFeatures("tnum").TextColor(p.faint).Width(20)
@@ -115,7 +168,7 @@ func (a *app) statsPage(c *ui.Context) {
 			}
 			if len(s.albums) > 0 {
 				a.section(c, l10n.T("最常听的专辑"))
-				cols := a.columns(c, 150)
+				cols := gridColumns(width, 135)
 				ui.Grid(c).Columns(cols).GapX(20).GapY(28).Children(func() {
 					for i := range s.albums[:min(len(s.albums), cols)] {
 						a.playlistCard(c.Key(s.albums[i].ID), &s.albums[i])
@@ -124,16 +177,6 @@ func (a *app) statsPage(c *ui.Context) {
 			}
 			a.section(c, l10n.T("最常听的歌曲"))
 		})
-	}
-	if s.plays == 0 {
-		top, bottom := a.insets(c)
-		ui.Column(c).Grow(1).Padding(top+pageGap, pagePad, bottom, pagePad).Children(func() {
-			header(c)
-			if a.statsOf != nil {
-				a.centered(c, fmt.Sprintf(l10n.T("听歌统计说明"), appName), nil)
-			}
-		})
-		return
 	}
 	a.trackRows(c, s.songs, true, header, nil, nil)
 }

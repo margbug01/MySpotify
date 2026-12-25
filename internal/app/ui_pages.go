@@ -20,8 +20,12 @@ const pagePad = 40
 // columns returns how many cards of at least min DIPs fit across the page.
 func (a *app) columns(c *ui.Context, min float32) int {
 	w, _ := c.Size()
-	inner := w - sideWidth(w) - 2*pagePad
-	return max(2, int((inner+20)/(min+20)))
+	return gridColumns(w-sideWidth(w)-2*pagePad, min)
+}
+
+// gridColumns fits cards and their 20 DIP gaps within the available width.
+func gridColumns(width, minWidth float32) int {
+	return max(2, int((width+20)/(minWidth+20)))
 }
 
 func (a *app) heading(c *ui.Context, title, sub string) {
@@ -596,6 +600,10 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	cur := a.pl.Current()
 	w, _ := c.Size()
 	wide := w-sideWidth(w) > 820
+	pad := float32(pagePad - 12)
+	if a.route.page == pageStats {
+		pad = (w-sideWidth(w)-statsWidth(w))/2 - 12
+	}
 	top, bottom := a.insets(c)
 	// Rows out of view are not built, their marks with them: a list
 	// scrolled away from its start or end has content under the bars.
@@ -758,7 +766,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			}
 			a.playFrom(a.routeItem(), shown(), i)
 		}
-	}).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
+	}).Grow(1).Padding(top+pageGap, pad, bottom+32, pad).ScrollbarInsets(top, 0, bottom, 0)
 }
 
 // filterTracks returns the indexes of the tracks the query's words all
