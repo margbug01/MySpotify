@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"time"
 
@@ -32,7 +33,7 @@ func (a *app) loadStats() {
 	}()
 }
 
-// A failed refresh leaves the last successful read on screen.
+// A failed read tells us nothing about which days are still on disk.
 func (a *app) receiveStats(gen int, of []stats, err error) {
 	if gen != a.statsGen {
 		return
@@ -73,14 +74,67 @@ func (a *app) forgetPlays() {
 	}()
 }
 
-// Clear the calendar and have both scrolling views follow today again.
+// After a successful clear, forget the old calendar and its queue's origin
+// without stopping playback or changing a playlist's source.
 func (a *app) playsCleared() {
 	a.statsGen++
 	a.statsOf = nil
 	a.statsYear, a.weekYear = 0, 0
 	a.halfPitch, a.halfScroll = 0, ui.ScrollState{}
+	if a.playSource.dayLen != 0 {
+		a.playSource = playSource{}
+		if a.savedSession != "" {
+			a.saveSession()
+		}
+	}
+	a.dropMissingDays(nil)
 	if a.route.page == pageStats {
 		a.loadStats()
+	}
+}
+
+// dropMissingDays removes visits to days that have lost their plays.
+// If one is open, replace it with the overview just once in either direction.
+func (a *app) dropMissingDays(days map[time.Time]*listeningDay) {
+	missing := func(r route) bool { return !r.day.IsZero() && days[r.day] == nil }
+	if missing(a.route) {
+		a.route.day = time.Time{}
+		a.trackList = ui.ListState{}
+		a.chosen.Clear()
+	}
+	prune := func(stack []route) []route {
+		stack = slices.DeleteFunc(stack, missing)
+		for len(stack) > 0 && stack[len(stack)-1] == a.route {
+			stack = stack[:len(stack)-1]
+		}
+		return stack
+	}
+	a.history, a.forward = prune(a.history), prune(a.forward)
+	for r := range a.spots {
+		if missing(r) {
+			delete(a.spots, r)
+		}
+	}
+}
+
+// Once the history is available, identify a restored day only if the
+// original sequence belongs to exactly one date.
+func (a *app) matchRestoredDay(days map[time.Time]*listeningDay) {
+	n := a.playSource.dayLen
+	if n == 0 || !a.playSource.day.IsZero() {
+		return
+	}
+	queue := a.pl.Queue()
+	a.playSource = playSource{}
+	for date, d := range days {
+		if !dayQueueMatches(queue, d.songs, n) {
+			continue
+		}
+		if !a.playSource.day.IsZero() {
+			a.playSource = playSource{}
+			return
+		}
+		a.playSource = playSource{day: date, dayLen: n}
 	}
 }
 
@@ -117,6 +171,14 @@ func (a *app) statsPage(c *ui.Context) {
 		return
 	}
 	all := a.statsOf[len(a.statsOf)-1]
+	a.matchRestoredDay(all.days)
+	if day := a.route.day; !day.IsZero() {
+		if d := all.days[day]; d != nil {
+			a.listeningDayPage(c, day, d)
+			return
+		}
+		a.dropMissingDays(all.days)
+	}
 	s := a.statsOf[a.statsSpan]
 	header := func(c *ui.Context) {
 		w, h := c.Size()

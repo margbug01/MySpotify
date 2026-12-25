@@ -584,6 +584,33 @@ func (a *app) searchPage(c *ui.Context) {
 // searchSongs is how many songs a search lists until asked for all of them.
 const searchSongs = 10
 
+// Both the history and the queue can grow after a day starts playing.
+func dayQueueMatches(queue, tracks []spotify.Track, n int) bool {
+	return n > 0 && n <= len(queue) && n <= len(tracks) &&
+		slices.EqualFunc(queue[:n], tracks[:n], func(x, y spotify.Track) bool { return x.ID == y.ID })
+}
+
+// PlayOrder indexes the original rows even after shuffling or queuing a song.
+// From another source only a song heard once identifies a particular row.
+func (a *app) playingDayRow(tracks []spotify.Track, id string) int {
+	if n := a.playSource.dayLen; n > 0 && a.playSource.day == a.route.day {
+		order, pos := a.pl.PlayOrder()
+		if pos >= 0 && pos < len(order) && order[pos] < n && dayQueueMatches(a.pl.Queue(), tracks, n) {
+			return order[pos]
+		}
+	}
+	row := -1
+	for i := range tracks {
+		if tracks[i].ID == id {
+			if row >= 0 {
+				return -1
+			}
+			row = i
+		}
+	}
+	return row
+}
+
 // trackRows lists tracks under a header, and over a footer if any, which
 // scroll with them; a click plays the list from the track clicked. A filter
 // passes orig, the indexes of its matches: the rows show those tracks only,
@@ -598,10 +625,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		return tracksAt(tracks, orig)
 	}
 	cur := a.pl.Current()
+	byDay := !a.route.day.IsZero()
+	dayRow := -1
+	if byDay && cur != nil {
+		dayRow = a.playingDayRow(tracks, cur.ID)
+	}
 	w, _ := c.Size()
 	wide := w-sideWidth(w) > 820
 	pad := float32(pagePad - 12)
-	if a.route.page == pageStats {
+	if a.route.page == pageStats && a.route.day.IsZero() {
 		pad = (w-sideWidth(w)-statsWidth(w))/2 - 12
 	}
 	top, bottom := a.insets(c)
@@ -676,7 +708,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			at = orig[i]
 		}
 		tr := &tracks[at]
-		playing := cur != nil && cur.ID == tr.ID
+		playing := cur != nil && cur.ID == tr.ID && (!byDay || at == dayRow)
 		key := chosenKey(tr, at)
 		chosen := a.chosen.Has(key)
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
@@ -719,7 +751,12 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 					if !tr.Playable() {
 						ui.Text(c, l10n.T("不可播放")).FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					} else if tr.Video && a.mvTag(c.Key("mv"), tr).Clicked() {
-						if a.route.page == pageSearch {
+						if byDay && (!playing || a.playSource.day != a.route.day) {
+							// Two plays of the same video have different next songs.
+							a.pl.VideoNext()
+							a.playDay(a.route.day, tracks, at)
+							a.nowPlaying = true
+						} else if a.route.page == pageSearch {
 							a.playMVContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
 						} else {
 							a.playMV(a.routeItem(), shown(), i)
@@ -754,6 +791,10 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 			})
 		})
 		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
+			if byDay {
+				a.playDay(a.route.day, tracks, at)
+				return
+			}
 			switch a.route.page {
 			case pagePlaylist:
 				if pl := a.playlists[a.route.playlist]; pl != nil {

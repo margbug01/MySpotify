@@ -48,6 +48,8 @@ type route struct {
 	category string // its page's URI
 	user     string // their username
 	section  string // a home section's key (sectionKey)
+
+	day time.Time // local listening date encoded at UTC midnight, zero for the overview
 }
 
 // app is the state both windows show. Everything in it is read and changed
@@ -230,9 +232,9 @@ type app struct {
 
 	statsYear   int  // the year of the all-time calendar, zero for this year
 	statsGen    int  // only the latest read may put the stats back on screen
-	statsFailed bool // offer a retry if the initial load failed
+	statsFailed bool // a failed read must not invalidate visits to past days
 
-	// Keep the visible weeks across resizes and span changes.
+	// Keep the visible weeks when returning from a day's songs.
 	weekYear               int
 	weekX                  float32 // last position set by the layout, before scrolling
 	weekBrowsing           bool    // the listener has scrolled away from the latest week

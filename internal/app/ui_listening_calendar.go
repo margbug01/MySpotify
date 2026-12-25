@@ -162,14 +162,20 @@ func (a *app) listeningCalendar(c *ui.Context, s stats, width float32) {
 		if year != 0 && day.Year() != year {
 			d = nil
 		}
-		tile := ui.Box(c.Key(day))
+		var tile ui.Element
 		level := 0
-		if d != nil {
+		if d == nil {
+			tile = ui.Box(c.Key(day))
+		} else {
 			level = listeningLevel(d.heard)
+			tile = ui.ButtonBase(c.Key(day))
+			if tile.Clicked() {
+				a.goTo(route{page: pageStats, day: day})
+			}
 		}
 		// The gutters are part of the hit targets, even on empty days.
 		tile.Label(day.Format(layout)).Size(w, h).Center()
-		hovered := tile.Hovered()
+		hovered := tile.Hovered() || tile.FocusVisible()
 		tile.Children(func() {
 			box := ui.Box(c).IgnoreInput(true).Size(w-gapX, h-calendarGap).Radius(min(4, (h-calendarGap)/4)).Background(shades[level])
 			if a.statsSpan != 0 {
@@ -342,4 +348,18 @@ func (a *app) listeningWeeks(c *ui.Context, today time.Time, year int, width flo
 			scroll.ScrollTo(min(maxX, offset+4*pitch), 0, ui.Smooth)
 		}
 	})
+}
+
+func (a *app) listeningDayPage(c *ui.Context, day time.Time, d *listeningDay) {
+	p := a.pal
+	a.trackRows(c, d.songs, true, func(c *ui.Context) {
+		a.heading(c, shortDate(day, true), l10n.T("听歌足迹")+" · "+weekday(day))
+		ui.Row(c).PaddingX(12).Gap(18).AlignItems(ui.Center).Children(func() {
+			if pillButton(c, iconPlay, l10n.T("播放全部"), p.accent, p.onAccent).Clicked() {
+				a.playDay(day, d.songs, a.playStart(d.songs))
+			}
+			ui.Text(c, d.summary()).FontSize(14).TextColor(p.muted)
+		})
+		a.section(c, l10n.T("当天听过的歌"))
+	}, nil, nil)
 }

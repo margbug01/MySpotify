@@ -21,21 +21,22 @@ func TestListeningCalendarFollowWeek(t *testing.T) {
 	a.statsSpan = 2
 	tt := ui.NewTester(a.view, 1200, 780)
 	tt.Frame()
-	hover := func(day time.Time) {
+	open := func(day time.Time) {
 		t.Helper()
-		hoverCalendar(t, tt, day)
-		if !tt.HasText(a.statsOf[2].days[day].summary()) {
-			t.Fatalf("lost the preview of %v", day)
+		click(t, tt, shortDate(day, true))
+		if a.route.day != day {
+			t.Fatalf("opened %v, want %v", a.route.day, day)
 		}
+		click(t, tt, l10n.T("返回"))
 	}
 	tt.SetSize(880, 780)
 	tt.Frame()
-	hover(today)
+	open(today)
 	today = today.AddDate(0, 0, 7)
 	plays[1].At = today
 	a.statsOf = statsFor(plays, today)
 	tt.Frame()
-	hover(today)
+	open(today)
 
 	// Widening the window now fits both January and today. Keep the user's
 	// choice of January even when the window narrows again.
@@ -44,7 +45,7 @@ func TestListeningCalendarFollowWeek(t *testing.T) {
 	tt.Frame()
 	tt.SetSize(880, 780)
 	tt.Frame()
-	hover(january)
+	open(january)
 }
 
 // A narrow six-month calendar keeps today reachable across resizes and scrolls back to the first day.
@@ -61,22 +62,36 @@ func TestListeningCalendarResize(t *testing.T) {
 	hover := func(day time.Time) ui.Rect {
 		t.Helper()
 		r := hoverCalendar(t, tt, day)
-		if !tt.HasText(a.statsOf[1].days[day].summary()) {
+		if !tt.HasText(a.statsOf[1].days[day].summary()) || !a.route.day.IsZero() {
 			t.Fatalf("hover did not preview %v at %v, scroll %v of %v", day, r, a.halfScroll.X, a.halfScroll.MaxX)
 		}
 		return r
 	}
-	hover(today)
+	open := func(day time.Time) {
+		t.Helper()
+		r := hover(day)
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.Frame()
+		if a.route.day != day {
+			t.Fatalf("opened %v, want %v", a.route.day, day)
+		}
+	}
+	back := l10n.T("返回")
+	open(today)
+	click(t, tt, back)
 	tt.SetSize(1200, 780)
 	tt.Frame()
 	hover(first)
 	tt.SetSize(880, 780)
 	tt.Frame()
+	open(today)
+	click(t, tt, back)
 	scrollCalendar(tt, hover(today), -1200)
 	if tt.HasText(a.statsOf[1].days[today].summary()) {
 		t.Fatal("scrolling back left today's preview under the pointer")
 	}
-	hover(first)
+	open(first)
+	click(t, tt, back)
 	arrow := func(label string) {
 		t.Helper()
 		click(t, tt, l10n.T("听歌足迹")+l10n.T(label))
@@ -88,11 +103,13 @@ func TestListeningCalendarResize(t *testing.T) {
 		t.Fatalf("arrow didn't advance four weeks: %v", a.halfScroll.X)
 	}
 	arrow("：向左滑动")
-	hover(first)
+	open(first)
+	click(t, tt, back)
 	a.settings.Zoom = 1.5
 	tt.SetSize(1320, 870)
 	tt.Frame()
-	hover(first)
+	open(first)
+	click(t, tt, back)
 
 	// The calendar used to reserve the sidebar's width even after zoom
 	// tucked it away. At 125% both ends should be reachable without scrolling.
@@ -100,11 +117,12 @@ func TestListeningCalendarResize(t *testing.T) {
 	tt.SetSize(1080, 870)
 	tt.Frame()
 	hover(first)
-	hover(today)
+	open(today)
+	click(t, tt, back)
 	a.settings.Zoom = 1.5
 	tt.SetSize(972, 870)
 	tt.Frame()
 	arrow("：向右滑动")
 	arrow("：向右滑动")
-	hover(today)
+	open(today)
 }

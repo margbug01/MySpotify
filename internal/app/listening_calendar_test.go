@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"slices"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -118,14 +119,15 @@ func TestListeningCalendarSkippedMidnight(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1200, 820)
 	tt.Frame()
-	hoverCalendar(t, tt, now)
-	if !tt.HasText(s.days[today].summary()) {
-		t.Fatal("the calendar lost today's local play")
+	click(t, tt, shortDate(now, true))
+	if a.route.day != today {
+		t.Fatalf("opened %v, want %v", a.route.day, today)
 	}
 }
 
-// Scrolling a past year back to leap day shows only that day's plays.
-func TestListeningCalendarLeapDay(t *testing.T) {
+// Scrolling to leap day replays just its songs, including repeats, and
+// Back and Forward preserve the selected year and visible weeks.
+func TestListeningCalendarReplay(t *testing.T) {
 	today := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 	day := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)
 	one, two := statsSong("a", "一张相片", "1", "x"), statsSong("b", "宝船", "2", "y")
@@ -148,9 +150,40 @@ func TestListeningCalendarLeapDay(t *testing.T) {
 		t.Fatal("the calendar did not open at the end of 2024")
 	}
 	scrollCalendar(tt, end, -a.weekScroll.MaxX)
-	hoverCalendar(t, tt, day)
-	if !tt.HasText(l10n.Count("playCount", 3)) {
-		t.Fatal("the leap day preview lost a repeat")
+	click(t, tt, shortDate(day, true))
+	if a.route.day != day || a.pl.Current() != nil {
+		t.Fatal("opening the day should show its songs without starting playback")
+	}
+	click(t, tt, two.Name)
+	q := a.pl.Queue()
+	order, at := a.pl.PlayOrder()
+	if len(q) != 3 || q[0].ID != "a" || q[1].ID != "b" || q[2].ID != "a" || !slices.Equal(order, []int{0, 1, 2}) || at != 1 {
+		t.Fatalf("day's queue %+v, order %v, start %d", q, order, at)
+	}
+	click(t, tt, "播放全部")
+	if _, at = a.pl.PlayOrder(); at != 0 || a.pl.Current().ID != one.ID {
+		t.Fatal("play all did not start with the first play")
+	}
+	click(t, tt, "返回")
+	if !a.route.day.IsZero() || a.statsYear != 2024 {
+		t.Fatal("back lost the calendar year")
+	}
+	click(t, tt, "前进")
+	if a.route.day != day {
+		t.Fatal("forward lost the selected day")
+	}
+	click(t, tt, "返回")
+	// Returning used to jump to December, leaving February off screen.
+	click(t, tt, shortDate(day, true))
+	if a.route.day != day {
+		t.Fatal("back lost the visible weeks")
+	}
+	click(t, tt, "返回")
+	click(t, tt, "下一年")
+	click(t, tt, shortDate(today, true))
+	click(t, tt, "晴天")
+	if q := a.pl.Queue(); len(q) != 1 || q[0].ID != "c" {
+		t.Fatalf("today's queue: %+v", q)
 	}
 }
 
@@ -261,7 +294,8 @@ func TestListeningCalendarPreview(t *testing.T) {
 	}
 }
 
-// The first day of each rolling span and older weeks in a year show every play, even beyond the top 50.
+// Opening a day from its cover or a scrolled year still queues every
+// play in that day, including repeats beyond the top 50.
 func TestListeningCalendarSpans(t *testing.T) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	song := statsSong("a", "宝船", "1", "x")
@@ -286,22 +320,40 @@ func TestListeningCalendarSpans(t *testing.T) {
 			}
 		}
 		day := today.AddDate(0, 0, -ages[span])
-		if span == 2 {
-			// The play 240 days ago starts outside the visible 26 weeks.
-			r := calendarTarget(t, tt, today)
-			if a.weekScroll.X <= 0 {
-				t.Fatal("the year should open on recent weeks")
+		if span == 0 {
+			// The background and its tint must not intercept the day's click.
+			r := calendarTarget(t, tt, day)
+			x, y := r.X+r.W-22, r.Y+r.H/2
+			tt.Move(x, y)
+			tt.Frame()
+			if !a.route.day.IsZero() || a.pl.Current() != nil || !tt.HasText(l10n.Count("playCount", maxTopSongs+1)) {
+				t.Fatal("hover should preview the day without navigation or playback")
 			}
-			scrollCalendar(tt, r, -a.weekScroll.MaxX)
+			tt.ClickAt(x, y)
+			tt.Frame()
+		} else {
+			if span == 2 {
+				// The play 240 days ago starts outside the visible 26 weeks.
+				r := calendarTarget(t, tt, today)
+				if a.weekScroll.X <= 0 {
+					t.Fatal("the year should open on recent weeks")
+				}
+				scrollCalendar(tt, r, -a.weekScroll.MaxX)
+			}
+			click(t, tt, shortDate(day, true))
 		}
-		hoverCalendar(t, tt, day)
-		if !tt.HasText(l10n.Count("playCount", maxTopSongs+1+span)) {
-			t.Fatalf("span %d lost plays on %v", span, day)
+		if a.route.day != day {
+			t.Fatalf("span %d opened %v, want %v", span, a.route.day, day)
 		}
+		click(t, tt, "播放全部")
+		if len(a.pl.Queue()) != maxTopSongs+1+span {
+			t.Fatalf("span %d: queued %d plays", span, len(a.pl.Queue()))
+		}
+		click(t, tt, "返回")
 	}
 }
 
-// With NM_FRAMES set, save the same day in each span.
+// With NM_FRAMES set, save the same day in each span and open its songs.
 func TestListeningCalendarFrames(t *testing.T) {
 	if os.Getenv("NM_FRAMES") == "" {
 		t.Skip()
@@ -332,4 +384,6 @@ func TestListeningCalendarFrames(t *testing.T) {
 		tt.Frame()
 		saveTestFrame(t, tt, "listening-"+name+".png")
 	}
+	click(t, tt, shortDate(today, true))
+	saveTestFrame(t, tt, "listening-day.png")
 }
