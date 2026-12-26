@@ -1,5 +1,10 @@
 package dev.margbug.vinyl
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -179,10 +184,12 @@ fun HomePage() {
             when (home) {
                 is Remote.Ok -> {
                     val h = home.value
+                    // Spotify sends the shortcuts in fours and eights: never three across.
+                    val across = if (LocalContentWidth.current >= 900) 4 else 2
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                        contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
                     ) {
                         item(key = "large-title") { LargeTitleRow(title, collapse) }
 
@@ -226,18 +233,18 @@ fun HomePage() {
                             mfyPage?.let { madeForYouLists(it).firstOrNull()?.name }?.ifEmpty { null } ?: "每日推荐"
                         }
                         if (facet.isEmpty() && heroUri.isNotEmpty()) {
-                            item(key = "daily-card") { DailyMixCard(heroUri, fallbackTitle = heroFallbackTitle) }
+                            item(key = "daily-card") { DailyMixCard(heroUri, fallbackTitle = heroFallbackTitle, modifier = Modifier.widthIn(max = 720.dp)) }
                         }
 
                         if (facet.isEmpty() && h.shortcuts.isNotEmpty()) {
-                            h.shortcuts.chunked(2).forEachIndexed { i, pair ->
+                            h.shortcuts.chunked(across).forEachIndexed { i, pair ->
                                 item(key = "shortcut:$i") {
                                     Row(
                                         Modifier.padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         pair.forEach { s -> ShortcutTile(s, Modifier.weight(1f)) { open(s) } }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
                             }
@@ -333,7 +340,7 @@ fun SearchPage() {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+            contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
         ) {
             item(key = "large-title") { LargeTitleRow("搜索", collapse) }
             item(key = "search-field") {
@@ -493,6 +500,7 @@ fun LibraryPage() {
             modifier = Modifier.fillMaxSize(),
         ) {
             Loaded(key, lib) { l ->
+                val across = columns()
                 val allLists = shelved(l)
                 val playlistCount = allLists.count { it.kind == "playlist" } + 1
                 val artistCount = l.artists.distinctBy { it.uri }.size
@@ -502,7 +510,7 @@ fun LibraryPage() {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                    contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
                 ) {
                     item(key = "large-title") { LargeTitleRow("音乐库", collapse) }
 
@@ -531,7 +539,7 @@ fun LibraryPage() {
                     item(key = "recent-title") { SectionTitle("最近添加") }
 
                     val gridItems = listOf(Playlist(uri = LIKED, name = "喜欢的歌曲", note = "${Vinyl.liked.size} 首")) + allLists
-                    val rows = gridItems.chunked(2)
+                    val rows = gridItems.chunked(across)
                     itemsIndexed(rows, key = { idx, _ -> "recent-row:$idx" }) { _, pair ->
                         Row(
                             Modifier
@@ -544,7 +552,7 @@ fun LibraryPage() {
                                     app.open(if (p.uri == LIKED) Page.Tracks(LIKED) else pageOf(p.uri))
                                 }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -661,7 +669,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                    contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
                 ) {
                     item(key = "cat-header") {
                         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 10.dp)) {
@@ -764,6 +772,7 @@ fun TracksPage(uri: String) {
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
     val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
+    val beside = isTwoPane()
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         Loaded(key, r) { list ->
@@ -771,12 +780,7 @@ fun TracksPage(uri: String) {
             val playable = list.tracks.filter { !it.unplayable }
             val palette = rememberArtworkColors(list.cover)
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
-            ) {
-                item(key = "header") { ListHeader(list, uri, playable.isNotEmpty(), palette) }
+            val songs: LazyListScope.() -> Unit = {
                 if (list.tracks.isEmpty()) {
                     item(key = "empty") {
                         Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
@@ -791,6 +795,31 @@ fun TracksPage(uri: String) {
                     ) { app.play(list.tracks, i) }
                 }
             }
+            val room = LocalDockHeight.current + 24.dp
+            if (beside) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
+                        ListHeader(list, uri, playable.isNotEmpty(), palette)
+                    }
+                    // Its own place: the header is not in this list, so the
+                    // other layout's scroll position means nothing here.
+                    LazyColumn(
+                        state = rememberLazyListState(),
+                        modifier = Modifier.weight(1f).statusBarsPadding(),
+                        contentPadding = PaddingValues(top = 60.dp, bottom = room),
+                        content = songs,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = room),
+                ) {
+                    item(key = "header") { ListHeader(list, uri, playable.isNotEmpty(), palette) }
+                    songs()
+                }
+            }
         }
 
         val barBottom = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 70.dp.toPx() }
@@ -802,7 +831,7 @@ fun TracksPage(uri: String) {
         }
         val playable = p?.tracks?.indexOfFirst { !it.unplayable } ?: -1
         AnimatedVisibility(
-            visible = gone && playable >= 0,
+            visible = !beside && gone && playable >= 0,
             enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.4f) + fadeIn(tween(150)),
             exit = scaleOut(tween(150), targetScale = 0.4f) + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 16.dp),
@@ -825,7 +854,8 @@ fun TracksPage(uri: String) {
 
         FloatingPageTopBar(
             title = pageTitle,
-            collapseFraction = collapse,
+            // Side by side, the name is there to read all along.
+            collapseFraction = if (beside) 0f else collapse,
             onBack = { app.back() },
             modifier = Modifier.align(Alignment.TopCenter),
             actions = {
@@ -1017,7 +1047,7 @@ fun ArtistPage(uri: String) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "header") { ArtistHeader(a) }
                 if (a.topTracks.isNotEmpty()) item(key = "popular") { SectionTitle("热门歌曲") }
@@ -1071,7 +1101,8 @@ private fun ArtistHeader(a: ArtistPage) {
 
     Column(Modifier.fillMaxWidth()) {
         if (a.banner.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+            val banner = Modifier.fillMaxWidth()
+            Box(if (LocalContentWidth.current >= 600) banner.height(320.dp) else banner.aspectRatio(16f / 10f)) {
                 AsyncImage(a.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier

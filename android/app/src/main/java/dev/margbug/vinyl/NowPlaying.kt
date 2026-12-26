@@ -1,5 +1,7 @@
 package dev.margbug.vinyl
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import kotlinx.coroutines.delay
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -146,6 +148,8 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     val p = Vinyl.playback
     val t = p.track ?: return
     val scope = rememberCoroutineScope()
+    // Wide enough, the lyrics or the queue stand beside the cover.
+    val wide = isTwoPane()
 
     var view by rememberSaveable { mutableStateOf(NowPlayingView.Cover) }
     var containerHeightPx by remember { mutableFloatStateOf(2000f) }
@@ -194,10 +198,10 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 // The blurred cover would otherwise spill past the sheet as it closes.
                 .clipToBounds()
                 .background(Color(0xFF121212))
-                .pointerInput(view) {
+                .pointerInput(view, wide) {
                     // Whole-sheet swipe-down on Cover view; grabber/header swipe on Lyrics/Queue
                     // so vertical list scrolling inside Lyrics and Queue never conflicts.
-                    if (view != NowPlayingView.Cover) return@pointerInput
+                    if (view != NowPlayingView.Cover && !wide) return@pointerInput
                     val tracker = VelocityTracker()
                     detectVerticalDragGestures(
                         onDragStart = { tracker.resetTracking() },
@@ -243,10 +247,13 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
 
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .align(Alignment.TopCenter)
+                    .fillMaxHeight()
+                    .widthIn(max = if (wide) 1200.dp else 560.dp)
+                    .fillMaxWidth()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = if (wide) 48.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Top drag grabber (always supports swipe-down even when viewing Lyrics/Queue)
@@ -294,170 +301,221 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     )
                 }
 
-                // Compact header when in Lyrics or Queue mode so the center area maximizes content
-                if (view != NowPlayingView.Cover) {
-                    CompactTrackHeader(
-                        t = t,
-                        accent = vc.accentOnDarkBackdrop,
-                        onTapCover = { view = NowPlayingView.Cover },
-                        onTapArtist = {
-                            if (t.episode) app.open(pageOf(t.album.id))
-                            else t.artists.firstOrNull()?.let { app.open(Page.Artist(artistUri(it.id))) }
-                        },
-                        onMenu = { app.menu = t },
-                        animatedVisibilityScope = animatedVisibilityScope,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                val openArtist = {
+                    if (t.episode) app.open(pageOf(t.album.id))
+                    else t.artists.firstOrNull()?.let { app.open(Page.Artist(artistUri(it.id))) }
+                    Unit
                 }
-
-                // Center Content: Cover / Lyrics / Queue
-                when (view) {
-                    NowPlayingView.Cover -> {
-                        val coverScale by animateFloatAsState(
-                            targetValue = if (p.playing) 1f else 0.84f,
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
-                            label = "coverScale",
+                val error = @Composable {
+                    if (p.error.isNotEmpty()) {
+                        Text(
+                            p.error,
+                            color = Color(0xFFFF8A80),
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         )
-                        val coverShadow by animateDpAsState(
-                            targetValue = if (p.playing) 32.dp else 12.dp,
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
-                            label = "coverShadow",
-                        )
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CoverFill(
-                                url = highResUrl,
-                                placeholderUrl = t.album.picUrl,
-                                shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
-                                elevation = coverShadow,
-                                shadowColor = Color.Black,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp)
-                                    .aspectRatio(1f)
-                                    .graphicsLayer {
-                                        scaleX = coverScale
-                                        scaleY = coverScale
-                                    }
-                                    .sharedElement(
-                                        sharedContentState = rememberSharedContentState(key = "np-cover-${t.id}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                        boundsTransform = { _, _ -> spring(dampingRatio = 0.88f, stiffness = 340f) },
-                                        clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(VinylDimens.HeroSleeveRadius)),
-                                    ),
-                            )
-                        }
-
-                        // Track Title + Accent Artist + Like + More
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    t.name,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.4).sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    if (t.episode) t.album.name else t.artistNames,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.6f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable {
-                                        if (t.episode) app.open(pageOf(t.album.id))
-                                        else t.artists.firstOrNull()?.let { app.open(Page.Artist(artistUri(it.id))) }
-                                    },
-                                )
-                            }
-                            if (!t.episode) {
-                                Spacer(Modifier.width(6.dp))
-                                LikeButton(t, vc.accentOnDarkBackdrop)
-                            }
-                            MoreButton { app.menu = t }
-                        }
                     }
-
-                    NowPlayingView.Lyrics -> {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            LyricsView(p, tucked, onTouch = { touches++ })
-                        }
-                    }
-
-                    NowPlayingView.Queue -> {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            QueueView(p = p, accent = vc.accentOnDarkBackdrop)
+                }
+                val radio = @Composable {
+                    if (p.radio.isNotEmpty()) {
+                        TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {
+                            Icon(Icons.Rounded.Radio, null, tint = vc.accentOnDarkBackdrop, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("结束电台", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
 
-                if (p.error.isNotEmpty()) {
-                    Text(
-                        p.error,
-                        color = Color(0xFFFF8A80),
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = !tucked,
-                    enter = expandVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeIn(tween(200)),
-                    exit = shrinkVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeOut(tween(200)),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.height(16.dp))
-                        AppleSeeker(p)
-                        Spacer(Modifier.height(14.dp))
-
-                        // Transport controls
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.prev() }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.SkipPrevious, "上一首", tint = Color.White, modifier = Modifier.size(42.dp))
-                            }
-                            PlayButton(p, Modifier.size(68.dp), filled = false, tintOverride = Color.White, iconSize = 54.dp)
-                            Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.next() }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.SkipNext, "下一首", tint = Color.White, modifier = Modifier.size(42.dp))
-                            }
+                if (wide) {
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+                        Column(Modifier.weight(0.9f).fillMaxHeight()) {
+                            BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = t }
+                            error()
+                            Spacer(Modifier.height(12.dp))
+                            AppleSeeker(p)
+                            Spacer(Modifier.height(10.dp))
+                            Transport(p)
+                            Spacer(Modifier.height(16.dp))
                         }
-
-                        // Bottom utility bar: Lyrics toggle, Radio status/end, Queue toggle
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BareToggle(Icons.Rounded.FormatQuote, "歌词", view == NowPlayingView.Lyrics, vc.accentOnDarkBackdrop) {
-                                view = if (view == NowPlayingView.Lyrics) NowPlayingView.Cover else NowPlayingView.Lyrics
-                            }
-                            if (p.radio.isNotEmpty()) {
-                                TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {
-                                    Icon(Icons.Rounded.Radio, null, tint = vc.accentOnDarkBackdrop, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("结束电台", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        // There is no cover to go back to: lyrics unless the queue is asked for.
+                        Column(Modifier.weight(1.1f).fillMaxHeight()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                radio()
+                                BareToggle(Icons.Rounded.FormatQuote, "歌词", view != NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                    view = NowPlayingView.Lyrics
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, "队列", view == NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                    view = NowPlayingView.Queue
                                 }
                             }
-                            BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, "队列", view == NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
-                                view = if (view == NowPlayingView.Queue) NowPlayingView.Cover else NowPlayingView.Queue
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                if (view == NowPlayingView.Queue) QueueView(p = p, accent = vc.accentOnDarkBackdrop)
+                                else LyricsView(p, tucked = false, onTouch = {})
+                            }
+                        }
+                    }
+                } else {
+                    // Compact header when in Lyrics or Queue mode so the center area maximizes content
+                    if (view != NowPlayingView.Cover) {
+                        CompactTrackHeader(
+                            t = t,
+                            accent = vc.accentOnDarkBackdrop,
+                            onTapCover = { view = NowPlayingView.Cover },
+                            onTapArtist = openArtist,
+                            onMenu = { app.menu = t },
+                            animatedVisibilityScope = animatedVisibilityScope,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    // Center Content: Cover / Lyrics / Queue
+                    when (view) {
+                        NowPlayingView.Cover -> {
+                            BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = t }
+                        }
+
+                        NowPlayingView.Lyrics -> {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                LyricsView(p, tucked, onTouch = { touches++ })
+                            }
+                        }
+
+                        NowPlayingView.Queue -> {
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                QueueView(p = p, accent = vc.accentOnDarkBackdrop)
+                            }
+                        }
+                    }
+
+                    error()
+
+                    AnimatedVisibility(
+                        visible = !tucked,
+                        enter = expandVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeOut(tween(200)),
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.height(16.dp))
+                            AppleSeeker(p)
+                            Spacer(Modifier.height(14.dp))
+                            Transport(p)
+
+                            // Bottom utility bar: Lyrics toggle, Radio status/end, Queue toggle
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BareToggle(Icons.Rounded.FormatQuote, "歌词", view == NowPlayingView.Lyrics, vc.accentOnDarkBackdrop) {
+                                    view = if (view == NowPlayingView.Lyrics) NowPlayingView.Cover else NowPlayingView.Lyrics
+                                }
+                                radio()
+                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, "队列", view == NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                    view = if (view == NowPlayingView.Queue) NowPlayingView.Cover else NowPlayingView.Queue
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+// BigCover is the cover in the middle of the player, smaller while paused.
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.BigCover(
+    t: Track,
+    playing: Boolean,
+    url: String,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    modifier: Modifier = Modifier,
+) {
+    val coverScale by animateFloatAsState(
+        targetValue = if (playing) 1f else 0.84f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
+        label = "coverScale",
+    )
+    val coverShadow by animateDpAsState(
+        targetValue = if (playing) 32.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+        label = "coverShadow",
+    )
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        CoverFill(
+            url = url,
+            placeholderUrl = t.album.picUrl,
+            shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
+            elevation = coverShadow,
+            shadowColor = Color.Black,
+            // Square in whichever of the width and the height is the less.
+            modifier = Modifier
+                .padding(horizontal = 4.dp, vertical = 8.dp)
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                }
+                .sharedElement(
+                    sharedContentState = rememberSharedContentState(key = "np-cover-${t.id}"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ -> spring(dampingRatio = 0.88f, stiffness = 340f) },
+                    clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(VinylDimens.HeroSleeveRadius)),
+                ),
+        )
+    }
+}
+
+@Composable
+private fun TitleRow(t: Track, accent: Color, onTapArtist: () -> Unit, onMenu: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                t.name,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (t.episode) t.album.name else t.artistNames,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClick = onTapArtist),
+            )
+        }
+        if (!t.episode) {
+            Spacer(Modifier.width(6.dp))
+            LikeButton(t, accent)
+        }
+        MoreButton(onMenu)
+    }
+}
+
+@Composable
+private fun Transport(p: Playback) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.prev() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.SkipPrevious, "上一首", tint = Color.White, modifier = Modifier.size(42.dp))
+        }
+        PlayButton(p, Modifier.size(68.dp), filled = false, tintOverride = Color.White, iconSize = 54.dp)
+        Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.next() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.SkipNext, "下一首", tint = Color.White, modifier = Modifier.size(42.dp))
         }
     }
 }

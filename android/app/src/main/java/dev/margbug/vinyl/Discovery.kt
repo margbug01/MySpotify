@@ -253,6 +253,7 @@ fun MadeForYouShelf(excludeDailyUri: String) {
 @Composable
 fun BrowseCategoriesSection() {
     val app = LocalApp.current
+    val across = columns()
     val key = "categories:${Vinyl.profile?.userId}"
     val r = remote(key) { json.decodeFromString(ListSerializer(Category.serializer()), io { Mobile.categories() }) }
 
@@ -263,14 +264,14 @@ fun BrowseCategoriesSection() {
                 Modifier.fillMaxWidth().padding(horizontal = VinylDimens.ScreenHorizontal),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                cats.chunked(2).forEach { pair ->
+                cats.chunked(across).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         pair.forEach { cat ->
                             BrowseCategoryTile(cat, Modifier.weight(1f)) {
                                 app.open(Page.Category(cat.id, cat.name))
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -333,6 +334,7 @@ private fun BrowseCategoryTile(cat: Category, modifier: Modifier, onClick: () ->
 @Composable
 fun CategoryDetailPage(uri: String, initialTitle: String = "") {
     val app = LocalApp.current
+    val across = columns()
     val vc = LocalVinylColors.current
     val key = "category:$uri:${Vinyl.profile?.userId}"
     val r = remote(key) { json.decodeFromString<CategoryPage>(io { Mobile.category(uri) }) }
@@ -349,7 +351,7 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "cat-hero") {
                     val topColor = accentWash?.copy(alpha = if (vc.dark) 0.34f else 0.14f) ?: vc.background
@@ -390,14 +392,14 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
                                 Modifier.fillMaxWidth().padding(horizontal = VinylDimens.ScreenHorizontal),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                shelf.tiles.chunked(2).forEach { pair ->
+                                shelf.tiles.chunked(across).forEach { pair ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         pair.forEach { t ->
                                             BrowseCategoryTile(t, Modifier.weight(1f)) {
                                                 app.open(Page.Category(t.id, t.name))
                                             }
                                         }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
                             }
@@ -419,6 +421,7 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
 @Composable
 fun HomeSectionPage(uri: String, title: String) {
     val app = LocalApp.current
+    val across = columns()
     val vc = LocalVinylColors.current
     val key = "section:$uri"
     val r = remote(key) { json.decodeFromString(ListSerializer(HomeItem.serializer()), io { Mobile.homeSection(uri) }) }
@@ -437,7 +440,7 @@ fun HomeSectionPage(uri: String, title: String) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = VinylDimens.FloatingDockHeight + 24.dp),
+                contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "sec-header") {
                     Column(
@@ -449,7 +452,7 @@ fun HomeSectionPage(uri: String, title: String) {
                         Text(title, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
                     }
                 }
-                val rows = itemsList.chunked(2)
+                val rows = itemsList.chunked(across)
                 itemsIndexed(rows, key = { idx, _ -> "sec-row:$idx" }) { _, pair ->
                     Row(
                         Modifier
@@ -460,7 +463,7 @@ fun HomeSectionPage(uri: String, title: String) {
                         pair.forEach { item ->
                             HomeItemGridCell(item, Modifier.weight(1f)) { open(item) }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(across - pair.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

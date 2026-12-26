@@ -1,5 +1,11 @@
 package dev.margbug.vinyl
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +100,13 @@ class AppState {
     var menu by mutableStateOf<Track?>(null)
     var addTo by mutableStateOf<Track?>(null)
 
+    // show opens p over the tab's own page, leaving what was open there.
+    fun show(t: Tab, p: Page) {
+        tab = t
+        stacks.getValue(t).clear()
+        open(p)
+    }
+
     fun open(p: Page) {
         nowPlaying = false
         settings = false
@@ -153,6 +166,9 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val shell = shellFor(screenWidth)
+
     // Another tab or page starts with the dock open.
     LaunchedEffect(app.tab, app.stacks.getValue(app.tab).size) { dock.open() }
 
@@ -174,7 +190,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
             Box(Modifier.fillMaxSize().background(vc.background)) {
                 // Main page stack recorded into backdropLayer ONLY for the sibling
                 // FloatingBottomDock outside this subtree (prevents RenderNode cycles).
-                Box(
+                Row(
                     Modifier
                         .fillMaxSize()
                         .drawWithContent {
@@ -182,8 +198,18 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                             drawLayer(backdropLayer)
                         }
                         .background(vc.background)
+                ) {
+                if (shell != Shell.Phone) SideNav(shell)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                         .nestedScroll(dock)
                 ) {
+                    CompositionLocalProvider(
+                        LocalContentWidth provides screenWidth - shell.sideWidth.value.toInt(),
+                        LocalDockHeight provides if (shell == Shell.Phone) VinylDimens.FloatingDockHeight else 80.dp,
+                    ) {
                     val stack = app.stacks.getValue(app.tab)
                     AnimatedContent(
                         targetState = Shown(app.tab, stack.size, stack.lastOrNull()),
@@ -219,6 +245,8 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                             }
                         }
                     }
+                    }
+                }
                 }
 
                 // Floating frosted MiniPlayer + 3-tab bar.
@@ -229,7 +257,24 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                     exit = fadeOut(tween(150)),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
-                    FloatingBottomDock(
+                    // Beside a sidebar the tabs are up there: a bar for the player alone,
+                    // which stays put, there being room enough under it.
+                    if (shell != Shell.Phone) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(start = shell.sideWidth + 16.dp, end = 16.dp, bottom = 10.dp),
+                        ) {
+                            MiniPlayer(
+                                p = Vinyl.playback,
+                                open = { app.nowPlaying = true },
+                                backdropLayer = backdropLayer,
+                                animatedVisibilityScope = this@AnimatedVisibility,
+                                bar = true,
+                            )
+                        }
+                    } else FloatingBottomDock(
                         playback = Vinyl.playback,
                         activeTab = app.tab,
                         folded = dock.folded,

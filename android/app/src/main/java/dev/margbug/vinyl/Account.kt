@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import androidx.compose.foundation.layout.widthIn
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -153,8 +154,10 @@ fun SettingsPage() {
 
     val groupedBg = if (vc.dark) vc.background else vc.surface
     Surface(Modifier.fillMaxSize(), color = groupedBg) {
+        Box(contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
+                .widthIn(max = 640.dp)
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -367,6 +370,7 @@ fun SettingsPage() {
             }
             Spacer(Modifier.height(36.dp))
         }
+    }
     }
 }
 
