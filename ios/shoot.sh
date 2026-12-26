@@ -19,6 +19,11 @@ crop question search 1204 569 191
 crop sun search 557 239 192
 crop tao search 773 239 192
 crop eason search 342 239 192
+crop hits category 342 291 193
+crop top category 773 291 193
+crop next category 1203 292 193
+crop rnb category 988 647 193
+crop mint category 1203 647 193
 xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios16.0-simulator Design.swift Motion.swift Player.swift Bar.swift -o "$APP/Design"
 cat > "$APP/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -32,6 +37,12 @@ cat > "$APP/Info.plist" <<'EOF'
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>MinimumOSVersion</key><string>16.0</string>
 <key>UILaunchScreen</key><dict/>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>
+<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string>
+<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
+</array>
 </dict></plist>
 EOF
 codesign -s - -f "$APP"

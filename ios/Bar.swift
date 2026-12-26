@@ -1,11 +1,33 @@
-// The bottom bar. Scrolled down it folds into one row: the current tab, the mini player, search.
-// From iOS 26 that is the system's own behaviour; before it, FloatingBar does the same.
+// The bars. In a window narrower than 600pt they are at the bottom: scrolled down, they fold into
+// one row (the current tab, the mini player, search). From iOS 26 that is the system's own behaviour;
+// before it, FloatingBar does the same. In a wider window the pages have a side bar beside them and a
+// play bar under them that stays put.
 import UIKit
 
+extension UIView {
+    /// The height iPadOS's window controls take at the top of a window that does not fill the screen.
+    var windowControls: CGFloat {
+        guard #available(iOS 26.0, *), let window else { return 0 }
+        return max(0, window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top - window.safeAreaInsets.top)
+    }
+}
+
+/// What a window of this width navigates with.
+enum Layout {
+    case phone, rail, sidebar
+    init(_ width: CGFloat) { self = width < 600 ? .phone : width < 1000 ? .rail : .sidebar }
+    var side: CGFloat { switch self { case .phone: 0; case .rail: 76; case .sidebar: 260 } }
+}
+
 final class Tabs: UITabBarController {
-    let mini = MiniPlayer()
+    private let folding = MiniPlayer(), docked = MiniPlayer(art: 44)
+    var minis: [MiniPlayer] { [folding, docked] }
+    /// The mini player on screen.
+    var mini: MiniPlayer { wide ? docked : folding }
+    private let playBar = capsule()
     private var floating: FloatingBar?
     private(set) var pages: [UINavigationController] = []
+    var wide = false { didSet { if wide != oldValue { arrangeBars() } } }
     // `-legacy 1` shows the pre-26 bar on a newer system.
     private var system: Bool {
         if #available(iOS 26.0, *) { return !UserDefaults.standard.bool(forKey: "legacy") }
@@ -25,7 +47,7 @@ final class Tabs: UITabBarController {
             // iOS 27 only sets search apart, as its own round button, when it is asked to.
             if #available(iOS 27.0, *) { prominentTabIdentifier = searchTab.identifier }
             tabBarMinimizeBehavior = .onScrollDown
-            bottomAccessory = UITabAccessory(contentView: mini)
+            bottomAccessory = UITabAccessory(contentView: folding)
         } else {
             for (page, item) in zip(pages, [("首页", "house.fill"), ("音乐库", "square.stack.fill"), ("搜索", "magnifyingglass")]) {
                 page.tabBarItem = UITabBarItem(title: item.0, image: UIImage(systemName: item.1), tag: 0)
@@ -33,6 +55,32 @@ final class Tabs: UITabBarController {
             viewControllers = pages
         }
     }
+
+    private func arrangeBars() {
+        if wide, playBar.superview == nil {
+            playBar.layer.cornerRadius = 26
+            docked.translatesAutoresizingMaskIntoConstraints = true
+            docked.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            docked.frame = playBar.contentView.bounds
+            playBar.contentView.addSubview(docked)
+            playBar.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(playBar)
+            NSLayoutConstraint.activate([
+                playBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+                playBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+                playBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+                playBar.heightAnchor.constraint(equalToConstant: 64),
+            ])
+        }
+        playBar.isHidden = !wide
+        floating?.isHidden = wide
+        // Our own bars stand in for the system's in a wide window, and before iOS 26 everywhere.
+        if #available(iOS 18.0, *) { setTabBarHidden(wide || !system, animated: false) }
+        if #available(iOS 26.0, *), system { bottomAccessory = wide ? nil : UITabAccessory(contentView: folding) }
+        pages.forEach { $0.additionalSafeAreaInsets.bottom = wide ? 80 : floating == nil ? 0 : 122 }
+    }
+
+    func show(_ song: Song, playing: Bool) { minis.forEach { $0.show(song, playing: playing) } }
 
     func select(_ i: Int) {
         selectedIndex = i
@@ -45,7 +93,7 @@ final class Tabs: UITabBarController {
         super.viewWillAppear(animated)
         guard !system, floating == nil else { return }
         tabBar.isHidden = true
-        let bar = FloatingBar(mini: mini)
+        let bar = FloatingBar(mini: folding)
         bar.select = { [weak self] in self?.select($0) }
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
@@ -54,7 +102,8 @@ final class Tabs: UITabBarController {
             bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor), bar.heightAnchor.constraint(equalToConstant: 118),
         ])
         floating = bar
-        pages.forEach { $0.additionalSafeAreaInsets.bottom = 122 }
+        bar.selected = selectedIndex
+        arrangeBars()
     }
 
     /// Pages report their scrolling; only the bar of our own needs it, the system watches by itself.
@@ -64,6 +113,101 @@ final class Tabs: UITabBarController {
         let top = s.contentOffset.y + s.adjustedContentInset.top
         if dy < -20, top > 40 { floating.collapsed = true }
         if dy > 20 || top <= 0 { floating.collapsed = false }
+    }
+}
+
+// MARK: - Side bar
+
+/// The navigation beside the pages: a rail of icons, or from 1000pt a column with the playlists under them.
+final class SideBar: UIView {
+    var tab: ((Int) -> Void)?, list: ((Playlist) -> Void)?
+    private var items: [(icon: UIImageView, title: UILabel)] = []
+    private var names: [UILabel] = []
+    private let nav = stack(.vertical, 4, [])
+    private let lists = Scroll()
+    private let heading = label("歌单", 13, .semibold, .secondaryLabel)
+    private var layout = Layout.phone
+    private var top: NSLayoutConstraint!
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        clipsToBounds = true
+        let rows = stack(.vertical, 2, playlists.map { p in
+            let name = label(p.name, 15)
+            names.append(name)
+            let row = stack(.horizontal, 12, [cover(p.cover, 36, radius: 6), name], align: .center)
+            fix(row, nil, 48)
+            return item(row, p.name) { [weak self] in self?.list?(p) }
+        })
+        for v in [nav, heading, lists, rows] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        lists.addSubview(rows)
+        for v in [nav, heading, lists] as [UIView] { addSubview(v) }
+        top = nav.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16)
+        NSLayoutConstraint.activate([
+            top,
+            nav.leadingAnchor.constraint(equalTo: leadingAnchor), nav.trailingAnchor.constraint(equalTo: trailingAnchor),
+            heading.topAnchor.constraint(equalTo: nav.bottomAnchor, constant: 20),
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            lists.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8), lists.bottomAnchor.constraint(equalTo: bottomAnchor),
+            lists.leadingAnchor.constraint(equalTo: leadingAnchor), lists.trailingAnchor.constraint(equalTo: trailingAnchor),
+            rows.topAnchor.constraint(equalTo: lists.contentLayoutGuide.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: lists.contentLayoutGuide.bottomAnchor, constant: -20),
+            rows.leadingAnchor.constraint(equalTo: lists.contentLayoutGuide.leadingAnchor, constant: 20),
+            rows.trailingAnchor.constraint(equalTo: lists.contentLayoutGuide.trailingAnchor, constant: -12),
+            rows.widthAnchor.constraint(equalTo: lists.frameLayoutGuide.widthAnchor, constant: -32),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func item(_ content: UIView, _ name: String, _ tap: @escaping () -> Void) -> Press {
+        let p = Press(content, tap: tap)
+        p.isAccessibilityElement = true
+        p.accessibilityLabel = name
+        p.accessibilityTraits = .button
+        return p
+    }
+
+    override func layoutSubviews() {
+        top.constant = 16 + windowControls
+        super.layoutSubviews()
+    }
+
+    /// Icons over small titles in the rail, icons beside them in the column.
+    func show(_ new: Layout) {
+        guard new != .phone, new != layout else { return }
+        layout = new
+        let rail = new == .rail
+        nav.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        items = []
+        for (i, (name, image)) in [("首页", "house.fill"), ("音乐库", "square.stack.fill"), ("搜索", "magnifyingglass")].enumerated() {
+            let icon = symbol(image, 21)
+            let title = label(name, rail ? 10 : 17, .semibold)
+            items.append((icon, title))
+            let content: UIView
+            if rail {
+                content = pad(stack(.vertical, 4, [icon, title], align: .center), 0, 9, 9)
+            } else {
+                fix(icon, 28)
+                let row = stack(.horizontal, 14, [icon, title, UIView()], align: .center)
+                fix(row, nil, 44)
+                content = pad(row, 20)
+            }
+            nav.addArrangedSubview(item(content, name) { [weak self] in self?.tab?(i) })
+        }
+        heading.isHidden = rail
+        lists.isHidden = rail
+    }
+
+    /// Lights the open playlist, or else the current tab.
+    func mark(_ tab: Int, _ name: String?) {
+        let open = layout == .sidebar ? playlists.firstIndex { $0.name == name } : nil
+        for (i, item) in items.enumerated() {
+            let on = i == tab && open == nil
+            item.icon.tintColor = on ? accent : .label
+            item.title.textColor = on ? accent : .label
+        }
+        for (i, label) in names.enumerated() { label.textColor = i == open ? accent : .label }
     }
 }
 

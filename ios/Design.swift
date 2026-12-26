@@ -19,6 +19,12 @@ let album: [Song] = [
 ].map { Song(title: $0.0, artist: "陳奕迅", cover: "wgo", time: $0.1) }
 let playing = album[4]
 
+struct Playlist { let name, cover: String }
+let playlists = [
+    ("每周新发现", "duo"), ("Daily Mix 1", "canto"), ("Daily Mix 2", "stranger"), ("廣東精選", "admit"),
+    ("通勤路上", "hits"), ("睡前", "rnb"), ("K 歌金曲", "top"), ("周末放空", "mint"),
+].map { Playlist(name: $0.0, cover: $0.1) }
+
 // MARK: - Small builders
 
 func label(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight = .regular, _ color: UIColor = .label, lines: Int = 1) -> UILabel {
@@ -89,37 +95,73 @@ func sectionTitle(_ text: String, chevron: Bool = true) -> UIView {
     return pad(stack(.horizontal, 6, views, align: .center))
 }
 
-func shelf(_ cards: [UIView], spacing: CGFloat = 12) -> UIScrollView {
-    let scroll = Scroll()
-    scroll.clipsToBounds = false
-    scroll.showsHorizontalScrollIndicator = false
-    let row = stack(.horizontal, spacing, cards, align: .top)
-    row.translatesAutoresizingMaskIntoConstraints = false
-    scroll.addSubview(row)
-    NSLayoutConstraint.activate([
-        row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-        row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-        row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
-        row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
-        row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
-    ])
-    return scroll
-}
+/// A row of cards to swipe along: 150pt on a phone, in a wider window as wide as the columns of a grid.
+final class Shelf: Scroll {
+    private var widths: [NSLayoutConstraint] = []
 
-func card(_ image: String, _ title: String, _ sub: String, side: CGFloat = 150, round: Bool = false) -> UIView {
-    let s = stack(.vertical, 6, [cover(image, side, radius: round ? side / 2 : 10), label(title, 14, .semibold), label(sub, 12, .regular, .secondaryLabel)])
-    s.arrangedSubviews[1].widthAnchor.constraint(equalToConstant: side).isActive = true
-    if round { s.alignment = .center }
-    return Press(s)
-}
-
-func grid(_ cells: [UIView], spacing: CGFloat) -> UIView {
-    let rows = stride(from: 0, to: cells.count, by: 2).map { i -> UIView in
-        let r = stack(.horizontal, spacing, [cells[i], i + 1 < cells.count ? cells[i + 1] : UIView()], align: .top)
-        r.distribution = .fillEqually
-        return r
+    init(_ items: [(image: String, title: String, sub: String)]) {
+        super.init(frame: .zero)
+        clipsToBounds = false
+        showsHorizontalScrollIndicator = false
+        let row = stack(.horizontal, 12, items.map { item in
+            let card = stack(.vertical, 6, [cover(item.image, nil, radius: 10), label(item.title, 14, .semibold), label(item.sub, 12, .regular, .secondaryLabel)])
+            widths.append(card.widthAnchor.constraint(equalToConstant: 150))
+            return Press(card)
+        }, align: .top)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate(widths + [
+            row.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor),
+            row.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: contentLayoutGuide.leadingAnchor, constant: 20),
+            row.trailingAnchor.constraint(equalTo: contentLayoutGuide.trailingAnchor, constant: -20),
+            row.heightAnchor.constraint(equalTo: frameLayoutGuide.heightAnchor),
+        ])
     }
-    return pad(stack(.vertical, spacing, rows))
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        let room = bounds.width - 40
+        let n = floor((room + 12) / 182)
+        let side = bounds.width < 600 ? 150 : floor((room - (n - 1) * 12) / n)
+        if widths.first?.constant != side { widths.forEach { $0.constant = side } }
+        super.layoutSubviews()
+    }
+}
+
+/// Cells in equal columns, as many as fit with none narrower than `min`. A phone's width gets `few`.
+final class Grid: UIStackView {
+    private let cells: [UIView]
+    private let across, min: CGFloat
+    private let few, most: Int
+    private var columns = 0
+    var changed: ((Int) -> Void)?
+
+    init(_ cells: [UIView], spacing: CGFloat, across: CGFloat? = nil, min: CGFloat = 170, few: Int = 2, most: Int = 6) {
+        self.cells = cells; self.across = across ?? spacing; self.min = min; self.few = few; self.most = most
+        super.init(frame: .zero)
+        axis = .vertical
+        self.spacing = spacing
+        arrange(few)
+    }
+    required init(coder: NSCoder) { fatalError() }
+
+    private func arrange(_ n: Int) {
+        guard n != columns else { return }
+        columns = n
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for i in stride(from: 0, to: cells.count, by: n) {
+            let row = stack(.horizontal, across, (i..<i + n).map { $0 < cells.count ? cells[$0] : UIView() }, align: .top)
+            row.distribution = .fillEqually
+            addArrangedSubview(row)
+        }
+        changed?(n)
+    }
+
+    override func layoutSubviews() {
+        arrange(bounds.width < 560 ? few : Swift.max(few, Swift.min(most, Int((bounds.width + across) / (min + across)))))
+        super.layoutSubviews()
+    }
 }
 
 func trackRow(_ s: Song, number: Int? = nil, showCover: Bool = true, current: Bool = false, trailing: String = "ellipsis", onDark: Bool = false) -> UIView {
@@ -172,7 +214,16 @@ func header(_ title: String, _ trailing: UIView) -> UIView {
     pad(stack(.horizontal, 12, [label(title, 32, .bold), UIView(), trailing], align: .center))
 }
 
-// A vertically scrolling page. A root page draws its own title row and, once scrolled, a small blurred bar.
+/// A row that says how wide it is each time it is laid out.
+final class Sized: UIStackView {
+    var resized: ((CGFloat) -> Void)?
+    override func layoutSubviews() {
+        resized?(bounds.width)
+        super.layoutSubviews()
+    }
+}
+
+// A vertically scrolling page. A root page draws its own title row and, once scrolled, covers the status bar.
 class Page: UIViewController, UIScrollViewDelegate {
     var headerTitle: String? { nil }
     let bar = UIView()
@@ -272,15 +323,31 @@ final class Home: Page {
             label("陳奕迅、方大同、陶喆 等", 13, .regular, UIColor(white: 1, alpha: 0.7)),
             UIView(), stack(.horizontal, 0, [button(play, "播放", "play.fill", pt: 12), UIView()]),
         ])
-        let art = cover("stranger", 132, radius: 10)
+        let art = cover("stranger", nil, radius: 10)
         art.transform = CGAffineTransform(rotationAngle: 0.07)
-        let h = stack(.horizontal, 12, [info, art], align: .fill)
+        // A wide window has room for two more covers beside the one.
+        let more = [("canto", -0.05), ("duo", 0.03)].map { name, turn in
+            let v = cover(name, nil, radius: 10)
+            v.transform = CGAffineTransform(rotationAngle: turn)
+            return v
+        }
+        let h = Sized(arrangedSubviews: [info] + more + [art])
+        h.spacing = 12
         h.translatesAutoresizingMaskIntoConstraints = false
         hero.addSubview(h)
         NSLayoutConstraint.activate([
             h.topAnchor.constraint(equalTo: hero.topAnchor, constant: 18), h.bottomAnchor.constraint(equalTo: hero.bottomAnchor, constant: -18),
             h.leadingAnchor.constraint(equalTo: hero.leadingAnchor, constant: 18), h.trailingAnchor.constraint(equalTo: hero.trailingAnchor, constant: -14),
         ])
+        let sides = (more + [art]).map { $0.widthAnchor.constraint(equalToConstant: 132) }
+        NSLayoutConstraint.activate(sides)
+        h.resized = { width in
+            let wide = width >= 560
+            // Only on a change: a stack view counts repeated hides and then wants as many shows.
+            more.forEach { if $0.isHidden == wide { $0.isHidden = !wide } }
+            sides.forEach { $0.constant = wide ? 156 : 132 }
+        }
+        h.resized?(0)
         let heroPress = Press(hero)
         heroPress.depth = 0.97
         add(pad(heroPress))
@@ -302,12 +369,18 @@ final class Home: Page {
             tile.clipsToBounds = true
             return Press(tile) { [weak self] in self?.openAlbum() }
         }
-        add(grid(shortcuts, spacing: 8))
+        add(pad(Grid(shortcuts, spacing: 8, most: 4)))
 
         add(sectionTitle("为你打造"))
-        add(shelf([card("duo", "每周新发现", "每周一更新"), card("canto", "Daily Mix 1", "陳奕迅、方大同"), card("stranger", "Daily Mix 2", "孫燕姿、蔡健雅")]))
+        add(Shelf([
+            ("duo", "每周新发现", "每周一更新"), ("canto", "Daily Mix 1", "陳奕迅、方大同"), ("stranger", "Daily Mix 2", "孫燕姿、蔡健雅"),
+            ("hits", "Daily Mix 3", "孫燕姿、陶喆"), ("top", "发现新歌", "为你推荐"), ("next", "年度回顾", "你的 2026"),
+        ]))
         add(sectionTitle("最近播放"))
-        add(shelf([card("wgo", "What's Going On...?", "陳奕迅"), card("question", "?", "陳奕迅"), card("duo", "DUO 演唱会", "陳奕迅")]))
+        add(Shelf([
+            ("wgo", "What's Going On...?", "陳奕迅"), ("question", "?", "陳奕迅"), ("duo", "DUO 演唱会", "陳奕迅"),
+            ("admit", "認了吧", "陳奕迅"), ("canto", "廣東精選", "陳奕迅"), ("rnb", "Groovin' R&B", "Spotify"),
+        ]))
     }
 }
 
@@ -318,17 +391,24 @@ final class Library: Page {
     override func build() {
         add(header("音乐库", circle(nil, "plus")))
         let rows = [("music.note.list", "歌单", "12"), ("music.mic", "艺人", "6"), ("square.stack", "专辑", "9"), ("heart", "喜欢的歌曲", "238"), ("antenna.radiowaves.left.and.right", "播客", "3")]
-        let list = stack(.vertical, 0, rows.enumerated().map { i, r in
+        var lines: [UIView] = []
+        let list = Grid(rows.map { r in
             let icon = symbol(r.0, 20, accent, .medium); fix(icon, 30)
             let row = stack(.horizontal, 14, [icon, label(r.1, 20), UIView(), label(r.2, 15, .regular, .secondaryLabel), symbol("chevron.right", 13, .tertiaryLabel)], align: .center)
             fix(row, nil, 52)
             let line = UIView(); line.backgroundColor = .separator; fix(line, nil, 1 / 3)
-            return i == rows.count - 1 ? row : stack(.vertical, 0, [row, pad(line, 22)])
-        })
+            lines.append(pad(line, 22))
+            return stack(.vertical, 0, [row, lines[lines.count - 1]])
+        }, spacing: 0, across: 24, min: 280, few: 1)
+        // One under the other, the last row needs no line.
+        list.changed = { if let last = lines.last, last.isHidden != ($0 == 1) { last.isHidden = $0 == 1 } }
+        list.changed?(1)
         add(pad(list))
         add(sectionTitle("最近添加", chevron: false))
-        let items = [("wgo", "What's Going On...?", "专辑 · 陳奕迅"), ("admit", "認了吧", "专辑 · 陳奕迅"), ("stranger", "Stranger Under My Skin", "专辑 · 陳奕迅"), ("canto", "廣東精選", "专辑 · 陳奕迅")]
-        add(grid(items.map { item in Press(stack(.vertical, 5, [cover(item.0, nil, radius: 10), label(item.1, 14, .semibold), label(item.2, 12, .regular, .secondaryLabel)])) { [weak self] in self?.openAlbum() } }, spacing: 14))
+        let items = [("wgo", "What's Going On...?"), ("admit", "認了吧"), ("stranger", "Stranger Under My Skin"), ("canto", "廣東精選"), ("question", "?"), ("duo", "DUO 演唱会")]
+            .map { ($0.0, $0.1, "专辑 · 陳奕迅") }
+            + [("hits", "Hot Hits Japan"), ("top", "Today's Top Hits"), ("rnb", "Groovin' R&B"), ("mint", "mint")].map { ($0.0, $0.1, "歌单 · Spotify") }
+        add(pad(Grid(items.map { item in Press(stack(.vertical, 5, [cover(item.0, nil, radius: 10), label(item.1, 14, .semibold), label(item.2, 12, .regular, .secondaryLabel)])) { [weak self] in self?.openAlbum() } }, spacing: 14)))
     }
 }
 
@@ -348,7 +428,7 @@ final class Search: Page {
             ("华语流行", 0x35506B, "wgo"), ("流行", 0x477D95, "admit"), ("排行榜", 0x8D67AB, "duo"), ("嘻哈", 0x4A4E5A, "canto"),
             ("情绪", 0x6B5B95, "stranger"), ("驾车", 0x2D46B9, "wgo"),
         ]
-        add(grid(cats.map { name, rgb, img in
+        add(pad(Grid(cats.map { name, rgb, img in
             let tile = UIView()
             tile.backgroundColor = UIColor(rgb: rgb)
             tile.layer.cornerRadius = 12
@@ -364,16 +444,32 @@ final class Search: Page {
                 art.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 8), art.bottomAnchor.constraint(equalTo: tile.bottomAnchor, constant: 8),
             ])
             return Press(tile)
-        }, spacing: 12))
+        }, spacing: 12)))
     }
 }
 
 // MARK: - Album
 
+/// An album, or a playlist from the side bar. In a wide window held sideways the cover and the
+/// buttons stay on the left and only the tracks scroll.
 final class Album: Page {
-    private var art = UIView()
+    let list: Playlist?
+    private let art: UIImageView
+    private var artSide: NSLayoutConstraint!
+    private var head = UIStackView()
+    private var beside = false
     private let dock = UIButton()
     private var docked = false
+    private let barTitle: UILabel
+
+    init(_ list: Playlist? = nil) {
+        self.list = list
+        art = cover(list?.cover ?? "wgo", nil, radius: 12)
+        barTitle = label(list?.name ?? "What's Going On...?", 16, .semibold)
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
     private func float(_ show: Bool) {
         guard show != docked else { return }
         docked = show
@@ -382,10 +478,10 @@ final class Album: Page {
             self.dock.transform = show ? .identity : CGAffineTransform(translationX: 0, y: 14).scaledBy(x: 0.4, y: 0.4)
         }
     }
-    private let barTitle = label("What's Going On...?", 16, .semibold)
     override func scrollViewDidScroll(_ s: UIScrollView) {
         super.scrollViewDidScroll(s)
-        let y = s.contentOffset.y + s.adjustedContentInset.top
+        // Beside the tracks the cover and buttons never leave, so nothing has to stand in for them.
+        let y = beside ? 0 : s.contentOffset.y + s.adjustedContentInset.top
         let p = min(1, max(0, y / 232))
         let scale = y < 0 ? 1 - y / 460 : 1 - 0.4 * p
         art.transform = CGAffineTransform(translationX: 0, y: y < 0 ? y / 2 : 116 * (1 - scale)).scaledBy(x: scale, y: scale)
@@ -393,8 +489,48 @@ final class Album: Page {
         barTitle.alpha = min(1, max(0, (y - 230) / 40))
         float(y > 330)
     }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let window = view.window?.bounds.size ?? view.bounds.size
+        let now = window.width > window.height && view.bounds.width >= 700 && view.bounds.height >= 600
+        // The cover sits between the bar's two buttons instead of under them; a column of its own starts below the bar.
+        let top = now ? 0 : -(navigationController?.navigationBar.frame.height ?? 44)
+        if additionalSafeAreaInsets.top != top { additionalSafeAreaInsets.top = top }
+        if now != beside { place(beside: now) }
+        artSide.constant = beside ? min(280, view.bounds.height - 420) : 232
+        let left: CGFloat = beside ? 340 : 0
+        scroll.frame = CGRect(x: left, y: 0, width: view.bounds.width - left, height: view.bounds.height)
+    }
+
+    private func place(beside new: Bool) {
+        beside = new
+        head.removeFromSuperview()
+        if beside {
+            view.addSubview(head)
+            NSLayoutConstraint.activate([
+                head.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+                head.leadingAnchor.constraint(equalTo: view.leadingAnchor), head.widthAnchor.constraint(equalToConstant: 340),
+            ])
+        } else {
+            content.insertArrangedSubview(head, at: 0)
+        }
+        scrollViewDidScroll(scroll)
+    }
+
+    private var songs: [Song] {
+        guard let list, let start = playlists.firstIndex(where: { $0.name == list.name }) else { return album }
+        let covers = playlists.map(\.cover)
+        return album.indices.map { i in
+            let song = album[(i + start) % album.count]
+            return Song(title: song.title, artist: song.artist, cover: covers[(i + start) % covers.count], time: song.time)
+        }
+    }
+
     override func build() {
         scroll.delegate = self
+        // The frame is set by hand, to leave the left column free.
+        scroll.autoresizingMask = []
         barTitle.alpha = 0
         navigationItem.titleView = barTitle
         let clear = UINavigationBarAppearance(), solid = UINavigationBarAppearance()
@@ -406,20 +542,26 @@ final class Album: Page {
         navigationItem.compactAppearance = solid
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: [UIAction(title: "分享") { _ in }]))
-        // The cover sits between the bar's two buttons instead of under them.
-        additionalSafeAreaInsets.top = -(navigationController?.navigationBar.frame.height ?? 44)
-        art = cover("wgo", 232, radius: 12)
-        let by = label("陳奕迅", 19, .medium, accent)
-        let header = stack(.vertical, 4, [art, label("What's Going On...?", 23, .bold), by, label("专辑 · 2006 · 10 首歌曲", 12, .medium, .secondaryLabel)], align: .center)
+        artSide = art.widthAnchor.constraint(equalToConstant: 232)
+        artSide.isActive = true
+        let by = label(list == nil ? "陳奕迅" : "为你打造", 19, .medium, accent)
+        let header = stack(.vertical, 4, [art, label(barTitle.text ?? "", 23, .bold), by, label(list == nil ? "专辑 · 2006 · 10 首歌曲" : "歌单 · 10 首歌曲", 12, .medium, .secondaryLabel)], align: .center)
         header.setCustomSpacing(18, after: art)
-        add(pad(header))
         var main = UIButton.Configuration.filled(); main.cornerStyle = .capsule; main.buttonSize = .large; main.baseForegroundColor = onAccent
         var alt = UIButton.Configuration.gray(); alt.cornerStyle = .capsule; alt.buttonSize = .large; alt.baseForegroundColor = accent
+        // Tight at the sides, so that both titles keep to one line in the narrow left column.
+        for c in [\UIButton.Configuration.contentInsets.leading, \.contentInsets.trailing] { main[keyPath: c] = 8; alt[keyPath: c] = 8 }
         let both = stack(.horizontal, 12, [button(main, "播放", "play.fill"), button(alt, "随机播放", "shuffle")])
         both.distribution = .fillEqually
         let saved = icon("checkmark.circle.fill", 28, accent)
         let buttons = stack(.horizontal, 12, [both, saved], align: .center)
-        add(pad(buttons))
+        // As wide as the page on a phone, no wider than this on a larger screen.
+        let row = stack(.vertical, 0, [buttons], align: .center)
+        let full = buttons.widthAnchor.constraint(equalTo: row.widthAnchor)
+        full.priority = .defaultHigh
+        NSLayoutConstraint.activate([full, buttons.widthAnchor.constraint(lessThanOrEqualToConstant: 440)])
+        head = stack(.vertical, 14, [pad(header), pad(row)])
+        add(head)
         var c = UIButton.Configuration.filled()
         c.cornerStyle = .capsule
         c.baseForegroundColor = onAccent
@@ -438,16 +580,21 @@ final class Album: Page {
             // Just under the bar. The safe area was pulled up beneath it, hence the offset.
             dock.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 62),
         ])
-        add(stack(.vertical, 0, album.enumerated().map { let p = Press(trackRow($1, number: $0 + 1, showCover: false, current: $0 == 4)); p.depth = 0.97; return p }))
+        add(stack(.vertical, 0, songs.enumerated().map { i, song in
+            let p = Press(trackRow(song, number: list == nil ? i + 1 : nil, showCover: list != nil, current: song.title == playing.title))
+            p.depth = 0.97
+            return p
+        }))
+        guard list == nil else { return }
         add(sectionTitle("陳奕迅的更多专辑"))
-        add(shelf([card("admit", "認了吧", "2007"), card("stranger", "Stranger Under My Skin", "2010"), card("question", "?", "2011")]))
+        add(Shelf([("admit", "認了吧", "2007"), ("stranger", "Stranger Under My Skin", "2010"), ("question", "?", "2011")]))
     }
 }
 
-// MARK: - Mini player (the tab bar's bottom accessory)
+// MARK: - Mini player (the tab bar's bottom accessory, or the play bar of a wide window)
 
 final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
-    let art = cover(playing.cover, 32, radius: 7)
+    let art: UIImageView
     private let title = label(playing.title, 14, .semibold), artist = label(playing.artist, 11, .regular, .secondaryLabel)
     private let state = symbol("pause.fill", 19)
     var open: (() -> Void)?, toggle: (() -> Void)?, forward: (() -> Void)?
@@ -456,8 +603,13 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         skipButton?.isHidden = bounds.width < 290
     }
-    init() {
+    init(art side: CGFloat = 32) {
+        art = cover(playing.cover, side, radius: 7)
         super.init(frame: .zero)
+        if side > 32 {
+            title.font = .systemFont(ofSize: 15, weight: .semibold)
+            artist.font = .systemFont(ofSize: 12)
+        }
         let play = Press(state) { [weak self] in self?.toggle?() }
         let forward = Press(symbol("forward.fill", 17)) { [weak self] in self?.forward?() }
         for button in [play, forward] { button.depth = 0.75; fix(button, 36, 40) }

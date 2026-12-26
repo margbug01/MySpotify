@@ -16,10 +16,13 @@ private func mix(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect {
 
 // MARK: - Root: the pages, and the player over them
 
-final class Root: UIViewController {
+final class Root: UIViewController, UINavigationControllerDelegate {
     let tabs: Tabs
     let player = Player()
     private let dim = UIView()
+    /// The side bar and the pages: what sinks back under the player.
+    let shell = UIView()
+    private let side = SideBar()
     var playerShown = false { didSet { setNeedsStatusBarAppearanceUpdate() } }
     override var preferredStatusBarStyle: UIStatusBarStyle { playerShown ? .lightContent : .default }
 
@@ -32,30 +35,87 @@ final class Root: UIViewController {
         dim.backgroundColor = .black
         dim.alpha = 0
         dim.isUserInteractionEnabled = false
-        for child in [tabs, player] as [UIViewController] {
-            addChild(child)
-            child.view.frame = view.bounds
-            child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(child.view)
-            child.didMove(toParent: self)
-        }
+        shell.layer.cornerCurve = .continuous
+        view.addSubview(shell)
+        shell.addSubview(side)
+        // The pages are drawn for a phone's traits at every width: on an iPad the system would
+        // otherwise move its tab bar to the top.
+        addChild(tabs)
+        if #available(iOS 17.0, *) { tabs.traitOverrides.horizontalSizeClass = .compact }
+        else { setOverrideTraitCollection(UITraitCollection(horizontalSizeClass: .compact), forChild: tabs) }
+        shell.addSubview(tabs.view)
+        tabs.didMove(toParent: self)
+        addChild(player)
+        player.view.frame = view.bounds
+        player.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(player.view)
+        player.didMove(toParent: self)
         view.insertSubview(dim, belowSubview: player.view)
         dim.frame = view.bounds
         dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         player.view.isHidden = true
         player.root = self
-        tabs.mini.open = { [weak self] in self?.player.show() }
-        tabs.mini.toggle = { [weak self] in self?.player.miniToggle() }
-        tabs.mini.forward = { [weak self] in self?.player.miniNext() }
+        for mini in tabs.minis {
+            mini.open = { [weak self] in self?.player.show() }
+            mini.toggle = { [weak self] in self?.player.miniToggle() }
+            mini.forward = { [weak self] in self?.player.miniNext() }
+        }
+        side.tab = { [weak self] in self?.go($0) }
+        side.list = { [weak self] in self?.open($0) }
+        tabs.pages.forEach { $0.delegate = self }
     }
+
+    // The window's width picks the navigation, whatever the device: it changes with rotation and split screen.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size, layout = Layout(size.width)
+        // Bounds and centre, not the frame: the shell is scaled while the player is up.
+        shell.bounds = view.bounds
+        shell.center = CGPoint(x: size.width / 2, y: size.height / 2)
+        side.isHidden = layout == .phone
+        side.frame = CGRect(x: 0, y: 0, width: layout.side, height: size.height)
+        tabs.view.frame = CGRect(x: layout.side, y: 0, width: size.width - layout.side, height: size.height)
+        tabs.wide = layout != .phone
+        side.show(layout)
+        // In a narrow window the window controls sit on the pages' own titles.
+        tabs.additionalSafeAreaInsets.top = layout == .phone ? view.windowControls : 0
+        mark()
+    }
+
+    /// A tab picked in the side bar; picked again, it goes back to its first page.
+    private func go(_ i: Int) {
+        let again = tabs.selectedIndex == i
+        UIView.transition(with: tabs.view, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            if again { self.tabs.pages[i].popToRootViewController(animated: false) } else { self.tabs.select(i) }
+        }
+        mark()
+    }
+
+    /// A playlist picked in the side bar opens in the library.
+    private func open(_ list: Playlist) {
+        let library = tabs.pages[1]
+        UIView.transition(with: tabs.view, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            library.setViewControllers([library.viewControllers[0], Album(list)], animated: false)
+            self.tabs.select(1)
+        }
+        mark()
+    }
+
+    private func mark() {
+        let i = tabs.selectedIndex
+        guard tabs.pages.indices.contains(i) else { return }
+        side.mark(i, (tabs.pages[i].topViewController as? Album)?.list?.name)
+    }
+
+    func navigationController(_ nav: UINavigationController, didShow page: UIViewController, animated: Bool) { mark() }
 
     /// The pages sink back as the player comes up: p is 0 closed, 1 open.
     func sink(_ p: CGFloat) {
         dim.alpha = 0.45 * p
         let s = 1 - 0.07 * p
-        tabs.view.transform = CGAffineTransform(scaleX: s, y: s)
-        tabs.view.layer.cornerRadius = 44 * p
-        tabs.view.clipsToBounds = p > 0
+        shell.transform = CGAffineTransform(scaleX: s, y: s)
+        shell.layer.cornerRadius = (traitCollection.userInterfaceIdiom == .pad ? 18 : 44) * p
+        shell.clipsToBounds = p > 0
     }
 }
 
@@ -65,6 +125,13 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     enum Mode { case cover, lyrics, queue }
     weak var root: Root!
     private(set) var mode = Mode.cover
+    /// A wide screen held sideways: cover and controls on the left, lyrics or queue beside them.
+    private var split: Bool { view.bounds.width >= 900 && view.bounds.width > view.bounds.height }
+    /// What is on screen: beside the cover there is always one of the two lists.
+    private var shown: Mode { split && mode == .cover ? .lyrics : mode }
+    private var upright: [NSLayoutConstraint] = [], sideways: [NSLayoutConstraint] = []
+    private var grabTop: NSLayoutConstraint!, controlsBottom: NSLayoutConstraint!
+    private var laid = CGSize.zero
     private var isPlaying = true
     private var index = 0
     private var progress: CGFloat = 0
@@ -102,9 +169,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
                 self.content.layoutIfNeeded()
             }
         }
-        guard !away, mode == .lyrics else { return }
+        guard !away, !split, mode == .lyrics else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.mode == .lyrics, self.isPlaying, !self.view.isHidden else { return }
+            guard let self, !self.split, self.mode == .lyrics, self.isPlaying, !self.view.isHidden else { return }
             self.tuck(true)
         }
         idle = work
@@ -167,6 +234,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         if #available(iOS 26.0, *) { slider.sliderStyle = .thumbless } else { slider.setThumbImage(UIImage(), for: .normal) }
         let times = stack(.horizontal, 0, [elapsed, UIView(), left])
         func transport(_ v: UIView, _ tap: @escaping () -> Void) -> Press {
+            // A symbol that hugs hard would make the whole column only as wide as the three of them.
+            v.setContentHuggingPriority(.defaultLow, for: .horizontal)
             let p = Press(v, tap: tap); p.depth = 0.8; return p
         }
         let buttons = stack(.horizontal, 0, [
@@ -176,8 +245,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         ])
         buttons.distribution = .fillEqually
         let lyricsToggle = toggle("quote.bubble", 21), queueToggle = toggle("list.bullet", 21)
-        lyricsToggle.tap = { [weak self] in self?.show(mode: self?.mode == .lyrics ? .cover : .lyrics) }
-        queueToggle.tap = { [weak self] in self?.show(mode: self?.mode == .queue ? .cover : .queue) }
+        lyricsToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .lyrics && !$0.split ? .cover : .lyrics) } }
+        queueToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .queue && !$0.split ? .cover : .queue) } }
         let tools = stack(.horizontal, 0, [lyricsToggle, icon("airplayaudio", 21, dimText), queueToggle])
         tools.distribution = .equalSpacing
         let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 26)])
@@ -187,17 +256,21 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
-        // bigSlot is the largest square that fits above the title.
-        let stage = UILayoutGuide()
+        // bigSlot is the largest square that fits above the title. The column holding it and the
+        // controls is as wide as the screen up to 480, or the left half of a wide one.
+        let stage = UILayoutGuide(), column = UILayoutGuide()
         content.addLayoutGuide(stage)
+        content.addLayoutGuide(column)
         let wide = bigSlot.widthAnchor.constraint(equalTo: stage.widthAnchor)
         wide.priority = .defaultHigh
+        grabTop = grab.topAnchor.constraint(equalTo: content.topAnchor)
+        controlsBottom = controls.bottomAnchor.constraint(equalTo: content.bottomAnchor)
         NSLayoutConstraint.activate([
-            grab.topAnchor.constraint(equalTo: content.topAnchor, constant: view.safeAreaInsets.top + 4), grab.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            grabTop, grab.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             grab.widthAnchor.constraint(equalToConstant: 40), grab.heightAnchor.constraint(equalToConstant: 5),
-            controls.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
-            controls.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
-            controls.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -max(view.safeAreaInsets.bottom, 12) - 4),
+            controls.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            controls.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            controlsBottom,
             nameRow.leadingAnchor.constraint(equalTo: controls.leadingAnchor), nameRow.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             nameRow.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -18),
             stage.topAnchor.constraint(equalTo: grab.bottomAnchor, constant: 16), stage.bottomAnchor.constraint(equalTo: nameRow.topAnchor, constant: -16),
@@ -211,14 +284,28 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         controlsView = controls
         lyricsAbove = lyrics.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -16)
         lyricsFull = lyrics.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)
-        lyricsAbove.isActive = true
         lyrics.tapped = { [weak self] in self?.tuck(false) }
-        queuePane.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -16).isActive = true
+
+        let full = column.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -56)
+        let half = column.widthAnchor.constraint(equalTo: content.widthAnchor, multiplier: 0.5, constant: -96)
+        full.priority = .init(999)
+        half.priority = .init(999)
+        upright = [full, column.widthAnchor.constraint(lessThanOrEqualToConstant: 480), column.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                   queuePane.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -16)]
+        sideways = [half, column.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
+                    NSLayoutConstraint(item: column, attribute: .centerX, relatedBy: .equal, toItem: content, attribute: .centerX, multiplier: 0.52, constant: 0),
+                    queuePane.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
+                    lyrics.bottomAnchor.constraint(equalTo: controls.bottomAnchor)]
         for pane in [lyrics, queuePane] as [UIView] {
-            NSLayoutConstraint.activate([
+            upright += [
                 pane.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 18),
                 pane.leadingAnchor.constraint(equalTo: controls.leadingAnchor), pane.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            ])
+            ]
+            sideways += [
+                pane.topAnchor.constraint(equalTo: grab.bottomAnchor, constant: 40),
+                pane.leadingAnchor.constraint(equalTo: content.centerXAnchor, constant: 24),
+                pane.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -56),
+            ]
         }
 
         artShadow.layer.shadowOpacity = 0.45
@@ -236,7 +323,43 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(pan)
         load()
         clock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    /// Picks the constraints for the screen's shape and lays the content out in it.
+    private func place() {
+        laid = view.bounds.size
+        if split, tucked { tuck(false) }
+        NSLayoutConstraint.deactivate((split ? upright : sideways) + [lyricsAbove, lyricsFull])
+        NSLayoutConstraint.activate(split ? sideways : upright)
+        if !split { (tucked ? lyricsFull : lyricsAbove).isActive = true }
+        grabTop.constant = view.safeAreaInsets.top + view.windowControls + 4
+        controlsBottom.constant = -max(view.safeAreaInsets.bottom, 12) - 4
+        content.bounds.size = view.bounds.size
+        content.layoutIfNeeded()
+        toggles["quote.bubble"]?.set(shown == .lyrics)
+        toggles["list.bullet"]?.set(shown == .queue)
         applyMode()
+    }
+
+    /// Where the mini player on screen is: it moves, and changes, with the window.
+    private func measure() {
+        root.shell.transform = .identity
+        root.view.layoutIfNeeded()
+        let mini = root.tabs.mini
+        mini.superview?.layoutIfNeeded()
+        miniFrame = (mini.superview ?? mini).convert((mini.superview ?? mini).bounds, to: view)
+        miniArtFrame = mini.art.convert(mini.art.bounds, to: view)
+        root.tabs.minis.forEach { $0.art.alpha = view.isHidden ? 1 : 0 }
+    }
+
+    // Rotated or resized while open.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard built, !view.isHidden, view.bounds.size != laid else { return }
+        measure()
+        place()
+        apply(progress)
+        lyrics.running = shown == .lyrics && isPlaying
     }
 
     private var song: Song { queue[index] }
@@ -276,15 +399,16 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private var fullFrame: CGRect { view.bounds }
 
     /// The open player's corners follow the screen's: round where the display is, square where it is not.
-    private var screenRadius: CGFloat { view.safeAreaInsets.bottom > 0 ? 55 : 0 }
+    private var screenRadius: CGFloat { view.safeAreaInsets.bottom > 0 ? traitCollection.userInterfaceIdiom == .pad ? 18 : 55 : 0 }
 
     /// Where the cover rests when open, in this view: smaller while paused.
     private var artTarget: CGRect {
-        let slot = mode == .cover ? bigSlot : smallSlot
+        let small = !split && mode != .cover
+        let slot = small ? smallSlot : bigSlot
         // The header slides in from below: measure where it will rest, not where it is.
         var r = slot.convert(slot.bounds, to: content).offsetBy(dx: fullFrame.minX, dy: fullFrame.minY)
         if slot === smallSlot { r.origin.y -= headerRow.transform.ty }
-        guard mode == .cover, !isPlaying else { return r }
+        guard !small, !isPlaying else { return r }
         return r.insetBy(dx: r.width * 0.09, dy: r.height * 0.09)
     }
 
@@ -299,7 +423,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         content.alpha = min(1, max(0, (p - 0.3) / 0.6))
         artShadow.frame = mix(miniArtFrame, artTarget, p)
         art.frame = artShadow.bounds
-        art.layer.cornerRadius = mix(7, mode == .cover ? 14 : 8, p)
+        art.layer.cornerRadius = mix(7, split || mode == .cover ? 14 : 8, p)
         artShadow.layer.shadowOpacity = Float(0.45 * p)
         root.sink(p)
     }
@@ -307,29 +431,27 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private func prepare() {
         loadViewIfNeeded()
         view.isHidden = false
-        root.view.layoutIfNeeded()
-        root.tabs.view.transform = .identity
-        let mini = root.tabs.mini
-        miniFrame = (mini.superview ?? mini).convert((mini.superview ?? mini).bounds, to: view)
-        miniArtFrame = mini.art.convert(mini.art.bounds, to: view)
         if !built { build() }
-        content.frame = CGRect(origin: .zero, size: fullFrame.size)
-        content.layoutIfNeeded()
-        mini.art.alpha = 0
+        measure()
+        place()
     }
 
     func show(animated: Bool = true) {
         prepare()
         apply(progress)
         root.playerShown = true
-        if animated { settle(1) } else { apply(1); lyrics.running = mode == .lyrics && isPlaying }
+        if animated { settle(1) } else { apply(1); lyrics.running = shown == .lyrics && isPlaying }
     }
 
     func close() { settle(0) }
 
     private func settle(_ target: CGFloat, velocity: CGFloat = 0) {
         let distance = abs(target - progress)
-        if target == 0 { root.tabs.mini.show(song, playing: isPlaying); root.tabs.mini.art.alpha = 0 }
+        if target == 0 {
+            root.tabs.show(song, playing: isPlaying)
+            measure()
+            apply(progress)
+        }
         spring(0.55, damping: 0.84, velocity: distance > 0.01 ? velocity / distance : 0) {
             self.apply(target)
         } done: { [self] in
@@ -337,10 +459,10 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             if target == 0 {
                 view.isHidden = true
                 root.playerShown = false
-                root.tabs.mini.art.alpha = 1
+                root.tabs.minis.forEach { $0.art.alpha = 1 }
                 bounce(root.tabs.mini.art)
             }
-            lyrics.running = target == 1 && mode == .lyrics && isPlaying
+            lyrics.running = target == 1 && shown == .lyrics && isPlaying
         }
     }
 
@@ -359,7 +481,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         let travel = miniFrame.minY - fullFrame.minY
         switch g.state {
         case .began:
-            let onCover = mode == .cover && artShadow.frame.contains(g.location(in: view))
+            measure()
+            apply(progress)
+            let onCover = (split || mode == .cover) && artShadow.frame.contains(g.location(in: view))
             axis = onCover && abs(speed.x) > abs(speed.y) ? .side : speed.y > 0 ? .down : .none
         case .changed:
             if axis == .down { apply(1 - min(1, max(0, move.y) / travel)) }
@@ -386,7 +510,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         isPlaying.toggle()
         swapSymbol(playIcon, isPlaying ? "pause.fill" : "play.fill", 44)
         spring(0.55, damping: 0.6) { self.apply(1) }
-        lyrics.running = mode == .lyrics && isPlaying
+        lyrics.running = shown == .lyrics && isPlaying
     }
 
     func skip(_ step: Int) {
@@ -402,7 +526,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         index = next
         seconds = 0
         UIView.transition(with: card, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.load() }
-        guard mode == .cover else {
+        guard split || mode == .cover else {
             UIView.transition(with: artShadow, duration: 0.35, options: .transitionCrossDissolve) {}
             return
         }
@@ -420,14 +544,14 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         loadViewIfNeeded()
         isPlaying.toggle()
         if built { swapSymbol(playIcon, isPlaying ? "pause.fill" : "play.fill", 44) }
-        root.tabs.mini.show(song, playing: isPlaying)
+        root.tabs.show(song, playing: isPlaying)
     }
 
     func miniNext() {
         index = (index + 1) % queue.count
         seconds = 0
         if built { load() }
-        root.tabs.mini.show(song, playing: isPlaying)
+        root.tabs.show(song, playing: isPlaying)
         bounce(root.tabs.mini.art)
     }
 
@@ -441,30 +565,31 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     func flip(_ name: String) { toggles[name]?.flip() }
 
     private func applyMode() {
-        let cover = mode == .cover
+        let cover = split || mode == .cover
         nameRow.alpha = cover ? 1 : 0
         nameRow.transform = cover ? .identity : CGAffineTransform(translationX: 0, y: 24)
         headerRow.alpha = cover ? 0 : 1
         headerRow.transform = cover ? CGAffineTransform(translationX: 0, y: 24) : .identity
-        lyrics.alpha = mode == .lyrics ? 1 : 0
-        lyrics.transform = mode == .lyrics ? .identity : CGAffineTransform(translationX: 0, y: 40)
-        queuePane.alpha = mode == .queue ? 1 : 0
-        queuePane.transform = mode == .queue ? .identity : CGAffineTransform(translationX: 0, y: 40)
+        lyrics.alpha = shown == .lyrics ? 1 : 0
+        lyrics.transform = shown == .lyrics ? .identity : CGAffineTransform(translationX: 0, y: 40)
+        queuePane.alpha = shown == .queue ? 1 : 0
+        queuePane.transform = shown == .queue ? .identity : CGAffineTransform(translationX: 0, y: 40)
     }
 
     func show(mode new: Mode, animated: Bool = true) {
         mode = new
-        toggles["quote.bubble"]?.set(new == .lyrics)
-        toggles["list.bullet"]?.set(new == .queue)
+        toggles["quote.bubble"]?.set(shown == .lyrics)
+        toggles["list.bullet"]?.set(shown == .queue)
         tuck(false)
-        guard animated else { applyMode(); apply(progress); lyrics.running = new == .lyrics && isPlaying; return }
-        let panes: [(UIView, Bool)] = [(nameRow, new == .cover), (headerRow, new != .cover), (lyrics, new == .lyrics), (queuePane, new == .queue)]
+        guard animated else { applyMode(); apply(progress); lyrics.running = shown == .lyrics && isPlaying; return }
+        let cover = split || new == .cover
+        let panes: [(UIView, Bool)] = [(nameRow, cover), (headerRow, !cover), (lyrics, shown == .lyrics), (queuePane, shown == .queue)]
         for (pane, stays) in panes where !stays {
             UIView.animate(withDuration: 0.12, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { pane.alpha = 0 }
         }
         spring(0.55, damping: 0.82) { self.apply(self.progress) }
         spring(0.5, damping: 0.85, delay: 0.1) { self.applyMode() }
-        lyrics.running = new == .lyrics && isPlaying
+        lyrics.running = shown == .lyrics && isPlaying
     }
 }
 

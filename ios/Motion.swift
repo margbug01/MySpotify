@@ -58,6 +58,6 @@ final class Press: UIControl {
 }
 
 /// A scroll view that still scrolls when the drag starts on a Press.
-final class Scroll: UIScrollView {
+class Scroll: UIScrollView {
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 }
