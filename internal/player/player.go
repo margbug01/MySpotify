@@ -150,9 +150,11 @@ type Player struct {
 	// (mediaAhead): its media, and when, as its CDN URLs are signed for a
 	// while.
 	upNext struct {
-		id string
-		m  *spotify.Media
-		at time.Time
+		id    string
+		m     *spotify.Media
+		at    time.Time
+		gen   int
+		epoch uint64
 	}
 	cover []byte // the cover the system shows of the track, once loaded
 	// Only an actual remote output or an explicitly released idle page
@@ -401,11 +403,15 @@ func (p *Player) ended() {
 func (p *Player) failed(msg string, licence int, wait time.Duration) {
 	// A licence for more than the lowest bitrate is Premium's: a track
 	// refused it is asked for again at the lowest, where it was.
-	if licence == http.StatusForbidden && p.media != nil && p.track != nil && spotify.Downgrade(p.track.URI(), p.media.Bitrate) {
-		from := p.Position()
-		p.stop()
-		p.loadSkipping(p.at, p.skipped, true, from)
-		return
+	if licence == http.StatusForbidden && p.media != nil && p.track != nil {
+		if spotify.Downgrade(p.track.URI(), p.media.Bitrate) {
+			log.Printf("player: %dk licence refused; falling back to 128k", p.media.Bitrate/1000)
+			from := p.Position()
+			p.stop()
+			p.loadSkipping(p.at, p.skipped, true, from)
+			return
+		}
+		spotify.UndoDowngrade(p.track.URI())
 	}
 	switch {
 	case licence >= 500:
@@ -1168,7 +1174,7 @@ func (p *Player) nearEnd() {
 	if next.Episode || next.ID == p.track.ID || (next.Album.ID != "" && next.Album.ID == p.track.Album.ID) {
 		return
 	}
-	if p.upNext.id != next.ID || p.upNext.m == nil || time.Since(p.upNext.at) > aheadFresh {
+	if p.aheadMedia(next.ID) == nil {
 		return
 	}
 	p.crossing = time.Duration(p.crossfade * float64(time.Second))
@@ -1444,6 +1450,7 @@ func (p *Player) load(at int) {
 func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 	gen, t := p.cue(at, play, from)
 	p.skipped = skipped
+	spotify.CancelDowngradeProbe(t.URI())
 	// Asked now, the licence would be turned away and the wait begin anew.
 	// An episode's file is its podcast's, no licence of Spotify's.
 	if p.cooling && !t.Episode {
@@ -1546,6 +1553,11 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		}
 		p.Web.SetLead(p.overlap)
 		p.overlap = 0
+		if m.URI == "" && p.track != nil {
+			copied := *m
+			copied.URI = p.track.URI()
+			m = &copied
+		}
 		p.out = p.Web.Open(m)
 	}
 	// From its middle, as a session picked up again, it fades in.
@@ -1830,31 +1842,50 @@ func (p *Player) mediaAhead() {
 		at = 0
 	}
 	next := p.queue[p.order[at]]
-	if p.upNext.id == next.ID {
+	epoch := spotify.HighQualityEpoch()
+	if p.upNext.id == next.ID && p.upNext.epoch == epoch {
 		return
 	}
-	p.upNext.id, p.upNext.m = next.ID, nil
+	p.upNext.id, p.upNext.m, p.upNext.epoch = next.ID, nil, epoch
+	p.upNext.gen++
+	aheadGen := p.upNext.gen
 	resolveMedia, web := resolve, p.Web
 	time.AfterFunc(aheadDelay, func() {
+		if spotify.HighQualityEpoch() != epoch {
+			return
+		}
 		m, err := resolveMedia(next.URI())
 		if err != nil {
 			log.Printf("player: ahead %s: %v", next.URI(), err)
 			return
 		}
+		if spotify.HighQualityEpoch() != epoch {
+			return
+		}
 		p.post(func() {
-			if p.upNext.id == next.ID {
+			if p.upNext.id == next.ID && p.upNext.gen == aheadGen && spotify.HighQualityEpoch() == epoch {
 				p.upNext.m, p.upNext.at = m, time.Now()
+				go web.Prefetch(m)
 			}
 		})
-		web.Prefetch(m)
 	})
+}
+
+// aheadMedia returns the media of track id resolved ahead if it is still
+// fresh and matches the current high-quality epoch.
+func (p *Player) aheadMedia(id string) *spotify.Media {
+	m, at := p.upNext.m, p.upNext.at
+	if p.upNext.id != id || m == nil || p.upNext.epoch != spotify.HighQualityEpoch() || time.Since(at) > aheadFresh {
+		return nil
+	}
+	return m
 }
 
 // takeAhead returns the media of track id resolved ahead, if it is still
 // fresh, and forgets it.
 func (p *Player) takeAhead(id string) *spotify.Media {
-	m, at := p.upNext.m, p.upNext.at
-	if p.upNext.id != id || m == nil || time.Since(at) > aheadFresh {
+	m := p.aheadMedia(id)
+	if m == nil {
 		return nil
 	}
 	p.upNext.id, p.upNext.m = "", nil
