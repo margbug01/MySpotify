@@ -255,7 +255,7 @@ var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 // Open loads m to play, paused at its start, and returns what plays it.
 func (w *Web) Open(m *spotify.Media) Output {
 	lead := w.takeLead()
-	o := &webOut{w: w, dur: m.Duration, at: time.Now()}
+	o := &webOut{w: w, dur: m.Duration, at: time.Now(), uri: m.URI, bitrate: m.Bitrate}
 	w.mu.Lock()
 	w.gen++
 	o.gen, o.err = w.gen, w.browserErr
@@ -592,6 +592,9 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		// Spotify gives a device only so many in a few hours: counted here,
 		// the log shows how many went before a 429.
 		log.Printf("player: track %d: licence granted", gen)
+		if o != nil && !o.video {
+			spotify.ConfirmDowngrade(o.uri, o.bitrate)
+		}
 	}
 	o.answered(res.StatusCode, wait)
 	rw.WriteHeader(res.StatusCode)
@@ -603,6 +606,8 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 type webOut struct {
 	w        *Web
 	gen      int
+	uri      string
+	bitrate  int
 	dur      time.Duration
 	manifest string
 	sources  []string
