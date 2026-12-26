@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"regexp"
@@ -21,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
+	mygo "vinyl/internal/player/desktop"
 
 	"vinyl/internal/spotify"
 )
@@ -587,13 +588,17 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		}
 		if err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
-			// An identity the network kept from being renewed was not
-			// turned down: the track is tried again, not stopped at.
-			status := http.StatusUnauthorized
-			if netFault(err) {
-				status = http.StatusBadGateway
+			// An identity the network kept from being renewed, or Spotify's
+			// servers failing, was not turned down: the track is tried
+			// again, not stopped at.
+			answer, status := http.StatusUnauthorized, http.StatusUnauthorized
+			switch {
+			case serverFault(err):
+				answer, status = http.StatusBadGateway, http.StatusBadGateway
+			case netFault(err):
+				answer, status = 0, http.StatusBadGateway
 			}
-			o.answered(status, 0)
+			o.answered(answer, 0)
 			http.Error(rw, err.Error(), status)
 			return
 		}
@@ -607,7 +612,7 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		}
 		if res, err = spotify.Client.Do(req); err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
-			o.answered(http.StatusBadGateway, 0)
+			o.answered(0, 0)
 			http.Error(rw, err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -660,6 +665,8 @@ type webOut struct {
 	onEnd   func()
 	// onNear hears the page say the song nears its end.
 	onNear func()
+	// onLoudness hears how loud the page measured the song, in LUFS.
+	onLoudness func(lufs float64)
 	// onSystem hears what the system did to the page rather than Vinyl.
 	onSystem func(cmd string, at time.Duration)
 	endSeq   int
@@ -772,6 +779,25 @@ func (o *webOut) SetEqualizer(g []float64) {
 	o.w.send("vinyl.eq(" + arg + ")")
 }
 
+// SetNormalize has the page bring the track to target LUFS, 0 for as it
+// is: by lufs, its loudness, if known, else a guess the page corrects as
+// it measures the track.
+func (o *webOut) SetNormalize(target, lufs float64, known bool) {
+	arg := "null"
+	if target != 0 {
+		arg = strconv.FormatFloat(target, 'f', -1, 64)
+	}
+	o.w.send(fmt.Sprintf("vinyl.normalize(%d,%s,%s,%t)", o.gen, arg, strconv.FormatFloat(lufs, 'f', 2, 64), known))
+}
+
+// OnLoudness has fn hear how loud the page measured the track, as it does
+// every so often once it has heard enough of it.
+func (o *webOut) OnLoudness(fn func(lufs float64)) {
+	o.mu.Lock()
+	o.onLoudness = fn
+	o.mu.Unlock()
+}
+
 // SetRate has the track play at rate r, its pitch kept.
 func (o *webOut) SetRate(r float64) {
 	o.mu.Lock()
@@ -865,8 +891,8 @@ func (o *webOut) Fault() (msg string, licence int, wait time.Duration) {
 	return o.err, o.licence, o.wait
 }
 
-// answered notes how the licence service answered the track's request. It
-// does nothing for a track gone.
+// answered notes how the licence service answered the track's request, 0 if
+// no answer came: a 5xx is Spotify's own. It does nothing for a track gone.
 func (o *webOut) answered(status int, wait time.Duration) {
 	if o == nil {
 		return
@@ -927,6 +953,13 @@ func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 			o.dur = t
 		}
 		o.mu.Unlock()
+		return
+	case "loudness":
+		fn := o.onLoudness
+		o.mu.Unlock()
+		if lufs, err := strconv.ParseFloat(msg, 64); err == nil && fn != nil && !math.IsNaN(lufs) && !math.IsInf(lufs, 0) {
+			fn(lufs)
+		}
 		return
 	case "retry":
 		// The page tries again, as after a network error.

@@ -19,15 +19,33 @@ const playlistURL = spclientURL + "/playlist/v2"
 
 // AddToPlaylist adds the tracks ids to the end of the playlist uri.
 func AddToPlaylist(uri string, ids ...string) error {
+	return addToPlaylist(uri, ids, map[string]any{"moveType": "BOTTOM_OF_PLAYLIST", "fromUid": nil})
+}
+
+// PutInPlaylist adds the tracks ids to the playlist uri after the item
+// after, or at its top if after is empty: where songs taken out were.
+func PutInPlaylist(uri string, ids []string, after string) error {
+	return addToPlaylist(uri, ids, placeAfter(after))
+}
+
+func addToPlaylist(uri string, ids []string, position map[string]any) error {
 	uris := make([]string, len(ids))
 	for i, id := range ids {
 		uris[i] = "spotify:track:" + id
 	}
 	var res json.RawMessage
 	return query("addToPlaylist", map[string]any{
-		"playlistUri": uri, "playlistItemUris": uris, "interactionId": nil,
-		"newPosition": map[string]any{"moveType": "BOTTOM_OF_PLAYLIST", "fromUid": nil},
+		"playlistUri": uri, "playlistItemUris": uris, "interactionId": nil, "newPosition": position,
 	}, &res)
+}
+
+// placeAfter is the place after the item after in a playlist, or its top
+// if after is empty.
+func placeAfter(after string) map[string]any {
+	if after == "" {
+		return map[string]any{"moveType": "TOP_OF_PLAYLIST", "fromUid": nil}
+	}
+	return map[string]any{"moveType": "AFTER_UID", "fromUid": after}
 }
 
 // RemoveFromPlaylist takes the items uids, each a track's place in it, out
@@ -35,6 +53,13 @@ func AddToPlaylist(uri string, ids ...string) error {
 func RemoveFromPlaylist(uri string, uids ...string) error {
 	var res json.RawMessage
 	return query("removeFromPlaylist", map[string]any{"playlistUri": uri, "uids": uids}, &res)
+}
+
+// MoveInPlaylist moves the items uids, each a track's place in the playlist
+// uri, to after the item after, or to the top of it if after is empty.
+func MoveInPlaylist(uri string, uids []string, after string) error {
+	var res json.RawMessage
+	return query("moveItemsInPlaylist", map[string]any{"playlistUri": uri, "uids": uids, "newPosition": placeAfter(after)}, &res)
 }
 
 // CreatePlaylist makes a playlist named name, first among the listener

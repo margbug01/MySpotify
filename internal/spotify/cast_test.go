@@ -648,6 +648,12 @@ func TestCastBackgroundExpirationCleansDuringTraffic(t *testing.T) {
 		t.Fatal("timed out waiting for subscriber notification from background expiration cleanup")
 	}
 
+	// The cleanup may come before the first read has returned: on Windows
+	// the reader's 2 ms sleep can take a whole timer tick, longer than the
+	// 10 ms cleanup interval, and CI failed here with no reads yet.
+	for deadline := time.Now().Add(2 * time.Second); conn.reads.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	if conn.reads.Load() == 0 {
 		close(stop)
 		_ = conn.Close()

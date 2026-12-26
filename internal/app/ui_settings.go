@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -134,8 +136,16 @@ func (a *app) settingsPage(c *ui.Context) {
 
 		group(l10n.T("外观"), func() {
 			row(l10n.T("语言"), l10n.T("立即切换界面语言"), func() {
-				labels := []string{l10n.T("跟随系统"), "简体中文", "English", "Italiano"}
-				tags := []string{"", "zh-Hans", "en", "it"}
+				labels := make([]string, len(languageOptions))
+				tags := make([]string, len(languageOptions))
+				for i, opt := range languageOptions {
+					tags[i] = opt.tag
+					if opt.label == "" {
+						labels[i] = l10n.T("跟随系统")
+					} else {
+						labels[i] = opt.label
+					}
+				}
 				chosen := labels[0]
 				for i, tag := range tags {
 					if tag == s.Language {
@@ -162,6 +172,25 @@ func (a *app) settingsPage(c *ui.Context) {
 				if segmented(c.Key("appearance"), &i, l10n.T("跟随系统"), l10n.T("浅色"), l10n.T("深色")) {
 					s.Appearance = modes[i]
 					a.changed()
+				}
+			})
+			zoomIn, zoomOut, zoomReset := zoomKeys()
+			row(l10n.T("界面缩放"), fmt.Sprintf(l10n.T("跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统"), zoomIn, zoomOut, zoomReset), func() {
+				labels := []string{l10n.T("跟随系统")}
+				chosen := labels[0]
+				for _, z := range zoomSteps {
+					label := fmt.Sprintf("%.0f%%", z*100)
+					labels = append(labels, label)
+					if z == s.Zoom {
+						chosen = label
+					}
+				}
+				if ui.Select(c.Key("zoom"), &chosen, labels).Label(l10n.T("界面缩放")).Width(160).Changed() {
+					z := 0.0
+					if i := slices.Index(labels, chosen); i > 0 {
+						z = zoomSteps[i-1]
+					}
+					a.setZoom(z)
 				}
 			})
 			row(l10n.T("侧栏歌单视图"), "", func() {
@@ -238,20 +267,41 @@ func (a *app) settingsPage(c *ui.Context) {
 		})
 
 		if eqHere {
+			group(l10n.T("音量标准化"), func() {
+				row(l10n.T("音量标准化"), l10n.T("让每首歌听起来差不多响。第一次播放的歌边播边调，再播时一开始就调好"), func() {
+					labels := make([]string, len(normalizeLevels))
+					i := 0
+					for k, l := range normalizeLevels {
+						labels[k] = l10n.T(l.name)
+						if l.key == s.Normalize {
+							i = k
+						}
+					}
+					if segmented(c.Key("normalize"), &i, labels...) {
+						s.Normalize = normalizeLevels[i].key
+						s.save()
+						a.applyNormalize()
+					}
+				})
+			})
 			group(l10n.T("均衡器"), func() {
 				row(l10n.T("均衡器"), l10n.T("调整各个频段的音量，每次最多增减 12 分贝"), func() {
 					if ui.Switch(c.Key("eq"), &s.EQ).Label(l10n.T("均衡器")).Changed() {
 						a.applyEqualizer()
-						a.changed()
+						s.save()
 					}
 				})
 				if s.EQ {
+					chosen := eqPresetName(s.EQGains, s.EQSaved)
 					row(l10n.T("预设"), "", func() {
-						labels := make([]string, len(eqPresets))
-						for i, p := range eqPresets {
-							labels[i] = l10n.T(p.name)
+						// One's own first.
+						var labels []string
+						for _, p := range s.EQSaved {
+							labels = append(labels, p.Name)
 						}
-						chosen := eqPresetName(s.EQGains)
+						for _, p := range eqPresets {
+							labels = append(labels, l10n.T(p.name))
+						}
 						if chosen == l10n.T("自定义") {
 							labels = append(labels, chosen)
 						}
@@ -261,18 +311,45 @@ func (a *app) settingsPage(c *ui.Context) {
 									s.EQGains = p.gains
 								}
 							}
+							for _, p := range s.EQSaved {
+								if p.Name == chosen {
+									s.EQGains = p.Gains
+								}
+							}
 							a.applyEqualizer()
-							a.changed()
+							s.save()
 						}
 					})
 					a.eqGraph(c)
 					row(l10n.T("重置"), "", func() {
-						if ui.Button(c.Key("eq-reset"), l10n.T("重置")).Changed() {
+						if ui.Button(c.Key("eq-reset"), l10n.T("重置")).Clicked() {
 							s.EQGains = [6]float64{}
 							a.applyEqualizer()
-							a.changed()
+							s.save()
 						}
 					})
+					switch saved := slices.ContainsFunc(s.EQSaved, func(p savedEQ) bool { return p.Name == chosen }); {
+					case chosen == l10n.T("自定义"):
+						row(l10n.T("保存为预设"), l10n.T("给现在的曲线起个名字，以后在预设里选"), func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								in := ui.TextInput(c.Key("eq-name"), &a.eqName).Placeholder(l10n.T("预设名称")).Label(l10n.T("预设名称")).Width(160)
+								name := strings.TrimSpace(a.eqName)
+								save := ui.Button(c.Key("eq-save"), l10n.T("保存")).Disabled(eqNameTaken(name))
+								if (save.Clicked() || in.Submitted()) && !eqNameTaken(name) {
+									s.saveEQ(name)
+									a.eqName = ""
+									s.save()
+								}
+							})
+						})
+					case saved:
+						row(l10n.T("删除预设"), "", func() {
+							if ui.Button(c.Key("eq-delete"), l10n.T("删除")).Clicked() {
+								s.EQSaved = slices.DeleteFunc(s.EQSaved, func(p savedEQ) bool { return p.Name == chosen })
+								s.save()
+							}
+						})
+					}
 				}
 			})
 		}
@@ -324,6 +401,11 @@ func (a *app) settingsPage(c *ui.Context) {
 			row(l10n.T("清除缓存"), l10n.T("删除保存在本机的全部歌曲"), func() {
 				if ui.Button(c.Key("clear-cache"), l10n.T("清除")).Disabled(a.cacheUsed <= 0).Clicked() {
 					a.clearCache()
+				}
+			})
+			row(l10n.T("清除听歌统计"), l10n.T("删除本机记下的听歌记录，听歌统计从头算起"), func() {
+				if ui.Button(c.Key("clear-plays"), l10n.T("清除")).Clicked() {
+					a.forgetPlays()
 				}
 			})
 		})

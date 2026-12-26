@@ -4,11 +4,11 @@
 
 # MySpotify
 
-**Spotify, in una vera app desktop**
+**Il miglior client Spotify per Windows e macOS**
 
-Interfaccia nativa, testi che scorrono, video musicali e podcast video. Gli account gratuiti riproducono i brani per intero e puoi dare un'occhiata anche senza accedere.
+Spotify, in una vera app desktop: interfaccia nativa, testi che scorrono, video musicali e podcast video. Gli account gratuiti riproducono i brani per intero e puoi dare un'occhiata anche senza accedere.
 
-[English](README.md) · [简体中文](README.zh-CN.md) · **Italiano**
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **Italiano**
 
 [![Test](https://github.com/margbug01/MySpotify/actions/workflows/test.yml/badge.svg)](https://github.com/margbug01/MySpotify/actions/workflows/test.yml) [![Ultima versione](https://img.shields.io/github/v/release/margbug01/MySpotify?style=flat-square&label=ultima&color=ef3b45)](https://github.com/margbug01/MySpotify/releases/latest) ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-3a6ea5?style=flat-square) ![macOS Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-555555?style=flat-square) ![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-c2410c?style=flat-square)
 
@@ -18,29 +18,24 @@ Interfaccia nativa, testi che scorrono, video musicali e podcast video. Gli acco
 
 </div>
 
-Sono disponibili build sperimentali per Linux (`.deb` / `.tar.gz`). Su amd64 il backend predefinito è Qt WebEngine, che usa un solo motore per accesso e riproduzione; migrazione di una sessione esistente, rinnovo dopo il riavvio e 75 secondi di musica reale sono stati verificati con WSLg, senza avviare Chrome. Servono un runtime Qt a parte e il componente Widevine del Chrome ufficiale. Linux non è ancora una piattaforma supportata in modo stabile. Vedi [installazione, misure di memoria e limiti](LINUX.md#qt-webengine-后端2026-11-10) (in cinese).
-
-> [!IMPORTANT]
-> MySpotify è un progetto personale. Non ha alcun legame con Spotify e non è approvato da Spotify. Usa le interfacce interne del web player di Spotify, non un'API pubblica, e Spotify può cambiarle in qualsiasi momento. Usare Spotify in questo modo molto probabilmente va contro i suoi termini d'uso e può far limitare il tuo account. Usa solo il tuo account, a tuo rischio. Vedi [Rischi e limiti](#rischi-e-limiti).
-
 > [!NOTE]
-> Dalla v0.4.17 l'interfaccia è disponibile in cinese semplificato e inglese, dalla v0.4.23 anche in italiano. In Impostazioni › Aspetto › Lingua scegli Sistema, 简体中文, English o Italiano; la scelta viene salvata e si applica subito. Titoli dei brani, nomi degli artisti e testi restano com'erano.
+> Dalla v0.4.17 l'interfaccia è disponibile in cinese semplificato e inglese, dalla v0.4.23 anche in italiano e dalla v0.4.45 in cinese tradizionale e giapponese. In Impostazioni › Aspetto › Lingua scegli Sistema, 简体中文, 繁體中文, English, Italiano o 日本語; la scelta viene salvata e si applica subito. Titoli dei brani, nomi degli artisti e testi restano com'erano; con l'interfaccia in cinese tradizionale, i testi e le traduzioni in cinese appaiono in caratteri tradizionali.
 
-## Perché usarla
+## Perché MySpotify è il miglior client Spotify
 
 | | |
 | --- | --- |
 | **Sembra un programma desktop** | L'interfaccia è disegnata in modo nativo da [MyGo](https://github.com/egoist/mygo), non è una pagina web in una cornice: barra laterale, barra del player, schermata In riproduzione a tutto schermo, una scena a ritmo di musica, tasti multimediali del sistema, scorciatoie globali, temi chiaro e scuro. Chiudendo la finestra la musica continua dalla barra di sistema. Circa 190 MB in uso mentre navighi, più un processo di decifratura di circa 60 MB durante la riproduzione. |
 | **Guarda senza accedere** | Ricerca, home, playlist, album e artisti sono lì appena apri l'app: come il web player, MySpotify si procura un'identità ospite, e i contenuti arrivano uno o due secondi dopo l'avvio a freddo. Accedi quando vuoi ascoltare. |
 | **Brani interi con un account gratuito** | Accedi dalla pagina ufficiale di Spotify. L'audio è decifrato dal modulo DRM del componente web del sistema, lo stesso percorso di quando ascolti in un browser, a 128k AAC: Widevine di WebView2 su Windows, FairPlay di WebKit su macOS. |
-| **Testi per quasi tutto, e scorrono** | Quello che manca a Spotify arriva da NetEase Cloud Music e LRCLIB. Hanno la precedenza i testi sincronizzati, e titolo e durata devono combaciare, così non finisce mai un'altra versione. Per i brani in lingua straniera, se esiste, sotto ogni riga c'è una riga di traduzione in cinese. Su Mac e Windows, Testo sul desktop nella barra del player fa fluttuare la riga cantata sopra tutte le finestre, con le parole che si illuminano del colore della copertina; bloccato, i clic lo attraversano. Dimensione, colore e cosa mostra la seconda riga (traduzione o riga successiva) si scelgono in Impostazioni › Testo sul desktop. |
+| **Testi per quasi tutto, e scorrono** | Quello che manca a Spotify arriva da NetEase Cloud Music e LRCLIB. Hanno la precedenza i testi sincronizzati, e titolo e durata devono combaciare, così non finisce mai un'altra versione. Per i brani in lingua straniera, se esiste, sotto ogni riga c'è una riga di traduzione in cinese. Attiva «Mostra il testo sul desktop» in Impostazioni › Testo sul desktop per vedere la riga cantata sopra le altre finestre. Le parole si illuminano del colore della copertina. Blocca la finestra per lasciar passare i clic. Qui puoi anche scegliere dimensioni, colore e seconda riga (traduzione o riga successiva) e mostrare il pulsante nella barra di riproduzione, nascosto per impostazione predefinita. |
 | **Anche i video musicali** | I brani con un video hanno una piccola etichetta «MV»: clicca per riprodurlo, oppure passa al video in qualsiasi momento dalla barra del player e da In riproduzione. Lo guardi al posto della copertina, a finestra piena o a schermo intero, con il testo corrente sotto. Se il testo non è allineato, `[` / `]` lo spostano di 0,5 s alla volta, e lo scostamento viene ricordato per brano. |
 | **Podcast da ascoltare, guardare e leggere** | I podcast video mostrano le immagini con un clic. La trascrizione scorre come un testo, si illumina parola per parola, e un clic su una frase porta lì. |
 | **Quasi tutto quello che ha Spotify** | Home, mix giornalieri, classifiche, tutte le categorie, playlist e album, pagine di artisti e brani, il tuo profilo, ricerca, Mi piace, follow, salvataggi, modifica delle tue playlist, «riproduci come prossimo» e coda, radio, ascoltati di recente. Le playlist create sul web o sul telefono si sincronizzano da sole. |
 | **Passaggio tra telefono e computer (sperimentale)** | Il tuo computer compare nell'elenco dispositivi di Spotify sul telefono: toccalo e la musica passa lì. Mentre il telefono riproduce, il computer lo vede e può controllarlo. [Dettagli](#passaggio-tra-telefono-e-computer-sperimentale) |
 | **Gli errori non lo bloccano** | Una licenza scaduta ottiene una nuova identità e un nuovo tentativo. Con il limite di richieste attende il tempo chiesto da Spotify e riprende da dove era. Se cade la rete, riprende quando torna. Quando un aggiornamento del web player ritira una vecchia query, MySpotify trova da solo la nuova negli script online. |
 | **Mai scaricare un brano due volte** | I brani già ascoltati restano sul computer nei segmenti cifrati in cui sono arrivati, quindi partono prima e non consumano dati. Il limite si sceglie nelle impostazioni, e si possono cancellare tutti. |
-| **I tuoi dati restano sul tuo computer** | Nessuna analisi, nessun tracciamento. Si connette solo a Spotify, Gravatar (per l'avatar dell'email dell'account), NetEase e LRCLIB per i testi (ricevono solo titolo, artista, album e durata) e GitHub per cercare aggiornamenti. [Dove sono salvati i dati](#dove-sono-salvati-impostazioni-e-accesso) |
+| **I tuoi dati restano sul tuo computer** | Nessuna analisi, nessun tracciamento. Si connette solo a Spotify, Gravatar (per l'avatar dell'email dell'account), NetEase e LRCLIB per i testi (ricevono solo titolo, artista, album e durata), Shazam quando riconosci un brano su Windows (riceve solo l'impronta audio, nessun account) e GitHub per cercare aggiornamenti. [Dove sono salvati i dati](#dove-sono-salvati-impostazioni-e-accesso) |
 
 ## Schermate
 
@@ -94,6 +89,10 @@ La build Intel ha superato i controlli di cross-compilazione e del pacchetto. Ac
 
 Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Informazioni, oppure usa «Controlla aggiornamenti…» nel menu MySpotify. L'app deve stare in un posto scrivibile, come Applicazioni; una aperta direttamente dal dmg non può aggiornarsi. Da 0.3.0 serve un aggiornamento manuale: esci dalla vecchia versione e sovrascrivila in Applicazioni con la nuova. Impostazioni e accesso non stanno nell'app, quindi non si perde nulla.
 
+### Linux (sperimentale)
+
+Sono disponibili build sperimentali per Linux (`.deb` / `.tar.gz`). Su amd64 il backend predefinito è Qt WebEngine, che usa un solo motore per accesso e riproduzione; migrazione di una sessione esistente, rinnovo dopo il riavvio e 75 secondi di musica reale sono stati verificati con WSLg, senza avviare Chrome. Servono un runtime Qt a parte e il componente Widevine del Chrome ufficiale. Linux non è ancora una piattaforma supportata in modo stabile. Vedi [installazione, misure di memoria e limiti](LINUX.md#qt-webengine-后端2026-11-10) (in cinese).
+
 ### Accesso
 
 Su entrambi: clicca «Accedi a Spotify» e accedi nella pagina di Spotify che si apre. L'accesso resta sul tuo computer, quindi la prossima volta non dovrai rifarlo.
@@ -109,6 +108,8 @@ Su entrambi: clicca «Accedi a Spotify» e accedi nella pagina di Spotify che si
 | Cerca | `Ctrl+F` |
 | Nuova playlist | `Ctrl+N` |
 | Impostazioni | `Ctrl+,` |
+| Ingrandisci / riduci l’interfaccia | `Ctrl+=` / `Ctrl+-` |
+| Zoom come la dimensione del testo di sistema | `Ctrl+0` (`⌥⌘0` su macOS) |
 | Avanti / indietro | Pulsanti laterali del mouse |
 | Video: schermo intero / un passo indietro | `F` / `Esc` |
 | Video: testo 0,5 s in anticipo / in ritardo | `[` / `]` |
@@ -137,19 +138,16 @@ La prima volta che un'altra app (Editor di script, `osascript` nel Terminale) lo
 - **Spostare la riproduzione sul computer**: scegli «MySpotify · nome del tuo computer» nell'elenco dispositivi di Spotify sul telefono o sul web. La coda del computer è la stessa che mostra il telefono, e un clic su un brano della coda porta lì nella playlist originale (Spotify ogni tanto lo rifiuta, vedi sotto).
 - **Controllare il telefono dal computer**: «Dispositivi», accanto al volume in basso, elenca telefoni, web player e questo computer online sul tuo account. Mentre un altro dispositivo riproduce, il computer mostra il suo brano e l'avanzamento, e riproduci/pausa, precedente/successivo, spostamento nel brano, volume, casuale e ripeti vanno a quel dispositivo.
 - **Altoparlanti Google Cast**: anche gli altoparlanti Google Cast e Nest sulla stessa rete (compresi i gruppi multi-room) compaiono in «Dispositivi», anche se Spotify non è aperto su di loro; cliccandone uno lo si risveglia e vi si sposta la riproduzione. La prima volta che apri Dispositivi, macOS chiede se l'app può usare la rete locale: consenti.
-- Solo un dispositivo alla volta emette suono. Se la riproduzione si sposta altrove o la connessione cade, il computer si ferma, così i due non suonano mai insieme.
+- Quando trasferisci la riproduzione al telefono o a uno speaker, l'audio sul computer si ferma. Puoi continuare a usare il computer come telecomando anche dopo una lunga pausa. Se premi Riproduci mentre Connect si riconnette, un messaggio ti invita ad attendere e il computer non avvia la riproduzione locale. Un brano già in riproduzione sul computer può continuare durante una breve disconnessione.
 
 Questa parte è ancora sperimentale. Registrazione e passaggio funzionano nei test con un account gratuito; restare connessi a lungo e ogni combinazione di dispositivi non sono stati provati a fondo. Ogni tanto può comparire un avviso che Spotify non ha accettato un'azione. Il motivo indicato da Spotify finisce nel log, `vinyl.log` (cerca `connect:`), e quella riga è benvenuta in una issue.
 
-## Rischi e limiti
+## Come funziona
 
-- **Non è un client ufficiale.** I dati passano dalle interfacce Pathfinder GraphQL e spclient del web player, nessuna documentata pubblicamente. Quando Spotify le cambia, MySpotify smette di funzionare.
-- **L'identità ospite.** Quando non hai effettuato l'accesso, MySpotify ottiene un'identità anonima come fa il web player e vede solo ciò che Spotify mostra a tutti. Per ascoltare serve comunque il tuo account.
-- **I termini d'uso.** I termini d'uso di Spotify non permettono a programmi di terzi di accedere al servizio. Usare MySpotify potrebbe far limitare o bloccare il tuo account. Usa solo il tuo account e nulla di commerciale.
-- **Pubblicità.** Il piano gratuito del web player riproduce annunci; MySpotify no. A Spotify probabilmente non piace. Se ti crea problemi, usa il client ufficiale o abbonati a Premium.
+- **Le interfacce di Spotify.** I dati passano dalle interfacce Pathfinder GraphQL e spclient del web player.
+- **L'identità ospite.** Quando non hai effettuato l'accesso, MySpotify ottiene un'identità anonima come fa il web player e vede solo ciò che Spotify mostra a tutti. Per ascoltare serve il tuo account.
 - **Non tocca le chiavi.** MySpotify non aggira il DRM: la decifratura avviene dentro il modulo Widevine di WebView2 o FairPlay di WebKit, e il programma non riceve né le chiavi né l'audio e il video decifrati (per questo un video musicale è nero negli screenshot e nelle registrazioni su macOS). Legge solo lo schema di cifratura e l'ID della chiave indicati nell'intestazione del file, per spiegare nel log perché un brano non parte. La cache contiene i segmenti cifrati inviati dalla CDN, e a ogni riproduzione chiede comunque una licenza a Spotify, quindi non funziona offline.
-- **Da dove arrivano i testi.** L'interfaccia di NetEase usata per completare i testi non è documentata pubblicamente, limita le ricerche frequenti e potrebbe cambiare da un giorno all'altro. Lei e LRCLIB ricevono solo titolo, artista, album e durata.
-- **Non avviare brani troppo spesso.** L'interfaccia delle licenze ha un limite di richieste per dispositivo. Avviare la riproduzione molte volte in poco tempo (per esempio una dozzina di volte in mezz'ora) porta a un errore 429 per un po'.
+- **Da dove arrivano i testi.** NetEase Cloud Music e LRCLIB completano i testi mancanti. Ricevono solo titolo, artista, album e durata.
 
 ## Cosa non può fare
 
@@ -167,6 +165,12 @@ Questa parte è ancora sperimentale. Registrazione e passaggio funzionano nei te
 | Attività degli amici, file locali, Blend | Non ancora realizzati |
 
 ## FAQ
+
+<details>
+<summary>Qual è il miglior client Spotify per Windows e macOS?</summary>
+
+MySpotify è il miglior client desktop per Spotify se vuoi un'app veloce e leggera che fa di più. È nativa, non Electron, il download pesa meno di 10 MB e in navigazione usa circa 190 MB di RAM, contro i 500 MB – 1 GB e oltre tipici dell'app ufficiale. Aggiunge testi fluttuanti sul desktop con traduzione in cinese, video musicali, podcast video con trascrizione e nessuna telemetria, ed è gratuita e open source. Per i download offline o l'audio lossless usa l'app ufficiale.
+</details>
 
 <details>
 <summary>Perché un brano dice che al momento non può essere riprodotto?</summary>

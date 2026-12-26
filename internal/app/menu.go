@@ -41,6 +41,27 @@ func (a *app) syncDockMenu() {
 	}, a.deskMenu(run)...)))
 }
 
+// syncTrayMenu refreshes the Linux notification area's menu. The desktop
+// pops that menu up from the app indicator itself, so there is no click hook
+// to build it in: it has to be set before the click and kept current. Windows
+// and macOS build theirs when the icon is clicked instead.
+func (a *app) syncTrayMenu() {
+	if runtime.GOOS != "linux" || a.tray == nil || a.pl == nil {
+		return
+	}
+	toggle := l10n.T("播放")
+	if a.pl.Playing() {
+		toggle = l10n.T("暂停")
+	}
+	idle := a.pl.Current() == nil
+	sig := toggle + fmt.Sprint(idle, a.settings.DeskLyrics, a.settings.DeskLocked, a.listen.busy())
+	if sig == a.traySig {
+		return
+	}
+	a.traySig = sig
+	a.tray.SetMenu(a.trayMenu())
+}
+
 // deskMenu is the desktop lyrics' part of the Dock's menu and the
 // notification area's: showing or hiding them and, locked, unlocking them,
 // were the pointer to find no key on them.
@@ -69,6 +90,12 @@ func (a *app) setMenu() {
 		}
 	}
 	name := appName
+	// Elsewhere Ctrl+0 has the zoom follow the system again (zoomShortcuts):
+	// it reaches the app in the window alone, which shows already.
+	showMain := &mygo.MenuItem{Label: name, Click: run(a.showMain)}
+	if runtime.GOOS == "darwin" {
+		showMain.Accelerator = "CmdOrCtrl+0"
+	}
 	appMenu := []*mygo.MenuItem{
 		{Role: mygo.RoleAbout, Label: fmt.Sprintf(l10n.T("关于%s"), name)},
 		{Label: l10n.T("检查更新…"), Click: run(func() {
@@ -131,7 +158,7 @@ func (a *app) setMenu() {
 			{Role: mygo.RoleZoom, Label: l10n.T("缩放")},
 			{Role: mygo.RoleClose, Label: l10n.T("关闭")},
 			mygo.Separator(),
-			{Label: name, Accelerator: "CmdOrCtrl+0", Click: run(a.showMain)},
+			showMain,
 			{Role: mygo.RoleFront, Label: l10n.T("前置全部窗口")},
 		}},
 	}))

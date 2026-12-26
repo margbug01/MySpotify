@@ -36,6 +36,8 @@ const (
 	pageUser
 	pageSection
 	pageSettings
+	pageListen
+	pageStats
 )
 
 type route struct {
@@ -80,8 +82,10 @@ type app struct {
 	mine, saved                         []spotify.Playlist   // the listener's playlists: made, and saved
 	followed                            []spotify.ArtistCard // the artists the listener follows
 	next                                *route               // the page to open once the frame is built (goTo)
+	nextSearch                          string               // a search to run once the frame is built, as goTo opens a page
 	signin                              signin               // the web player's window, which signs the listener in
 	accountOpen                         bool                 // the dropdown of the account row shows
+	npSongMenuOpen                      bool                 // the Liquid Glass song menu in Now Playing shows
 	liked                               map[string]bool      // the songs the listener likes
 	liking                              map[string]*liking   // the songs liked or unliked here, by ID
 	toast                               string               // a message to show once
@@ -90,7 +94,9 @@ type app struct {
 	radioStarting                       string               // the radio asked for its first songs, or ""
 	played                              []spotify.Track      // the songs Vinyl played, the latest first
 	playedFrom                          []spotify.HomeItem   // the lists, artists and podcasts Vinyl played them from
+	searches                            []string             // the listener's searches, the latest first
 	queuedFrom                          *queued              // what the queue was played from, until it plays
+	playSource                          playSource           // the list, artist or podcast the current queue came from
 	recentLists                         []spotify.Playlist   // what the listener played in Spotify's apps
 	recentArtists                       []spotify.ArtistCard
 	recentLoading                       bool
@@ -138,6 +144,10 @@ type app struct {
 	loading   map[string]bool                  // what fetch loads, by key
 	loadErr   map[string]string                // why it did not, by key
 	trackList ui.ListState
+	// chosen are the songs of the list shown picked with Cmd- or
+	// Shift-click, by chosenKey; chosenFrom is the one Shift chooses from.
+	chosen     ui.Selection[string]
+	chosenFrom string
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
 	pageScroll ui.ScrollState
@@ -147,14 +157,19 @@ type app struct {
 	searched  string
 	results   []spotify.Track
 	found     []spotify.ArtistCard // the artists matching the search
+	songsOpen bool                 // the search lists all its songs, not the first few
 	searching bool
 	searchErr string
 	searchBox ui.Handle
+	sideOpen  bool // the sidebar shows over the page, too narrow for both
 
 	plFilter       string    // the playlist filter as typed in its field
 	filterBox      ui.Handle // the playlist filter's field, for focusing it
 	filterOpen     bool      // the filter shows its field, rather than its icon
 	filterHadFocus bool      // the field has had the focus since it opened
+	plSort         sortKey   // how the playlist's songs are ordered
+	plDesc         bool      // the sort runs from last to first
+	plOrder        sortCache // the order last worked out, kept while it holds
 
 	nowPlaying  bool
 	npOpen      bool      // Now Playing as it last showed: open or not
@@ -175,10 +190,13 @@ type app struct {
 	volume         float64
 	localVolume    float64
 	hasLocalVolume bool
-	volumeOpen     bool // the volume popover of the player bar shows
+	volumeOpen     bool      // the volume popover of the player bar shows
+	volumeTurned   bool      // the wheel turned the speaker since the last frame
+	volumeScrolled time.Time // when the wheel last turned the speaker
 	mutedFrom      float64
 
-	rowBars barState
+	rowBars  barState
+	homeBars barState
 	// underTop and underBottom say whether the page has content under its
 	// bars, which show their scroll edges then.
 	underTop, underBottom bool
@@ -188,7 +206,11 @@ type app struct {
 	npArt                 *artwork      // the cover whose colors Now Playing shows
 	npCoverState          coverState    // the cover of Now Playing, as it is tilted and flicked
 	sig                   playerSig
-	dockSig               string // what the Dock's menu was last set for
+	dockSig               string           // what the Dock's menu was last set for
+	traySig               string           // what the notification area's menu was last set for
+	thumbSig              string           // what the taskbar preview's buttons were last set for
+	thumbDark             bool             // whether the taskbar, and so its previews, is dark
+	progress              mygo.ProgressBar // what the taskbar button's progress was last set to
 	quitting              bool
 
 	// How the music video shows (mvInCover, mvTheater, mvFullScreen), and
@@ -199,14 +221,22 @@ type app struct {
 	mvMoved        bool      // the pointer moved over the video since the last frame
 	mvMovedAt      time.Time // when the pointer last moved over the video
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
+	undo           undoToast // a toast with an Undo button, to show
+
+	hear      hearing // the song playing, and how long it was heard, for the stats
+	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
+	statsSpan int     // the span the stats page shows, of statsSpans
+	statsOf   []stats // the stats of each span, nil till added up
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
 	proxyErr    string          // why what was typed cannot be set
 	proxyTyping bool            // the proxy's field had the focus last frame
+	eqName      string          // the name typed for the equalizer's curve, to save it as a preset
 	recording   string          // the action whose global shortcut the settings wait for
 	recFocused  bool            // and its button has had the focus since
 	eqDrag      eqDrag          // the band of the equalizer's curve being dragged
+	listen      listening       // the song recognition page's recording and what it found
 	hotkeyErr   map[string]bool // the actions whose shortcut the system would not take
 	cacheUsed   int64           // the bytes the cache of tracks takes, -1 until measured
 	cacheDirErr string          // why the folder chosen for it was not taken
@@ -218,11 +248,13 @@ type app struct {
 	sessionDue   bool   // a save of the session is due
 	sessionTrack string // the track the session was last kept of
 	homeFile     string // where what the home page shows is kept, "" to keep none
+	loud         loudness
 }
 
 // playbackChanged follows what the player did to what plays.
 func (a *app) playbackChanged() {
 	a.notePlayed()
+	a.heardNow()
 	// The app may be killed before any timer comes due: the track playing
 	// is kept as it changes, so that a start made after finds it; the
 	// position is kept every little while instead.
@@ -253,7 +285,10 @@ func (a *app) redraw() {
 	if a.win != nil {
 		a.win.Invalidate()
 		a.syncDockMenu()
+		a.syncThumbBar()
+		a.syncProgress()
 	}
+	a.syncTrayMenu()
 	if a.notch != nil && a.notch.win != nil {
 		a.notch.win.Invalidate()
 	}
@@ -407,6 +442,8 @@ func Run() error {
 		player.SimplifyLyrics = !readsTraditional(mygo.App.PreferredLanguages())
 		a.pl = player.New(a.post)
 		a.pl.Leads = a.mvLead
+		a.loud = loadLoudness()
+		a.pl.Loudness, a.pl.HeardLoudness = a.loudnessOf, a.heardLoudness
 		a.pl.Cache = newPartCache(a.settings.CacheMB, a.settings.CacheDir)
 		a.pl.NewWeb = func() (*player.Web, error) {
 			web, err := player.NewWeb()
@@ -419,12 +456,14 @@ func Run() error {
 		a.serveScripts()
 		a.applyHotkeys()
 		a.played, a.playedFrom = loadPlayed()
+		a.searches = loadSearches()
 		a.volume = a.settings.Volume
 		a.syncLocalVolume(a.volume)
 		a.pl.SetVolume(a.volume)
 		a.pl.SetRate(a.settings.PodcastRate)
 		spotify.SetHighQuality(a.settings.HighQuality)
 		a.applyEqualizer()
+		a.applyNormalize()
 		if crossfadeHere {
 			a.pl.SetCrossfade(a.settings.Crossfade)
 		}
@@ -432,8 +471,8 @@ func Run() error {
 			Title:         appName,
 			Width:         1180,
 			Height:        780,
-			MinWidth:      880,
-			MinHeight:     580,
+			MinWidth:      minWidth,
+			MinHeight:     minHeight,
 			StateKey:      "main",
 			TitleBarStyle: mygo.TitleBarHidden,
 			// As tall as the edge over a page (Linux, Windows).
@@ -467,11 +506,13 @@ func Run() error {
 		// scenes show what loads.
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && shotHook == nil {
 			a.homeFile = filepath.Join(dir, "home.json")
+			a.playsFile = filepath.Join(dir, "plays.jsonl")
 			a.restoreHome()
 			a.redraw()
 		}
 		a.win.OnFocus(func() { a.refreshMine(time.Now()) })
 		a.scheduleMine()
+		a.tickProgress()
 		a.upd = myGoUpdates(a.post)
 		a.setMenu()
 		mygo.App.OnLocaleChanged(func(string) { a.languageChanged() })
@@ -518,6 +559,12 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
+		// The song playing counts as far as it was heard.
+		if n, ok := a.hear.hear(time.Now(), nil, false); ok && a.playsFile != "" {
+			if err := writePlay(a.playsFile, n); err != nil {
+				log.Printf("plays: %v", err)
+			}
+		}
 		if a.pl != nil {
 			a.pl.CloseWeb()
 		}
@@ -531,9 +578,11 @@ func Run() error {
 
 // sidebarVibrancy is the material behind the sidebar: macOS's. Windows'
 // stays light under a dark theme, the sidebar's text unreadable on it, so
-// the sidebar is painted there.
+// the sidebar is painted there. So it is for the README's screenshots too:
+// a capture holds only what the app paints, the material none of it, and
+// the sidebar would come out black.
 func sidebarVibrancy() mygo.Vibrancy {
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" && os.Getenv("NM_SCENE") != "readme" {
 		return mygo.VibrancySidebar
 	}
 	return mygo.VibrancyNone

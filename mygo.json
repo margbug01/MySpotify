@@ -2,14 +2,14 @@
   "name": "MySpotify",
   "identifier": "dev.margbug.vinyl",
   "slug": "vinyl",
-  "version": "0.4.43",
+  "version": "0.4.54",
   "out": "build.noindex",
   "resources": ["LICENSE", "licenses", "scripts/install-linux-webview.sh"],
   "macos": {
     "icon": "AppIcon.icon",
     "infoPlist": {
       "CFBundleDevelopmentRegion": "zh_CN",
-      "CFBundleLocalizations": ["zh-Hans", "en", "it"],
+      "CFBundleLocalizations": ["zh-Hans", "zh-Hant", "en", "it", "ja"],
       "NSLocalNetworkUsageDescription": "在「播放设备」里找到同一网络中的 Google Cast 音箱。",
       "NSBonjourServices": ["_googlecast._tcp"],
       "NSAppleScriptEnabled": true,

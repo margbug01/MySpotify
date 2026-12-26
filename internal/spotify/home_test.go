@@ -205,9 +205,12 @@ func TestLikedSongsKeepTheirNameFromSpotify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl, ok := e.playlist()
-	if !ok || !pl.Liked() || pl.Name != likedName || pl.Cover() != "" || pl.TrackCount != 12 {
-		t.Errorf("liked songs = %+v, %v", pl, ok)
+	for _, uri := range []string{e.URI, "spotify:user:listener:collection"} {
+		e.URI = uri
+		pl, ok := e.playlist()
+		if !ok || pl.ID != LikedURI || pl.Name != likedName || pl.Cover() != "" || pl.TrackCount != 12 {
+			t.Errorf("%s returned %+v, %v", uri, pl, ok)
+		}
 	}
 }
 

@@ -45,7 +45,7 @@ func serverTimeOf() (time.Time, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return time.Time{}, fmt.Errorf("server-time: %s", res.Status)
+		return time.Time{}, turnedDown(res.StatusCode, "server-time: "+res.Status)
 	}
 	var v struct {
 		ServerTime int64 `json:"serverTime"`
@@ -112,7 +112,7 @@ func clientToken(clientID string) (string, error) {
 		return "", err
 	}
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("clienttoken: %s", res.Status)
+		return "", turnedDown(res.StatusCode, "clienttoken: "+res.Status)
 	}
 	var v struct {
 		Granted struct {

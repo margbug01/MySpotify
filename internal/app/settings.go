@@ -11,7 +11,7 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	// Language is empty to follow the system, or zh-Hans / en / it.
+	// Language is empty to follow the system, or zh-Hans / zh-Hant / en / it / ja.
 	Language string `json:"language,omitempty"`
 	// Notch shows the quick player around the notch: the listener turns
 	// it on.
@@ -35,6 +35,8 @@ type settings struct {
 	// lets clicks through it, but for the key that unlocks it.
 	DeskLyrics bool `json:"deskLyrics"`
 	DeskLocked bool `json:"deskLocked"`
+	// DeskBarButton adds a shortcut to the player bar, independent of the window.
+	DeskBarButton bool `json:"deskBarButton,omitempty"`
 	// DeskHidePaused hides the desk lyrics while paused and shows them
 	// again as the music plays.
 	DeskHidePaused bool `json:"deskHidePaused,omitempty"`
@@ -45,8 +47,14 @@ type settings struct {
 	DeskSize  string `json:"deskSize,omitempty"`
 	DeskColor string `json:"deskColor,omitempty"`
 	DeskUnder string `json:"deskUnder,omitempty"`
+	// DeskStyle is the id of the way the desktop lyrics show the line sung
+	// (deskStyles), empty for words rising and dissolving.
+	DeskStyle string `json:"deskStyle,omitempty"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
+	// Zoom is how many times larger than usual the main window shows, 0 to
+	// follow the system's text size.
+	Zoom float64 `json:"zoom,omitempty"`
 	// MyPlaylistGrid shows the listener's own and saved playlists in the
 	// sidebar as a two-column grid of covers rather than a list.
 	MyPlaylistGrid bool `json:"myPlaylistGrid"`
@@ -63,6 +71,12 @@ type settings struct {
 	// bands, in dB.
 	EQ      bool       `json:"eq,omitempty"`
 	EQGains [6]float64 `json:"eqGains,omitempty"`
+	// EQSaved are the curves the listener saved as presets of their own,
+	// by the names they gave them.
+	EQSaved []savedEQ `json:"eqSaved,omitempty"`
+	// Normalize brings every song to the same loudness: "quiet", "normal"
+	// or "loud" (normalizeLevels); "" plays them as they are.
+	Normalize string `json:"normalize,omitempty"`
 	// Crossfade is how many seconds a song overlaps the next, 0 for none.
 	Crossfade float64 `json:"crossfade,omitempty"`
 	// Volume is where the volume was left, from 0 to 1.
@@ -127,7 +141,7 @@ func loadSettings() settings {
 		}
 		s.path = path
 	}
-	if s.Language != "en" && s.Language != "zh-Hans" && s.Language != "it" {
+	if !supportedLanguage(s.Language) {
 		s.Language = ""
 	}
 	return s

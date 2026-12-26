@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -47,5 +48,55 @@ func TestRadioFromPlayingSong(t *testing.T) {
 	}
 	if a.pl.Radio() != "" || a.pl.Current().ID != "1" || len(a.pl.Queue()) != 1 {
 		t.Fatalf("after leaving: radio %q, current %v, queue %d", a.pl.Radio(), a.pl.Current(), len(a.pl.Queue()))
+	}
+}
+
+// Played through Spotify Connect, a radio from the song playing, and leaving
+// it by its chip, ask Spotify to play the song on from where it is with the
+// radio's songs after it, then with none: the queue is Spotify's, and made
+// here only it was put back a moment later (#76).
+func TestRadioThroughConnect(t *testing.T) {
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
+	var plays [][]string
+	connectCommand = func(_ *spotify.Connect, _, endpoint string, extra map[string]any) error {
+		options := extra["options"].(map[string]any)
+		if endpoint != "play" || options["seek_to"] != int64(5000) || options["initially_paused"] != false {
+			t.Errorf("asked Spotify %s with options %v", endpoint, options)
+		}
+		var uris []string
+		for _, tr := range extra["context"].(map[string]any)["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string) {
+			uris = append(uris, tr["uri"])
+		}
+		plays = append(plays, uris)
+		return nil
+	}
+	a := testConnectApp(t)
+	a.settings = defaultSettings()
+	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.pl.Hold(5 * time.Second)
+	name := radioName("spotify:track:one", "One")
+	a.radioStarting = name
+	a.radioLoaded(name, "spotify:track:one", []spotify.Track{{ID: "one"}, {ID: "seven"}}, nil)
+	for len(a.connect.jobs) > 0 {
+		(<-a.connect.jobs)()
+	}
+	if len(plays) != 1 || strings.Join(plays[0], " ") != "spotify:track:one spotify:track:seven" || len(a.pl.Queue()) != 1 || a.pl.Radio() != name {
+		t.Fatalf("Spotify asked to play %v; queue here %d, radio %q", plays, len(a.pl.Queue()), a.pl.Radio())
+	}
+
+	// Spotify says the radio's queue.
+	a.pl.ConnectQueue([]spotify.Track{{ID: "one"}, {ID: "seven"}})
+	a.nowPlaying = true
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("退出电台"); err != nil {
+		t.Fatal(err)
+	}
+	for len(a.connect.jobs) > 0 {
+		(<-a.connect.jobs)()
+	}
+	if len(plays) != 2 || strings.Join(plays[1], " ") != "spotify:track:one" || a.pl.Radio() != "" {
+		t.Fatalf("on leaving, Spotify asked to play %v, radio %q", plays, a.pl.Radio())
 	}
 }

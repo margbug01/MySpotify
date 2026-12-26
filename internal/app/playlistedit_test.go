@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -101,6 +102,39 @@ func TestRemoveSongFromPlaylist(t *testing.T) {
 	}
 }
 
+// Undo on the toast after removing a song puts it back where it was, and
+// asks Spotify to add it after the song that was above it (#73).
+func TestUndoRemovingSong(t *testing.T) {
+	a, _ := moveApp(t)
+	removeFromPlaylist = func(string, ...string) error { return nil }
+	type put struct {
+		ids   []string
+		after string
+	}
+	puts := make(chan put, 1)
+	putInPlaylist = func(pid string, ids []string, after string) error { puts <- put{ids, after}; return nil }
+	defer func() { removeFromPlaylist, putInPlaylist = spotify.RemoveFromPlaylist, spotify.PutInPlaylist }()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.RightClick("宝船"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("从歌单中移除"); err != nil {
+		t.Fatalf("%v; the menu shows %q", err, tt.Menu())
+	}
+	tt.Frame()
+	if err := tt.Click("撤销"); err != nil {
+		t.Fatalf("no Undo after removing: %v", err)
+	}
+	tt.Frame()
+	if got, want := listed(a), []string{"一张相片", "宝船", "晴天"}; !slices.Equal(got, want) {
+		t.Errorf("after undoing the playlist lists %v, want %v", got, want)
+	}
+	if got := <-puts; !slices.Equal(got.ids, []string{"2"}) || got.after != "u1" {
+		t.Errorf("asked Spotify to put back %+v, want song 2 after u1", got)
+	}
+}
+
 // A playlist the listener saved, not made, offers no removing.
 func TestNoRemovingFromSavedPlaylist(t *testing.T) {
 	a := editTestApp()
@@ -155,7 +189,7 @@ func TestCreatePlaylistForSong(t *testing.T) {
 		t.Fatalf("%v; the menu shows %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if !a.naming.open || a.naming.add == nil || a.naming.add.ID != "2" {
+	if !a.naming.open || len(a.naming.add) != 1 || a.naming.add[0].ID != "2" {
 		t.Fatalf("the dialog is %+v, want it open to add song 2", a.naming)
 	}
 }

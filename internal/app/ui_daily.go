@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,7 +52,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 		return
 	}
 	w, _ := c.Size()
-	inner := w - sidebarWidth - 2*pagePad
+	inner := w - sideWidth(w) - 2*pagePad
 	still := c.Preferences().ReduceMotion
 	art := a.art.get(spotify.Sized(songs[0].Album.PicURL, 600), true)
 	card := ui.ButtonBase(c.Key("daily")).Height(dailyHeight).Radius(dailyRadius).FocusRing(false).Label(l10n.T("每日推荐")).TextColor(white)
@@ -163,8 +164,10 @@ func recordOut(out float32) float32 { return 30 + 46*out }
 // dailyPlaying reports whether the day's songs are what plays, and whether
 // they play now rather than paused.
 func (a *app) dailyPlaying() (ours, playing bool) {
-	q, cur := a.pl.Queue(), a.pl.Current()
-	if cur == nil || len(q) != len(a.daily) || len(q) == 0 || q[0].ID != a.daily[0].ID || q[len(q)-1].ID != a.daily[len(q)-1].ID {
+	q := a.pl.Queue()
+	if a.pl.Current() == nil || len(q) == 0 || a.pl.Radio() != "" || !slices.EqualFunc(q, a.daily, func(queued, daily spotify.Track) bool {
+		return queued.ID == daily.ID
+	}) {
 		return false, false
 	}
 	return true, a.pl.Playing()
@@ -288,7 +291,7 @@ func dailyArtists(songs []spotify.Track) string {
 		return l10n.Count("todaySongCount", len(songs))
 	}
 	separator := "、"
-	if !l10n.Chinese() {
+	if !l10n.Chinese() && l10n.Language() != l10n.LangJA {
 		separator = ", "
 	}
 	return fmt.Sprintf(l10n.T("%s等%s"), strings.Join(names, separator), l10n.Count("songCount", len(songs)))
@@ -509,8 +512,13 @@ func (a *app) dailyPage(c *ui.Context) {
 				}
 				ui.Text(c, l10n.Count("songCount", len(songs))+" · "+a.dailyBlurb()).FontSize(13).TextColor(p.muted)
 				ui.Row(c).Gap(10).Margin(8, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, l10n.T("播放全部"), p.accent, p.onAccent).Clicked() {
-						a.playQueue(songs, a.playStart(songs))
+					ours, playing := a.dailyPlaying()
+					if playPillButtonLabeled(c.Key("play"), playing, l10n.T("播放全部"), l10n.T("暂停"), p.accent, p.onAccent).Clicked() {
+						if ours {
+							a.pl.TogglePlay()
+						} else {
+							a.playQueue(songs, a.playStart(songs))
+						}
 					}
 					a.shuffleSwitch(c)
 				})

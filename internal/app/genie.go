@@ -11,13 +11,15 @@ import (
 // or back into it, within npSettle.
 const genieTime = 500 * time.Millisecond
 
-// The cover of the player bar, which is 48 DIPs and centered in the bar, 20
-// from the left of the page, whose border takes 1.
+// The cover of the player bar, which is 48 DIPs and centered in the bar.
 const (
 	genieCoverSize = 48
-	genieCoverLeft = sidebarWidth + 1 + 20
 	genieCoverRise = (playerBarHeight + genieCoverSize) / 2
 )
+
+// genieCoverLeft is where the cover starts in a window w wide: 20 from the
+// left of the page, whose border takes 1.
+func genieCoverLeft(w float32) float32 { return sideWidth(w) + 1 + 20 }
 
 // genieOnCPU warps where no GPU draws too, for tests: a shader over the whole
 // window costs too much on the CPU otherwise.
@@ -58,7 +60,7 @@ func LayerEffect(pos vec2) vec4 {
 var genieDraw = func(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point, amount float32) {
 	genieShader.Effect(shader.Options{Uniforms: map[string]any{
 		"Progress": amount,
-		"Target":   [4]float32{genieCoverLeft, box.H - genieCoverRise, genieCoverSize, genieCoverSize},
+		"Target":   [4]float32{genieCoverLeft(box.W), box.H - genieCoverRise, genieCoverSize, genieCoverSize},
 	}}).PaintEffect(p, box, content, inset)
 }
 

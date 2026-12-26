@@ -30,3 +30,28 @@ func TestPlayerBarKeepsTheSpeaker(t *testing.T) {
 		}
 	}
 }
+
+// The wheel over the speaker shows the volume in percent over it, which
+// its three icons hardly told (#87), and the percent goes a moment after.
+func TestWheelOverTheSpeakerShowsTheVolume(t *testing.T) {
+	a := newTestApp()
+	a.setVolume(0.5)
+	tt := ui.NewTester(a.view, 1180, 600)
+	tt.Frame()
+	r, ok := tt.Find(l10n.T("音量"))
+	if !ok {
+		t.Fatal("no speaker")
+	}
+	if tt.HasText("50%") || tt.HasText("60%") {
+		t.Fatal("the percent shows before the wheel turns")
+	}
+	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -40)
+	tt.Frame()
+	if !tt.HasText("60%") {
+		t.Fatalf("turned up to %v, the percent doesn't show", a.volume)
+	}
+	tt.Advance(2 * volumeHint)
+	if tt.HasText("60%") {
+		t.Error("the percent stays")
+	}
+}

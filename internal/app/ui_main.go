@@ -4,7 +4,6 @@ import (
 	"log"
 	"math/rand"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -12,20 +11,25 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/shazam"
 	"vinyl/internal/spotify"
 )
 
 const sidebarWidth = 232
 
-var appFont = func() string {
-	if runtime.GOOS == "darwin" {
+// appFont is the interface's font. Han characters are in YaHei: left to
+// the system, they fall back by the language, and outside Chinese ones a
+// word mixes a Japanese font's with YaHei's, of other weights. A Japanese
+// interface draws them in Yu Gothic, as YaHei's are Chinese shapes.
+func appFont() string {
+	switch {
+	case runtime.GOOS == "darwin":
 		return "system-ui"
+	case l10n.Language() == l10n.LangJA:
+		return "Yu Gothic UI, Meiryo UI, system-ui"
 	}
-	// Han characters in YaHei: left to the system, they fall back by the
-	// language, and outside Chinese ones a word mixes a Japanese font's
-	// with YaHei's, of other weights.
 	return "MiSans, system-ui, Microsoft YaHei UI"
-}()
+}
 
 func (a *app) view(c *ui.Context) {
 	t := *c.Theme()
@@ -33,8 +37,12 @@ func (a *app) view(c *ui.Context) {
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
 	t.Selection = p.accent.Alpha(0.3)
-	t.Font = appFont
+	t.Font = appFont()
+	// The zoom makes all of the window as large as the system has text, not
+	// what takes the theme's size alone.
+	t.FontSize /= c.Preferences().TextScale
 	c.SetTheme(&t)
+	c.SetZoom(a.zoom(c))
 
 	a.shortcuts(c)
 
@@ -54,6 +62,11 @@ func (a *app) view(c *ui.Context) {
 	}
 	npOpen, npSettled := a.npState(c)
 	a.syncFullScreen(npOpen)
+	w, _ := c.Size()
+	narrow := sideWidth(w) == 0
+	if !narrow || npOpen {
+		a.sideOpen = false
+	}
 	root.Children(func() {
 		page := ui.Row(c).Fill().AlignItems(ui.Stretch)
 		page.Children(func() {
@@ -64,14 +77,20 @@ func (a *app) view(c *ui.Context) {
 				// trackList), so it shows again as it was.
 				return
 			}
-			side := ui.Column(c).Width(sidebarWidth)
-			if !c.Vibrancy() {
-				side.Background(p.sidebar)
+			if !narrow {
+				side := ui.Column(c).Width(sidebarWidth)
+				if !c.Vibrancy() {
+					side.Background(p.sidebar)
+				}
+				side.Children(func() { a.sidebar(c) })
 			}
-			side.Children(func() { a.sidebar(c) })
+			border := p.hairline
+			if narrow {
+				border = ui.Transparent // along the window's edge, not a sidebar
+			}
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
-			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, 1).BorderColor(p.hairline).Children(func() {
+			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
 				a.content(c)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
@@ -79,6 +98,9 @@ func (a *app) view(c *ui.Context) {
 				a.playerBar(c)
 			})
 		})
+		if a.sideOpen {
+			a.sideDrawer(c)
+		}
 		a.nowPlayingLayer(c, npOpen, npSettled)
 		a.playlistNameDialog(c)
 		a.deletePlaylistDialog(c)
@@ -92,12 +114,36 @@ func (a *app) view(c *ui.Context) {
 		c.AddToast(ui.Toast{ID: "lyrics-nudge", Title: a.lyricsToast})
 		a.lyricsToast = ""
 	}
+	if u := a.undo; u.undo != nil {
+		c.ToastAction(u.message, l10n.T("撤销"), u.undo)
+		a.undo = undoToast{}
+	}
 	if r := a.next; r != nil {
 		a.next = nil
 		a.open(*r)
 		c.AnimationFrame()
 	}
+	if q := a.nextSearch; q != "" {
+		a.nextSearch = ""
+		a.search(q)
+		c.AnimationFrame()
+	}
 	a.syncWindows()
+}
+
+// sideDrawer shows the sidebar over a page too narrow to have it beside. A
+// press outside it or Escape closes it, as opening a page from it does.
+func (a *app) sideDrawer(c *ui.Context) {
+	shut := func() { a.sideOpen = false }
+	c.OnShortcut(0, ui.KeyEscape, shut)
+	scrim := ui.ButtonBase(c.Key("side-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		FocusRing(false).Label(l10n.T("关闭")).Background(ui.RGBA(0, 0, 0, 0.28))
+	if scrim.Clicked() {
+		shut()
+	}
+	ui.Column(c.Key("side-drawer")).Absolute().Top(0).Left(0).Bottom(0).Width(sidebarWidth).
+		Background(a.pal.sidebar).Shadow(0, 0, 32, 0, ui.RGBA(0, 0, 0, 0.3)).
+		Children(func() { a.sidebar(c) })
 }
 
 func (a *app) shortcuts(c *ui.Context) {
@@ -107,6 +153,7 @@ func (a *app) shortcuts(c *ui.Context) {
 	c.OnShortcut(0, ui.KeyForward, a.goForward)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
+	a.zoomShortcuts(c)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
 		if !a.nowPlaying && a.route.page == pagePlaylist && a.filterable(a.playlists[a.route.playlist]) {
 			a.filterOpen = true
@@ -114,6 +161,8 @@ func (a *app) shortcuts(c *ui.Context) {
 			return
 		}
 		a.nowPlaying = false
+		w, _ := c.Size()
+		a.sideOpen = sideWidth(w) == 0
 		a.searchBox.Focus(c)
 	})
 	if a.nowPlaying {
@@ -137,7 +186,7 @@ func (a *app) filterable(pl *spotify.Playlist) bool {
 // go opens a page, remembering the one before for the back button. The
 // page open already is shown too, from under Now Playing.
 func (a *app) open(r route) {
-	a.nowPlaying = false
+	a.nowPlaying, a.sideOpen = false, false
 	if r == a.route {
 		return
 	}
@@ -154,6 +203,7 @@ type pageSpot struct {
 // leave keeps where the page is scrolled, for going back to it, and has the
 // next start at its top.
 func (a *app) leave() {
+	a.sideOpen = false
 	// A hotkey left waiting for its keys will not see its button lose the
 	// focus again: the page it sat on is not built once left. Leaving a
 	// page gives the recording up, and the global shortcuts, unregistered
@@ -166,11 +216,13 @@ func (a *app) leave() {
 	}
 	a.spots[a.route] = pageSpot{a.trackList, a.pageScroll}
 	a.trackList, a.pageScroll = ui.ListState{}, ui.ScrollState{}
+	a.chosen.Clear()
 	// A page left is found unfiltered, its filter closed, the next time:
 	// the filter was for finding songs there and then, not a habit of
-	// the page.
+	// the page; so is the sort.
 	a.plFilter = ""
 	a.filterOpen, a.filterHadFocus = false, false
+	a.plSort, a.plDesc = sortNone, false
 }
 
 // showAgain shows the page of r, one of the history, where it was left.
@@ -198,6 +250,8 @@ func (a *app) show(r route) {
 		a.loadArtist(r.artist)
 	case pageRecent:
 		a.loadRecent()
+	case pageStats:
+		a.loadStats()
 	case pageTrack:
 		a.loadTrack(r.track)
 		a.loadCredits(r.track)
@@ -262,11 +316,7 @@ func (a *app) sidebar(c *ui.Context) {
 		}
 		field.Children(func() {
 			ui.Icon(c, iconSearch).Size(14, 14).TextColor(p.muted)
-			in := ui.TextInputBase(c.Key("search"), &a.query).Bind(&a.searchBox).Grow(1).
-				Placeholder(l10n.T("搜索歌曲、歌手")).FontSize(13).Label(l10n.T("搜索"))
-			if in.Submitted() && strings.TrimSpace(a.query) != "" {
-				a.search(strings.TrimSpace(a.query))
-			}
+			a.searchField(c)
 		})
 
 		ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Grow(1).Margin(0, -6).Padding(0, 6).Gap(4).Children(func() {
@@ -277,6 +327,9 @@ func (a *app) sidebar(c *ui.Context) {
 			a.navItem(c, iconRecent, l10n.T("最近播放"), route{page: pageRecent})
 			if a.searched != "" {
 				a.navItem(c, iconSearch, l10n.T("搜索结果"), route{page: pageSearch})
+			}
+			if shazam.CanRecord {
+				a.navItem(c, iconListen, l10n.T("听歌识曲"), route{page: pageListen})
 			}
 			a.myPlaylists(c, l10n.T("我的歌单"), a.mine, true)
 			a.myPlaylists(c, l10n.T("我的收藏"), a.saved, false)
@@ -344,8 +397,8 @@ const buttonsHeight = topBarHeight + topEdgePad
 func topBar(c *ui.Context) float32 {
 	if runtime.GOOS != "darwin" {
 		// The whole edge, which the buttons fill: what sits in the strip
-		// centers on their glyphs.
-		return buttonsHeight
+		// centers on their glyphs. They keep their size as the view zooms.
+		return max(c.TitleBar().Height, buttonsHeight)
 	}
 	return max(c.TitleBar().Height, topBarHeight)
 }
@@ -386,14 +439,27 @@ func edgeShown(el ui.Element, under bool) float32 {
 
 // pageTop is the strip over the top of a page, frosting what scrolls under
 // it as macOS 26's hard scroll edge does: it drags the window, and holds
-// the back button once there is a page to go back to.
+// the button of the sidebar where that is away, and the back button once
+// there is a page to go back to.
 func (a *app) pageTop(c *ui.Context) {
 	top, _ := a.insets(c)
 	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 		Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
 	edge.Opacity(edgeShown(edge, a.underTop))
-	if len(a.history) > 0 || len(a.forward) > 0 {
-		ui.Row(c).Absolute().Top(0).Left(20).Height(topBar(c)).AlignItems(ui.Center).Children(func() {
+	w, _ := c.Size()
+	narrow := sideWidth(w) == 0
+	left := float32(20)
+	if narrow && c.TitleBar().Left > 0 {
+		left = c.TitleBar().Left + 8 // clear of the traffic lights
+	}
+	if narrow || len(a.history) > 0 || len(a.forward) > 0 {
+		ui.Row(c).Absolute().Top(0).Left(left).Height(topBar(c)).AlignItems(ui.Center).Children(func() {
+			if narrow && iconButton(c.Key("side"), iconSidebar, 18, a.pal.muted, l10n.T("侧边栏")).Clicked() {
+				a.sideOpen = true
+			}
+			if len(a.history) == 0 && len(a.forward) == 0 {
+				return
+			}
 			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, l10n.T("返回")).Disabled(len(a.history) == 0)
 			if len(a.history) == 0 {
 				back.Opacity(0.35)
@@ -445,6 +511,10 @@ func (a *app) content(c *ui.Context) {
 		a.sectionPage(c)
 	case pageSettings:
 		a.settingsPage(c)
+	case pageListen:
+		a.listenPage(c)
+	case pageStats:
+		a.statsPage(c)
 	}
 }
 
@@ -619,12 +689,13 @@ func (a *app) search(q string) {
 	a.leave()
 	a.route = route{page: pageSearch}
 	a.nowPlaying = false
-	a.runSearch(q)
+	a.noteSearch(q)
+	startSearch(a, q)
 }
 
 // runSearch loads the results of q, wherever the listener is.
 func (a *app) runSearch(q string) {
-	a.searched, a.searching, a.searchErr, a.results, a.found = q, true, "", nil, nil
+	a.searched, a.searching, a.searchErr, a.results, a.found, a.songsOpen = q, true, "", nil, nil, false
 	a.foundAlbums, a.foundLists, a.foundShows = nil, nil, nil
 	go func() {
 		var found []spotify.ArtistCard

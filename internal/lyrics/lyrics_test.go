@@ -45,6 +45,26 @@ func TestParseYRC(t *testing.T) {
 	}
 }
 
+// ParseYRC keeps parenthesized words such as backing vocals; previously the
+// word regex stopped at '(' and dropped everything from '(' to the next cue.
+func TestParseYRCParentheses(t *testing.T) {
+	yrc := "[1000,3000](1000,500,0)Hello (1500,500,0)(Ooh) (2000,1000,0)world\n" +
+		"[4000,1500](4000,1500,0)(Yeah)\r\n"
+	lines := Build("", "", yrc)
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	if lines[0].Text != "Hello (Ooh) world" {
+		t.Errorf("line 0 text = %q, want %q", lines[0].Text, "Hello (Ooh) world")
+	}
+	if len(lines[0].Words) != 3 || lines[0].Words[1].Text != "(Ooh) " {
+		t.Errorf("line 0 words = %+v", lines[0].Words)
+	}
+	if lines[1].Text != "(Yeah)" || len(lines[1].Words) != 1 || lines[1].Words[0].Text != "(Yeah)" {
+		t.Errorf("line 1 = %+v", lines[1])
+	}
+}
+
 func TestSpreadWords(t *testing.T) {
 	w := SpreadWords("我爱 you all", 0, 10*time.Second)
 	got := []string{}

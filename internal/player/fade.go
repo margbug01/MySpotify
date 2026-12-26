@@ -12,15 +12,15 @@ const (
 	fadeIn  = 260 * time.Millisecond
 )
 
-// fader sets the volume of the player playing: the listener's volume and
-// the track's normalizing gain, times a level that fades as playback
-// pauses and resumes. It ramps the level on a goroutine of its own, since
+// fader sets the volume of the player playing: the listener's volume,
+// times a level that fades as playback pauses and resumes (the page
+// normalizes songs' loudness itself, SetNormalize). It ramps the level on a goroutine of its own, since
 // package audio lets any goroutine change a player, and the main thread
 // would redraw the windows with each step.
 type fader struct {
 	mu    sync.Mutex
 	out   Output
-	gain  float64 // the listener's volume and the track's gain, together
+	gain  float64 // the listener's volume
 	from  float64 // the level faded from at start, to to over dur
 	to    float64
 	start time.Time
@@ -52,7 +52,7 @@ func (f *fader) attach(out Output, level float64) {
 	f.apply(time.Now())
 }
 
-// setGain changes the volume and gain, at once.
+// setGain changes the volume, at once.
 func (f *fader) setGain(g float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -6,8 +6,9 @@ import (
 )
 
 type QueueRequest struct {
-	Tracks []spotify.Track
-	Start  int
+	Tracks     []spotify.Track
+	Start      int
+	ContextURI string
 }
 
 func (p *Player) ConnectQueue(tracks []spotify.Track) {
@@ -29,6 +30,7 @@ func (p *Player) ConnectQueue(tracks []spotify.Track) {
 	}
 	// What comes next may be known only now.
 	p.lyricsAhead()
+	p.refill()
 }
 
 func (p *Player) ConnectOptions(options spotify.ConnectOptions) {
@@ -62,7 +64,8 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	p.Control = nil
 	defer func() { p.Control = control }()
 	_, remote := p.out.(*remoteOutput)
-	if p.track != nil && p.track.URI() == track.URI() && !remote && (p.out != nil || p.loading) {
+	same := p.track != nil && p.track.URI() == track.URI() && !remote
+	if same && (p.out != nil || p.loading) {
 		if position >= 0 {
 			p.Seek(position)
 		}
@@ -76,7 +79,12 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 		}
 		return
 	}
-	p.endRadio()
+	if position < 0 && p.track != nil && p.track.URI() == track.URI() {
+		// Its page let go after a long pause, or it was mirrored from the
+		// device handing it over: it goes on from where it was.
+		position = p.Position()
+	}
+	p.endRadioUnless(track)
 	p.queue = []spotify.Track{track}
 	p.order = []int{0}
 	p.loadSkipping(0, 0, !paused, max(0, position))
@@ -85,7 +93,7 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, playing bool) {
 	output, remote := p.out.(*remoteOutput)
 	if !remote || p.track == nil || p.track.URI() != track.URI() {
-		p.endRadio()
+		p.endRadioUnless(track)
 		p.queue = []spotify.Track{track}
 		p.order = []int{0}
 		p.cue(0, false, 0)

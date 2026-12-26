@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -85,7 +86,7 @@ func (a *app) notePlayed() {
 		return
 	}
 	t := *tr
-	t.UID = "" // its place in a playlist, not here
+	t.UID, t.Queued = "", false // its place in a playlist or the queue, not here
 	played := slices.DeleteFunc(slices.Clone(a.played), func(p spotify.Track) bool { return p.ID == t.ID })
 	a.played = append([]spotify.Track{t}, played[:min(len(played), maxPlayed-1)]...)
 	a.keepPlayed("played.json", a.played)
@@ -99,13 +100,124 @@ type queued struct {
 	n     int
 }
 
+// playSource is the list, artist or podcast the current queue was played
+// from, together with the playlist filter and sort it started under.
+type playSource struct {
+	id     string
+	filter string
+	sort   sortKey
+	desc   bool
+	tracks map[string]bool
+}
+
+func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, sort sortKey, desc bool) {
+	id = spotify.NormalizeSourceID(id)
+	if id == "" {
+		a.playSource = playSource{}
+		return
+	}
+	set := make(map[string]bool, len(tracks))
+	for _, t := range tracks {
+		if t.ID != "" {
+			set[t.ID] = true
+		}
+		if t.LinkedFrom != "" {
+			set[t.LinkedFrom] = true
+		}
+	}
+	a.playSource = playSource{
+		id:     id,
+		filter: strings.TrimSpace(filter),
+		sort:   sort,
+		desc:   desc,
+		tracks: set,
+	}
+}
+
+// activeSourceID returns the URI of the collection currently active in the
+// player, or "" when playback stopped, moved to a radio, or switched away.
+func (a *app) activeSourceID() string {
+	if a.playSource.id == "" || a.pl.Current() == nil || a.pl.Radio() != "" {
+		return ""
+	}
+	if a.playSource.tracks != nil {
+		cur := a.pl.Current()
+		if !a.playSource.tracks[cur.ID] && (cur.LinkedFrom == "" || !a.playSource.tracks[cur.LinkedFrom]) {
+			return ""
+		}
+	}
+	return a.playSource.id
+}
+
+// sourcePlayback reports whether id is the active playback source and whether
+// it is currently playing (rather than paused).
+func (a *app) sourcePlayback(id string) (ours, playing bool) {
+	id = spotify.NormalizeSourceID(id)
+	if id == "" || a.activeSourceID() != id {
+		return false, false
+	}
+	return true, a.pl.Playing()
+}
+
+// playlistViewPlayback reports whether the playlist view's current filter and
+// sort match the active playback source.
+func (a *app) playlistViewPlayback(id string) (ours, playing bool) {
+	ours, playing = a.sourcePlayback(id)
+	if !ours {
+		return false, false
+	}
+	if strings.TrimSpace(a.plFilter) != a.playSource.filter || a.plSort != a.playSource.sort || a.plDesc != a.playSource.desc {
+		return false, false
+	}
+	return true, playing
+}
+
+// itemPlayback reports whether a Home item is the active playback source and
+// whether it is playing.
+func (a *app) itemPlayback(it *spotify.HomeItem) (ours, playing bool) {
+	if it.Episode != nil {
+		cur := a.pl.Current()
+		if cur != nil && cur.ID == it.Episode.ID {
+			return true, a.pl.Playing()
+		}
+		return false, false
+	}
+	id := it.ID()
+	if it.Artist != nil && id != "" {
+		id = artistURI(id)
+	}
+	return a.sourcePlayback(id)
+}
+
+// connectContextURI returns id when it names a Spotify Connect playback context
+// (artist, album, or playlist), or "" for anonymous track pages.
+func connectContextURI(id string) string {
+	switch {
+	case strings.HasPrefix(id, "spotify:artist:"),
+		strings.HasPrefix(id, "spotify:album:"),
+		strings.HasPrefix(id, "spotify:playlist:"):
+		return id
+	}
+	return ""
+}
+
 // playFrom plays tracks from start, as from, a list, an artist or a
 // podcast: once a song of them plays, from goes first among what was
 // played lately, which Spotify hears nothing of.
 func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int) {
-	a.playQueue(tracks, start)
+	id := from.ID()
+	if from.Artist != nil && id != "" {
+		id = artistURI(id)
+	}
+	a.playFromContext(from, connectContextURI(id), tracks, start)
+}
+
+func (a *app) playFromContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, start int) {
+	if !a.playContext(contextURI, tracks, start) {
+		return
+	}
 	a.queuedFrom = nil
-	if from.ID() != "" && len(tracks) > 0 {
+	if id := from.ID(); id != "" && len(tracks) > 0 {
 		if from.List != nil {
 			// Its songs are the queue's, not to keep twice.
 			pl := *from.List
@@ -113,6 +225,26 @@ func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int)
 			from.List = &pl
 		}
 		a.queuedFrom = &queued{from, tracks[0].ID, len(tracks)}
+		if from.Artist != nil {
+			id = artistURI(id)
+		}
+		a.setPlaySource(id, tracks, "", sortNone, false)
+	}
+}
+
+// playPlaylistFrom plays tracks from pl and records the page's active filter
+// and sort with the playback source.
+func (a *app) playPlaylistFrom(pl *spotify.Playlist, tracks []spotify.Track, start int) {
+	filter := strings.TrimSpace(a.plFilter)
+	ctxURI := ""
+	if filter == "" && a.plSort == sortNone {
+		ctxURI = connectContextURI(pl.ID)
+	}
+	a.playFromContext(spotify.HomeItem{List: pl}, ctxURI, tracks, start)
+	if a.playSource.id == spotify.NormalizeSourceID(pl.ID) {
+		a.playSource.filter = filter
+		a.playSource.sort = a.plSort
+		a.playSource.desc = a.plDesc
 	}
 }
 
@@ -177,7 +309,13 @@ func (a *app) recentPage(c *ui.Context) {
 		ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
 	}
 	header := func(c *ui.Context) {
-		a.heading(c, l10n.T("最近播放"), "")
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Grow(1).Children(func() { a.heading(c, l10n.T("最近播放"), "") })
+			p := a.pal
+			if pillButton(c.Key("stats"), nil, l10n.T("听歌统计"), p.hover.Over(p.bg), p.text).Margin(0, 0, 18, 0).Clicked() {
+				a.goTo(route{page: pageStats})
+			}
+		})
 		if !elsewhere {
 			return
 		}

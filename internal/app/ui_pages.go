@@ -2,9 +2,11 @@ package app
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -18,7 +20,7 @@ const pagePad = 40
 // columns returns how many cards of at least min DIPs fit across the page.
 func (a *app) columns(c *ui.Context, min float32) int {
 	w, _ := c.Size()
-	inner := w - sidebarWidth - 2*pagePad
+	inner := w - sideWidth(w) - 2*pagePad
 	return max(2, int((inner+20)/(min+20)))
 }
 
@@ -155,22 +157,31 @@ func (a *app) listArt(c *ui.Context, pl *spotify.Playlist, px int, radius float3
 	a.coverFill(c, pl.Cover(), px, radius)
 }
 
-// coverPlayButton plays a playlist from its card, without opening it.
+// coverPlayButton plays or pauses a playlist from its card, without opening it.
 func (a *app) coverPlayButton(c *ui.Context, id string, shown bool) {
+	ours, playing := a.sourcePlayback(id)
+	label := l10n.T("播放")
+	if playing {
+		label = l10n.T("暂停")
+	}
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(999).Center().
-		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label(l10n.T("播放")).FocusRing(false).
+		Background(a.pal.accent).TextColor(a.pal.onAccent).Label(label).FocusRing(false).
 		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.3))
 	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6}
-	if shown || b.Hovered() {
+	if shown || playing || b.Hovered() {
 		pose = ui.Pose{Scale: 1}
 		if b.Hovered() {
 			pose.Scale = 1.08
 		}
 	}
 	b.AnimatePose(pose, ui.Snappy)
-	b.Children(func() { ui.Icon(c, iconPlay).Size(15, 15).Margin(0, 0, 0, 2) })
+	b.Children(func() { playPause(c, b, playing, 15) })
 	if b.Clicked() {
-		a.loadPlaylist(id, true)
+		if ours {
+			a.pl.TogglePlay()
+		} else {
+			a.loadPlaylist(id, true)
+		}
 	}
 }
 
@@ -218,10 +229,11 @@ func (a *app) playlistPage(c *ui.Context) {
 		a.trackSkeleton(c, s, false, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
 		return
 	}
-	// The filter's matches as the indexes in the playlist they sit at, so
-	// that the rows keep the positions they have there; nil leaves the
-	// playlist whole, as when the filter holds nothing.
-	orig := filterTracks(pl.Tracks, a.plFilter)
+	// The filter's matches, in the order sorted, as the indexes in the
+	// playlist they sit at, so that the rows keep the positions they have
+	// there; nil leaves the playlist whole, as when the filter holds
+	// nothing and the sort is off.
+	orig := a.sortedOrder(pl.Tracks, filterTracks(pl.Tracks, a.plFilter))
 	var footer func(c *ui.Context)
 	if orig != nil && len(orig) == 0 {
 		footer = func(c *ui.Context) {
@@ -280,8 +292,13 @@ func (a *app) playlistHeader(c *ui.Context, pl *spotify.Playlist, orig []int) {
 					if orig != nil {
 						list = tracksAt(pl.Tracks, orig)
 					}
-					if pillButton(c.Key("play"), iconPlay, l10n.T("播放"), p.accent, p.onAccent).Clicked() {
-						a.playFrom(spotify.HomeItem{List: pl}, list, a.playStart(list))
+					ours, playing := a.playlistViewPlayback(pl.ID)
+					if playPillButton(c.Key("play"), playing, p.accent, p.onAccent).Clicked() {
+						if ours {
+							a.pl.TogglePlay()
+						} else {
+							a.playPlaylistFrom(pl, list, a.playStart(list))
+						}
 					}
 					a.shuffleSwitch(c)
 					if a.profile != nil && !pl.Liked() && a.editable(pl.ID) == nil {
@@ -306,34 +323,178 @@ func (a *app) playlistHeader(c *ui.Context, pl *spotify.Playlist, orig []int) {
 						})
 					}
 				})
-				// The filter is the row's last: a quiet icon as high as the
-				// pills beside it, which opens its field in place. Left
-				// empty, the field closes as the focus leaves it, the row
-				// going back to its icon.
-				if a.filterable(pl) {
-					if a.filterOpen {
-						if c.FocusWithin(a.filterBox) {
-							a.filterHadFocus = true
-						} else if a.filterHadFocus && a.plFilter == "" {
-							a.filterOpen, a.filterHadFocus = false, false
+				// The sort and the filter are the row's last: quiet icons as
+				// high as the pills beside it.
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					a.sortButton(c, pl)
+					// The filter is the row's last: a quiet icon as high as the
+					// pills beside it, which opens its field in place. Left
+					// empty, the field closes as the focus leaves it, the row
+					// going back to its icon.
+					if a.filterable(pl) {
+						if a.filterOpen {
+							if c.FocusWithin(a.filterBox) {
+								a.filterHadFocus = true
+							} else if a.filterHadFocus && a.plFilter == "" {
+								a.filterOpen, a.filterHadFocus = false, false
+							}
+						}
+						if !a.filterOpen {
+							if iconButton(c.Key("filter"), iconSearch, 18, p.muted, l10n.T("筛选")).Clicked() {
+								a.filterOpen = true
+								a.filterBox.Focus(c)
+							}
+						} else {
+							ui.SearchField(c.Key("filterbox"), &a.plFilter).
+								Label(l10n.T("筛选")).
+								Placeholder(l10n.T("筛选")).Bind(&a.filterBox).
+								Radius(999).Height(32).Padding(6, 14, 6, 14).
+								Width(200).Shrink(1).MinWidth(86)
 						}
 					}
-					if !a.filterOpen {
-						if iconButton(c.Key("filter"), iconSearch, 18, p.muted, l10n.T("筛选")).Clicked() {
-							a.filterOpen = true
-							a.filterBox.Focus(c)
-						}
-					} else {
-						ui.SearchField(c.Key("filterbox"), &a.plFilter).
-							Label(l10n.T("筛选")).
-							Placeholder(l10n.T("筛选")).Bind(&a.filterBox).
-							Radius(999).Height(32).Padding(6, 14, 6, 14).
-							Width(200).Shrink(1).MinWidth(86)
-					}
-				}
+				})
 			})
 		})
 	})
+}
+
+// sortKey is what a playlist's songs are put in order by.
+type sortKey int
+
+const (
+	sortNone   sortKey = iota // the order Spotify lists them in
+	sortTitle                 // by song name
+	sortArtist                // by the first artist's name
+	sortAlbum                 // by album name
+	sortLength                // by how long they play
+)
+
+// sortKeys are the ways to sort, as the menu lists them.
+var sortKeys = []struct {
+	key   sortKey
+	label string
+}{
+	{sortNone, "原顺序"},
+	{sortTitle, "歌名"},
+	{sortArtist, "歌手"},
+	{sortAlbum, "专辑"},
+	{sortLength, "时长"},
+}
+
+// sortButton opens the menu to put the songs of pl in order. It only
+// changes how the page lists them: the playlist keeps its own order, which
+// the songs' numbers go on showing. Albums and podcasts have an order of
+// their own, which Spotify's client does not sort either: only playlists
+// and the liked songs get it.
+func (a *app) sortButton(c *ui.Context, pl *spotify.Playlist) {
+	if len(pl.Tracks) < 2 || strings.HasPrefix(pl.ID, "spotify:album:") || strings.HasPrefix(pl.ID, "spotify:show:") {
+		return
+	}
+	color := a.pal.muted
+	if a.plSort != sortNone {
+		color = a.pal.accent
+	}
+	b := iconButton(c.Key("sort"), iconSort, 18, color, l10n.T("排序"))
+	b.Menu(func(m *ui.Menu) {
+		for _, o := range sortKeys {
+			if m.Item(l10n.T(o.label)).Radio(a.plSort == o.key).Chosen() {
+				a.plSort = o.key
+				if o.key == sortNone {
+					a.plDesc = false
+				}
+			}
+		}
+		m.Separator()
+		if m.Item(l10n.T("倒序")).Checked(a.plDesc).Disabled(a.plSort == sortNone).Chosen() {
+			a.plDesc = !a.plDesc
+		}
+	})
+}
+
+// sortCache keeps the order worked out for a playlist, while the playlist,
+// the filter and the sort stay as they were: a long list is not sorted
+// again with every frame.
+type sortCache struct {
+	of  sortedOf
+	out []int
+}
+
+// sortedOf is what an order was worked out for.
+type sortedOf struct {
+	first  *spotify.Track
+	n      int
+	filter string
+	by     sortKey
+	desc   bool
+}
+
+// sortedOrder puts the tracks in the order the sort asks, among the matches
+// of the filter, orig, which nil makes all of them. With no sort it returns
+// orig itself.
+func (a *app) sortedOrder(tracks []spotify.Track, orig []int) []int {
+	if a.plSort == sortNone || len(tracks) < 2 || (orig != nil && len(orig) < 2) {
+		return orig
+	}
+	of := sortedOf{&tracks[0], len(tracks), a.plFilter, a.plSort, a.plDesc}
+	if a.plOrder.out == nil || a.plOrder.of != of {
+		a.plOrder = sortCache{of, sortTracks(tracks, orig, a.plSort, a.plDesc)}
+	}
+	return a.plOrder.out
+}
+
+// sortTracks returns the indexes of the tracks orig keeps, nil for all of
+// them, in the order by asks, last first if desc. Songs that tie stay in the
+// order they are listed in.
+func sortTracks(tracks []spotify.Track, orig []int, by sortKey, desc bool) []int {
+	if orig == nil {
+		orig = make([]int, len(tracks))
+		for i := range orig {
+			orig[i] = i
+		}
+	} else {
+		orig = slices.Clone(orig)
+	}
+	slices.SortStableFunc(orig, func(x, y int) int {
+		tx, ty := &tracks[x], &tracks[y]
+		var c int
+		switch by {
+		case sortTitle:
+			c = foldCompare(tx.Name, ty.Name)
+		case sortArtist:
+			c = foldCompare(firstArtist(tx), firstArtist(ty))
+		case sortAlbum:
+			c = foldCompare(tx.Album.Name, ty.Album.Name)
+		case sortLength:
+			c = cmp.Compare(tx.Duration, ty.Duration)
+		}
+		if desc {
+			return -c
+		}
+		return c
+	})
+	return orig
+}
+
+// firstArtist is the name of the track's first artist, empty with none.
+func firstArtist(t *spotify.Track) string {
+	if len(t.Artists) == 0 {
+		return ""
+	}
+	return t.Artists[0].Name
+}
+
+// foldCompare orders x and y, case aside. Both fold as their runes pass,
+// without a copy.
+func foldCompare(x, y string) int {
+	for x != "" && y != "" {
+		rx, nx := utf8.DecodeRuneInString(x)
+		ry, ny := utf8.DecodeRuneInString(y)
+		if rx, ry = unicode.ToLower(rx), unicode.ToLower(ry); rx != ry {
+			return cmp.Compare(rx, ry)
+		}
+		x, y = x[nx:], y[ny:]
+	}
+	return cmp.Compare(len(x), len(y))
 }
 
 // filterMinTracks is the length from which a list is worth filtering: a
@@ -359,40 +520,65 @@ func (a *app) searchPage(c *ui.Context) {
 		})
 		return
 	}
-	a.trackRows(c, a.results, true, func(c *ui.Context) {
-		a.heading(c, "“"+a.searched+"”", l10n.T("搜索"))
-		if len(a.found)+len(a.foundAlbums)+len(a.foundLists)+len(a.foundShows) == 0 {
-			return
+	// The artists first, then the songs, the most relevant few of them
+	// unless asked for all, then a row of albums, playlists and podcasts.
+	// Clicking a song plays that single track.
+	songs := a.results
+	if !a.songsOpen {
+		songs = songs[:min(len(songs), searchSongs)]
+	}
+	title := func(s string) {
+		ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
+	}
+	var footer func(c *ui.Context)
+	if len(a.foundAlbums)+len(a.foundLists)+len(a.foundShows) > 0 {
+		footer = func(c *ui.Context) {
+			// A row of each, the best: the rest a search more precise finds.
+			cols := a.columns(c, 150)
+			ui.Column(c).PaddingX(12).Margin(30, 0, 0, 0).Children(func() {
+				for _, s := range []struct {
+					name  string
+					lists []spotify.Playlist
+				}{{l10n.T("专辑"), a.foundAlbums}, {l10n.T("歌单"), a.foundLists}, {l10n.T("播客"), a.foundShows}} {
+					if len(s.lists) == 0 {
+						continue
+					}
+					title(s.name)
+					ui.Grid(c.Key(s.name)).Columns(cols).GapX(20).Margin(0, 0, 26, 0).Children(func() {
+						for i := range s.lists[:min(len(s.lists), cols)] {
+							a.playlistCard(c.Key(s.lists[i].ID), &s.lists[i])
+						}
+					})
+				}
+			})
 		}
+	}
+	a.trackRows(c, songs, true, func(c *ui.Context) {
+		a.heading(c, "“"+a.searched+"”", l10n.T("搜索"))
 		ui.Column(c).PaddingX(12).Margin(0, 0, 8, 0).Children(func() {
-			title := func(s string) {
-				ui.Text(c, s).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 14, 0)
-			}
 			if len(a.found) > 0 {
 				title(l10n.T("艺人"))
 				a.artistRow(c, a.found)
 				ui.Box(c).Height(26)
 			}
-			// A row of each, the best: the rest a search more precise finds.
-			cols := a.columns(c, 150)
-			for _, s := range []struct {
-				name  string
-				lists []spotify.Playlist
-			}{{l10n.T("专辑"), a.foundAlbums}, {l10n.T("歌单"), a.foundLists}, {l10n.T("播客"), a.foundShows}} {
-				if len(s.lists) == 0 {
-					continue
-				}
-				title(s.name)
-				ui.Grid(c.Key(s.name)).Columns(cols).GapX(20).Margin(0, 0, 26, 0).Children(func() {
-					for i := range s.lists[:min(len(s.lists), cols)] {
-						a.playlistCard(c.Key(s.lists[i].ID), &s.lists[i])
+			ui.Row(c).AlignItems(ui.Center).Margin(4, 0, 6, 0).Children(func() {
+				ui.Text(c, l10n.T("歌曲")).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Grow(1)
+				if len(a.results) > searchSongs {
+					label := l10n.T("显示全部")
+					if a.songsOpen {
+						label = l10n.T("收起")
 					}
-				})
-			}
-			ui.Text(c, l10n.T("歌曲")).FontSize(19).FontWeight(700).LetterSpacing(-0.3).Margin(4, 0, 6, 0)
+					if ui.Button(c.Key("songs"), label).Clicked() {
+						a.songsOpen = !a.songsOpen
+					}
+				}
+			})
 		})
-	}, nil, nil)
+	}, footer, nil)
 }
+
+// searchSongs is how many songs a search lists until asked for all of them.
+const searchSongs = 10
 
 // trackRows lists tracks under a header, and over a footer if any, which
 // scroll with them; a click plays the list from the track clicked. A filter
@@ -409,7 +595,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	}
 	cur := a.pl.Current()
 	w, _ := c.Size()
-	wide := w-sidebarWidth > 820
+	wide := w-sideWidth(w) > 820
 	top, bottom := a.insets(c)
 	// Rows out of view are not built, their marks with them: a list
 	// scrolled away from its start or end has content under the bars.
@@ -421,6 +607,13 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		pid = a.route.playlist
 	}
 	isShow := strings.HasPrefix(pid, "spotify:show:")
+	// The songs of the listener's own playlist are dragged to where they
+	// should be, when nothing narrows or sorts the list: its rows are then
+	// the playlist's, in its order.
+	a.trackList.Reorder = nil
+	if pid != "" && orig == nil && a.editable(pid) != nil {
+		a.trackList.Reorder = func(rows []int, to int) { a.moveTracks(pid, a.chosenRows(tracks, rows), to) }
+	}
 	timeWidth := float32(44)
 	if isShow {
 		timeWidth = 148
@@ -434,6 +627,20 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 	if footer != nil {
 		n++
 	}
+	// The keys of the rows shown, in order, for choosing a run of them or
+	// all: made then only, not every frame.
+	keys := func() []string {
+		keys := make([]string, rows)
+		for i := range keys {
+			at := i
+			if orig != nil {
+				at = orig[i]
+			}
+			keys[i] = chosenKey(&tracks[at], at)
+		}
+		return keys
+	}
+	a.chooseKeys(c, keys)
 	ui.List(c.Key(a.route), &a.trackList, n, func(i int) {
 		if i == 0 {
 			ui.Column(c).Children(func() {
@@ -462,11 +669,15 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		}
 		tr := &tracks[at]
 		playing := cur != nil && cur.ID == tr.ID
+		key := chosenKey(tr, at)
+		chosen := a.chosen.Has(key)
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(54).PaddingX(12).Gap(14).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
-			ContextMenu(a.songItems(tr, pid))
+			ContextMenu(a.rowItems(tracks, pid, at, key))
 		hovered := row.Hovered()
 		bg := ui.Transparent
 		switch {
+		case chosen:
+			bg = p.accent.Alpha(0.16)
 		case playing:
 			bg = p.accent.Alpha(0.09)
 		case hovered:
@@ -500,7 +711,11 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 					if !tr.Playable() {
 						ui.Text(c, l10n.T("不可播放")).FontSize(9).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(3).Border(1, p.accent.Alpha(0.6))
 					} else if tr.Video && a.mvTag(c.Key("mv"), tr).Clicked() {
-						a.playMV(a.routeItem(), shown(), i)
+						if a.route.page == pageSearch {
+							a.playMVContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
+						} else {
+							a.playMV(a.routeItem(), shown(), i)
+						}
 					}
 					a.artistLinks(c.Key("by"), tr.Artists, 12.5, p.muted, p.text)
 				})
@@ -530,7 +745,17 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 				ui.Text(c, clock(tr.Length())).FontSize(12.5).FontFeatures("tnum").TextColor(p.faint)
 			})
 		})
-		if row.Clicked() && tr.Playable() {
+		if row.Clicked() && a.pick(row.ClickModifiers(), key, keys) && tr.Playable() {
+			switch a.route.page {
+			case pagePlaylist:
+				if pl := a.playlists[a.route.playlist]; pl != nil {
+					a.playPlaylistFrom(pl, shown(), i)
+					return
+				}
+			case pageSearch:
+				a.playFromContext(spotify.HomeItem{}, trackContextURI(tr), []spotify.Track{*tr}, 0)
+				return
+			}
 			a.playFrom(a.routeItem(), shown(), i)
 		}
 	}).Grow(1).Padding(top+pageGap, pagePad-12, bottom+32, pagePad-12).ScrollbarInsets(top, 0, bottom, 0)
@@ -605,6 +830,37 @@ func tracksAt(tracks []spotify.Track, orig []int) []spotify.Track {
 		out[j] = tracks[i]
 	}
 	return out
+}
+
+// rowItems is the menu of the song at the place at of tracks, listed in the
+// playlist pid and keyed key: that of the songs chosen, if it is one of
+// several (chosenItems), else the song's own (songItems), and, where the
+// songs can be dragged, moving it up or down. A song not chosen is the one
+// the menu is for: the choice is over.
+func (a *app) rowItems(tracks []spotify.Track, pid string, at int, key string) func(m *ui.Menu) {
+	tr, n := &tracks[at], len(tracks)
+	items := a.songItems(tr, pid)
+	return func(m *ui.Menu) {
+		if a.chosen.Has(key) && a.chosen.Len() > 1 {
+			a.chosenItems(a.chosenSongs(tracks), pid)(m)
+			return
+		}
+		a.chosen.Clear()
+		if a.trackList.Reorder == nil {
+			items(m)
+			return
+		}
+		if at > 0 && m.Item(l10n.T("上移")).Chosen() {
+			a.moveTracks(pid, []int{at + 1}, at)
+		}
+		if at+1 < n && m.Item(l10n.T("下移")).Chosen() {
+			a.moveTracks(pid, []int{at + 1}, at+3)
+		}
+		if at > 0 || at+1 < n {
+			m.Separator()
+		}
+		items(m)
+	}
 }
 
 // nowPlayingBars dance in the row of the track playing.

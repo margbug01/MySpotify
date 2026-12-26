@@ -8,7 +8,7 @@ import (
 )
 
 // With LIVE and LIVE_EDIT set, edits the account LIVE names, and undoes
-// it: makes a playlist, adds two songs, takes one out, renames it, deletes
+// it: makes a playlist, adds two songs, moves them, takes one out, renames it, deletes
 // it; likes a song and follows an artist, then not. Each step is checked by
 // reading back what Spotify has.
 func TestLiveEdit(t *testing.T) {
@@ -62,12 +62,42 @@ func TestLiveEdit(t *testing.T) {
 	if err != nil || len(got.Tracks) != 2 || got.Tracks[0].UID == "" {
 		t.Fatalf("after adding: %v, %+v", err, got)
 	}
+	if err := MoveInPlaylist(pl.ID, []string{got.Tracks[1].UID}, ""); err != nil {
+		t.Fatal("move to the top:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 2 || got.Tracks[0].ID != two {
+		t.Fatalf("after moving the second to the top: %v, %+v", err, got)
+	}
+	if err := MoveInPlaylist(pl.ID, []string{got.Tracks[0].UID}, got.Tracks[1].UID); err != nil {
+		t.Fatal("move after:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 2 || got.Tracks[0].ID != one {
+		t.Fatalf("after moving the first after the other: %v, %+v", err, got)
+	}
 	if err := RemoveFromPlaylist(pl.ID, got.Tracks[0].UID); err != nil {
 		t.Fatal("remove:", err)
 	}
 	got, err = PlaylistDetail(pl.ID)
 	if err != nil || len(got.Tracks) != 1 || got.Tracks[0].ID != two {
 		t.Fatalf("after removing the first: %v, %+v", err, got)
+	}
+	// Undoing a removal puts songs back where they were: at the top, or
+	// after the song above them.
+	if err := PutInPlaylist(pl.ID, []string{one}, ""); err != nil {
+		t.Fatal("put back at the top:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 2 || got.Tracks[0].ID != one {
+		t.Fatalf("after putting the first back at the top: %v, %+v", err, got)
+	}
+	// The end would list one, two, one.
+	if err := PutInPlaylist(pl.ID, []string{one}, got.Tracks[0].UID); err != nil {
+		t.Fatal("put back after:", err)
+	}
+	if got, err = PlaylistDetail(pl.ID); err != nil || len(got.Tracks) != 3 || got.Tracks[1].ID != one || got.Tracks[2].ID != two {
+		t.Fatalf("after putting one in after the first: %v, %+v", err, got)
+	}
+	if err := RemoveFromPlaylist(pl.ID, got.Tracks[1].UID); err != nil {
+		t.Fatal("remove:", err)
 	}
 	if err := RenamePlaylist(pl.ID, "Vinyl 测试 改名"); err != nil {
 		t.Fatal("rename:", err)

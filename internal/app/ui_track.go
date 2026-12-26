@@ -84,9 +84,16 @@ func (a *app) trackHeader(c *ui.Context, pg *spotify.TrackPage) {
 				ui.Text(c, " · "+strings.Join(meta, " · ")).FontSize(13).TextColor(p.muted).Shrink(0)
 			})
 			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, l10n.T("播放"), p.accent, p.onAccent).Clicked() && tr.Playable() {
-					// The track, then songs like it.
-					a.playQueue(append([]spotify.Track{*tr}, pg.Recommended...), 0)
+				cur := a.pl.Current()
+				ours := cur != nil && cur.ID == tr.ID
+				playing := ours && a.pl.Playing()
+				if playPillButton(c.Key("play"), playing, p.accent, p.onAccent).Clicked() {
+					if ours {
+						a.pl.TogglePlay()
+					} else if tr.Playable() {
+						// The track, then songs like it.
+						a.playQueue(append([]spotify.Track{*tr}, pg.Recommended...), 0)
+					}
 				}
 				label := l10n.T("电台")
 				if a.radioStarting == radioName(tr.URI(), tr.Name) {

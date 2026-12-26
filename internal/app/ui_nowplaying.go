@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
@@ -16,6 +17,23 @@ import (
 )
 
 var white = ui.RGB(255, 255, 255)
+
+var (
+	npGlassText    = white.Alpha(0.96)
+	npGlassMuted   = white.Alpha(0.62)
+	npGlassHover   = white.Alpha(0.12)
+	npGlassDivider = white.Alpha(0.14)
+)
+
+func nowPlayingGlass(tint ui.Color) glass.Glass {
+	return glass.Glass{Tint: tint.Mix(ui.Hex("#101014"), 0.72).Alpha(0.45)}
+}
+
+func nowPlayingDarkTheme() *ui.Theme {
+	theme := *ui.DarkTheme()
+	theme.Font = appFont()
+	return &theme
+}
 
 var npSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 450 * time.Millisecond, Bounce: 0.08}}
 
@@ -31,6 +49,10 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 	if open != a.npOpen {
 		a.npFrom = a.genieAmount(now)
 		a.npOpen, a.npChangedAt = open, now
+		if a.connect != nil {
+			a.connect.open = false
+		}
+		a.npSongMenuOpen = false
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.
 		c.After(npSettle)
@@ -64,10 +86,12 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	}
 	layer.AnimatePose(pose, npSpring)
 	if !open && settled || a.pl.Current() == nil {
-		// Closed: nothing to paint or click.
+		// Closed: nothing to paint or click, and the backdrop's canvases,
+		// a window's worth of pixels each, are let go until it opens again.
 		layer.Invisible()
 		a.queueAt = -1
 		a.mvShown = false
+		a.backdropCache = backdropCache{}
 		return
 	}
 	if !open {
@@ -113,11 +137,11 @@ func (a *app) nowPlayingView(c *ui.Context) {
 		a.backdrop(c, shown, tint)
 		// Over the backdrop, which is positioned too: positioned elements
 		// paint over those in the flow.
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { a.nowPlayingBody(c, tr, art, accent, w, h, pointerIn) })
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { a.nowPlayingBody(c, tr, art, tint, accent, w, h, pointerIn) })
 	})
 }
 
-func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool) {
+func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, tint, accent ui.Color, w, h float32, pointerIn bool) {
 	pl := a.pl
 	if a.npPane != paneQueue {
 		a.queueAt = -1
@@ -144,14 +168,19 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, acc
 			// The stage takes the whole view: the lyrics are the show, the
 			// controls a slim bar at the foot.
 			a.stage(c, tr, accent)
-			a.stageBar(c, tr, art, accent)
+			a.stageBar(c, tr, art, tint, accent)
 			return
 		}
 
 		side := float32(math.Min(float64(w)*0.36, 440))
+		// Zoomed until the sidebar is away, the lyrics need the margins' room.
+		gap := float32(72)
+		if sideWidth(w) == 0 {
+			side, gap = max(side, 264), 32
+		}
 		// The cover leaves room below it for the song's details and controls.
 		coverSize := min(side, h-404)
-		ui.Row(c).Grow(1).Padding(0, 72, 44, 72).Gap(72).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Grow(1).Padding(0, gap, 44, gap).Gap(gap).AlignItems(ui.Stretch).Children(func() {
 			var coverTop float32
 			ui.Column(c).Width(side).Justify(ui.Center).Gap(0).Children(func() {
 				coverTop = ui.Box(c.Key("cover-top")).Height(0).LayoutBounds().Y
@@ -175,7 +204,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, acc
 						a.mvButton(c)
 					}
 					a.likeButton(c.Key("like"), tr, 22, white.Alpha(0.7))
-					a.songMenu(c.Key("more"), tr, 22, white.Alpha(0.7)).Margin(0, -8, 0, 0)
+					a.nowPlayingSongMenu(c.Key("more"), tr, 22, white.Alpha(0.7), tint).Margin(0, -8, 0, 0)
 				})
 				a.scrubber(c.Key("np-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 16, accent.Mix(white, 0.35))
 				ui.Row(c).Children(func() {
@@ -190,8 +219,15 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *spotify.Track, art *artwork, acc
 				ui.Box(c).Margin(14, 0, 18, 0).Children(func() {
 					a.transport(c, white, white.Alpha(0.45), a.pal.accent, 28)
 				})
-				ui.Row(c).Justify(ui.Center).Children(func() {
-					a.volumeSlider(c, white.Alpha(0.7), white.Alpha(0.18), 180)
+				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
+					sliderW := float32(180)
+					if a.connect != nil {
+						sliderW = min(180, max(100, side-88))
+					}
+					a.volumeSlider(c, white.Alpha(0.7), white.Alpha(0.18), sliderW)
+					if a.connect != nil {
+						a.nowPlayingConnectButton(c, tint)
+					}
 				})
 			})
 
@@ -252,7 +288,7 @@ func (a *app) paneTabs(c *ui.Context) {
 
 // stageBar is the slim bar along the foot of the stage: what plays, where
 // it is, and the controls.
-func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, accent ui.Color) {
+func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, tint, accent ui.Color) {
 	pl := a.pl
 	ui.Column(c).Padding(0, 48, 28, 48).Gap(10).Children(func() {
 		a.scrubber(c.Key("stage-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 14, accent.Mix(white, 0.35))
@@ -268,7 +304,7 @@ func (a *app) stageBar(c *ui.Context, tr *spotify.Track, art *artwork, accent ui
 					a.artistLinks(c.Key("by"), tr.Artists, 12, white.Alpha(0.55), white)
 				})
 				a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.6))
-				a.songMenu(c.Key("more"), tr, 17, white.Alpha(0.6)).Margin(0, 0, 0, -10)
+				a.nowPlayingSongMenu(c.Key("more"), tr, 17, white.Alpha(0.6), tint).Margin(0, 0, 0, -10)
 			})
 			a.transport(c, white, white.Alpha(0.45), a.pal.accent, 22)
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).Children(func() {
@@ -292,6 +328,9 @@ func (a *app) paneTab(c *ui.Context, i int, label string) {
 		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(fg)
 	})
 	if b.Clicked() {
+		if a.npPane != i {
+			a.npSongMenuOpen = false
+		}
 		a.npPane = i
 		if (i == paneLyrics || i == paneStage) && a.settings.LyricsStage != (i == paneStage) {
 			a.settings.LyricsStage = i == paneStage
@@ -362,6 +401,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 		lo, hi = rows.span(shown-view, shown+2*view)
 	}
 	var active ui.Element
+	measured := false
 	// The lines, held back by how far the glide to the line sung has still
 	// to go (lyricGlide).
 	scroll.Children(func() {
@@ -401,9 +441,8 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 									ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(0.38 + 0.62*lit))
 								}
 							})
-							if pl.Playing() {
-								// Words brighten smoothly enough at 25 frames a second.
-								c.After(40 * time.Millisecond)
+							if wait, ok := wordsWait(&l, pos, pl.Rate()); ok && pl.Playing() {
+								c.After(wait)
 							}
 						} else {
 							ui.Text(c, l.Text).FontSize(30).FontWeight(800).LineHeight(1.25).LetterSpacing(-0.4).TextColor(white)
@@ -419,8 +458,8 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 				if on {
 					active = line
 				}
-				if rows != nil {
-					rows.measure(i, line)
+				if rows != nil && rows.measure(i, line) {
+					measured = true
 				}
 			}
 			if hi < len(lines) {
@@ -449,6 +488,14 @@ func (a *app) lyricsPane(c *ui.Context, tr *spotify.Track, h float32) {
 		}
 		a.lyricAt = cur
 		a.lyricGlide.to(c, &a.lyricScroll, min(max(0, target), a.lyricScroll.MaxY))
+	} else if measured && rows != nil && cur >= 0 && box.H > 0 && a.lyricScroll.Y == a.lyricGlide.set {
+		// Measured lines above cur can differ from their guessed height
+		// (e.g. under Windows font metrics or wrapped text): adjust the
+		// glide target while the listener has not scrolled away.
+		target := min(max(0, rows.top(cur)-box.H*0.3), a.lyricScroll.MaxY)
+		if math.Abs(float64(target-a.lyricGlide.target)) > 0.5 {
+			a.lyricGlide.to(c, &a.lyricScroll, target)
+		}
 	}
 }
 
@@ -534,11 +581,15 @@ func (r *lyricRows) span(from, to float32) (lo, hi int) {
 	return min(lo, hi), hi
 }
 
-// measure notes how tall line i, built as e, was laid out.
-func (r *lyricRows) measure(i int, e ui.Element) {
-	if b := e.LayoutBounds(); b.H > 0 {
-		r.h[i] = b.H
+// measure notes how tall line i, built as e, was laid out, reporting
+// whether its height changed.
+func (r *lyricRows) measure(i int, e ui.Element) bool {
+	b := e.LayoutBounds()
+	if b.H <= 0 || math.Abs(float64(r.h[i]-b.H)) < 0.01 {
+		return false
 	}
+	r.h[i] = b.H
+	return true
 }
 
 // lyricGlide scrolls the lyrics to the line sung, as a critically damped
@@ -629,12 +680,26 @@ func (a *app) queuePane(c *ui.Context) {
 		a.queueAt = at
 	}
 	a.queueList.Key = func(row int) any { return order[row] }
+	// Dragged, rows of what is to come move; the song playing and those
+	// played stay.
+	a.queueList.Reorder = func(rows []int, to int) { pl.MoveInQueue(rows, to) }
 	ui.List(c.Key("queue"), &a.queueList, len(order), func(r int) {
 		i := order[r]
 		tr := &pl.Queue()[i]
 		playing := r == at
 		row := ui.ButtonBase(c.Key(i)).Height(58).PaddingX(10).Gap(14).Radius(12).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
-			ContextMenu(a.songItems(tr, ""))
+			ContextMenu(func(m *ui.Menu) {
+				if r > at+1 && m.Item(l10n.T("上移")).Chosen() {
+					pl.MoveInQueue([]int{r}, r-1)
+				}
+				if r > at && r+1 < len(order) && m.Item(l10n.T("下移")).Chosen() {
+					pl.MoveInQueue([]int{r}, r+2)
+				}
+				if r > at+1 || r > at && r+1 < len(order) {
+					m.Separator()
+				}
+				a.songItems(tr, "")(m)
+			})
 		switch {
 		case playing:
 			row.Background(white.Alpha(0.12))

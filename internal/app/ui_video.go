@@ -324,7 +324,7 @@ func (a *app) mvStage(c *ui.Context, tr *spotify.Track, art *artwork, accent ui.
 			}
 		})
 	})
-	reveal(foot, shown).Children(func() { a.stageBar(c, tr, art, accent) })
+	reveal(foot, shown).Children(func() { a.stageBar(c, tr, art, ui.Hex("#101014"), accent) })
 }
 
 // mvQueueWidth is how wide the queue beside a music video filling Now
@@ -443,6 +443,17 @@ func lyricChange(lines []lyrics.Line, cur int, pos time.Duration) time.Duration 
 	return next
 }
 
+// wordsWait is how long from pos, played at rate, the words of l, lit as
+// they are sung, are next redrawn: at 25 frames a second, smooth enough,
+// while they are, and shown ahead through a break, when the first comes.
+// false once the last is sung: they rest.
+func wordsWait(l *lyrics.Line, pos time.Duration, rate float64) (time.Duration, bool) {
+	if pos >= l.Words[len(l.Words)-1].End {
+		return 0, false
+	}
+	return max(40*time.Millisecond, time.Duration(float64(l.Words[0].Start-pos)/rate)), true
+}
+
 // lyricsNudge is how far a press moves the lyrics over a music video.
 const lyricsNudge = 500 * time.Millisecond
 
@@ -511,8 +522,12 @@ func lyricsName(tr *spotify.Track) string {
 	return l10n.T("歌词")
 }
 
-// mvAction is verb and name together: a space between Chinese and MV.
+// mvAction is verb and name together: a space between Chinese and MV,
+// and in Japanese the name first, as MVを再生.
 func mvAction(verb, name string) string {
+	if l10n.Language() == l10n.LangJA {
+		return name + "を" + verb
+	}
 	if name == "MV" || !l10n.Chinese() {
 		return verb + " " + name
 	}
@@ -537,11 +552,26 @@ func (a *app) mvTag(c *ui.Context, tr *spotify.Track) ui.Element {
 // playMV plays tracks from i as a list does, the music video of the one at
 // i rather than it, and shows it in Now Playing.
 func (a *app) playMV(from spotify.HomeItem, tracks []spotify.Track, i int) {
+	id := from.ID()
+	if from.Artist != nil && id != "" {
+		id = artistURI(id)
+	}
+	a.playMVContext(from, connectContextURI(id), tracks, i)
+}
+
+func (a *app) playMVContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, i int) {
 	if cur := a.pl.Current(); cur != nil && cur.ID == tracks[i].ID {
 		a.pl.SetVideo(true)
 	} else {
 		a.pl.VideoNext()
-		a.playFrom(from, tracks, i)
+		a.playFromContext(from, contextURI, tracks, i)
 	}
 	a.nowPlaying = true
+}
+
+func trackContextURI(tr *spotify.Track) string {
+	if tr == nil || tr.ID == "" {
+		return ""
+	}
+	return tr.URI()
 }

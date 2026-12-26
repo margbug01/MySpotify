@@ -2,12 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/egoist/mygo/ui"
-	"image/png"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,18 +149,8 @@ func TestConnectDeviceMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if dir := os.Getenv("NM_FRAMES"); dir != "" {
-		file, err := os.Create(filepath.Join(dir, "connect-menu.png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(file, tt.Image()); err != nil {
-			file.Close()
-			t.Fatal(err)
-		}
-		file.Close()
-	}
-	if err := tt.Click(l10n.T("此电脑 · ") + appName); err != nil {
+	saveTestFrame(t, tt, "connect-menu.png")
+	if err := tt.Click(l10n.T("此电脑") + " · " + appName); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -171,10 +158,6 @@ func TestConnectDeviceMenu(t *testing.T) {
 		t.Fatal("device selection did not queue transfer and close menu")
 	}
 }
-
-type connectTransport func(*http.Request) (*http.Response, error)
-
-func (f connectTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Spotify's machine holds only the track playing and the next: the queue
 // shown is the cluster's, as phones show it, without its hidden repeats; a
@@ -196,22 +179,19 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 		t.Fatalf("queue %v, not the cluster's", got)
 	}
 
-	oldClient := spotify.Client
-	oldIdentity, _ := spotify.CurrentIdentity()
-	defer func() { spotify.Client = oldClient; spotify.SetIdentity(oldIdentity) }()
-	spotify.SetIdentity(spotify.Identity{Token: "test", Expires: time.Now().Add(time.Hour)})
-	var sent struct {
-		Command struct {
-			Endpoint string            `json:"endpoint"`
-			Track    map[string]string `json:"track"`
-		} `json:"command"`
-	}
-	spotify.Client = &http.Client{Transport: connectTransport(func(r *http.Request) (*http.Response, error) {
-		if strings.Contains(r.URL.Path, "/player/command/") {
-			json.NewDecoder(r.Body).Decode(&sent)
+	// Swapping spotify.Client here raced the previous song's cover fetch.
+	old := connectCommand
+	defer func() { connectCommand = old }()
+	var endpoint string
+	var track map[string]string
+	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+		if target != "local" {
+			t.Errorf("jump targeted %q", target)
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
-	})}
+		endpoint = action
+		track, _ = extra["track"].(map[string]string)
+		return nil
+	}
 	a.pl.Jump(2)
 	if len(a.connect.jobs) != 1 || a.pl.Current().ID != "one" {
 		t.Fatal("jump was not routed to Connect")
@@ -219,8 +199,8 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 	if err := (<-a.connect.jobs)(); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Command.Endpoint != "skip_next" || sent.Command.Track["uid"] != "u3" || sent.Command.Track["uri"] != "spotify:track:three" {
-		t.Fatalf("jump sent %+v", sent.Command)
+	if endpoint != "skip_next" || track["uid"] != "u3" || track["uri"] != "spotify:track:three" {
+		t.Fatalf("jump sent %s %+v", endpoint, track)
 	}
 }
 
@@ -317,27 +297,17 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 	a := testConnectApp(t)
 	a.connect.ref = &spotify.ConnectRef{Index: 0}
 
-	oldClient := spotify.Client
-	oldIdentity, _ := spotify.CurrentIdentity()
-	defer func() { spotify.Client = oldClient; spotify.SetIdentity(oldIdentity) }()
-	spotify.SetIdentity(spotify.Identity{Token: "test", Expires: time.Now().Add(time.Hour)})
+	old := connectCommand
+	defer func() { connectCommand = old }()
 	var sent []string
-	spotify.Client = &http.Client{Transport: connectTransport(func(r *http.Request) (*http.Response, error) {
-		if !strings.Contains(r.URL.Path, "/player/command/") {
-			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
+	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+		if target != "local" {
+			t.Errorf("queued on %q", target)
 		}
-		var body struct {
-			Command struct {
-				Endpoint string `json:"endpoint"`
-				Track    struct {
-					URI string `json:"uri"`
-				} `json:"track"`
-			} `json:"command"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		sent = append(sent, body.Command.Endpoint+" "+body.Command.Track.URI)
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
-	})}
+		track, _ := extra["track"].(map[string]any)
+		sent = append(sent, action+" "+fmt.Sprint(track["uri"]))
+		return nil
+	}
 
 	// The queue here is what is left of the playlist: "two", further down
 	// it, was turned away as queued already.
@@ -460,5 +430,163 @@ func TestConnectReportsTheSpeed(t *testing.T) {
 	a.pl.Cue([]spotify.Track{{ID: "song", Name: "Song", Duration: 200000}})
 	if got := report(); got != 1 {
 		t.Fatalf("song: reported %v", got)
+	}
+}
+
+// Now Playing shows the playback device button beside the volume slider in both
+// lyrics and queue panes (not stage), opens the dark popover to transfer playback,
+// closes the popover on Now Playing transitions, and stays within bounds when narrow.
+func TestNowPlayingConnectDeviceButton(t *testing.T) {
+	flatGenie(t)
+	a := testConnectApp(t)
+	a.settings = defaultSettings()
+	a.volume = 0.75
+	a.npArt = &artwork{tint: ui.RGB(145, 115, 68)}
+	a.pl.Cue([]spotify.Track{
+		{ID: "one", Name: "一樣美麗", Artists: []spotify.Artist{{Name: "Eric Chou"}}, Duration: 277000},
+		{ID: "two", Name: "以後別做朋友", Artists: []spotify.Artist{{Name: "Eric Chou"}}, Duration: 260000},
+	})
+	a.pl.SetLyrics(nil)
+	// The speaker used to expire while the race detector rendered the
+	// first pane. Discovery time is irrelevant to switching panes.
+	a.speakersRegistry().Seed(
+		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "speaker-1", Name: "Living Room", Model: "Nest Audio", IP: "192.0.2.10", Port: 8009, ExpiresAt: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)},
+	)
+	cluster, err := spotify.ParseConnectCluster([]byte(`{"active_device_id":"phone-1","devices":{"local":{"name":"Vinyl","device_type":"COMPUTER"},"speaker-1":{"name":"Living Room","device_type":"SPEAKER"},"phone-1":{"name":"iPhone","device_type":"SMARTPHONE"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.connect.cluster = cluster
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetDark(false)
+	tt.Frame()
+
+	// Opening the popover on the main bar closes it automatically when entering Now Playing.
+	if err := tt.Click(l10n.T("播放设备")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if !a.connect.open {
+		t.Fatal("main bar connect popover did not open")
+	}
+	saveTestFrame(t, tt, "bar-connect-light.png")
+
+	tt.SetDark(true)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	saveTestFrame(t, tt, "bar-connect-dark.png")
+	tt.SetDark(false)
+
+	for _, pane := range []struct {
+		name string
+		id   int
+	}{
+		{"lyrics", paneLyrics},
+		{"queue", paneQueue},
+	} {
+		a.nowPlaying, a.npPane = true, pane.id
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if a.connect.open {
+			t.Fatalf("%s: entering Now Playing left connect popover open", pane.name)
+		}
+
+		muteRect, ok := tt.Find(l10n.T("静音"))
+		if !ok {
+			t.Fatalf("%s: mute button not found", pane.name)
+		}
+		volRect, ok := tt.Find(l10n.T("音量"))
+		if !ok {
+			t.Fatalf("%s: volume slider not found", pane.name)
+		}
+		devRect, ok := tt.Find(l10n.T("播放设备"))
+		if !ok {
+			t.Fatalf("%s: connect device button not found", pane.name)
+		}
+		if devRect.X < volRect.X+volRect.W {
+			t.Fatalf("%s: device button %+v should sit to the right of volume slider %+v", pane.name, devRect, volRect)
+		}
+		if muteRect.W != devRect.W || muteRect.Y != devRect.Y {
+			t.Fatalf("%s: device button %+v should align symmetrically with mute button %+v", pane.name, devRect, muteRect)
+		}
+
+		if pane.id == paneQueue {
+			saveTestFrame(t, tt, "np-connect-queue.png")
+		}
+
+		if err := tt.Click(l10n.T("播放设备")); err != nil {
+			t.Fatalf("%s: click device button: %v", pane.name, err)
+		}
+		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		if !a.connect.open {
+			t.Fatalf("%s: connect popover did not open", pane.name)
+		}
+		if !tt.HasText("iPhone") || !tt.HasText("Living Room") || !tt.HasText("Nest Audio") {
+			t.Fatalf("%s: expected devices in popover, got %q", pane.name, tt.Texts())
+		}
+		if pane.id == paneLyrics {
+			saveTestFrame(t, tt, "np-connect-lyrics.png")
+		}
+
+		if err := tt.Click("Living Room · Nest Audio"); err != nil {
+			t.Fatalf("%s: click Cast speaker: %v", pane.name, err)
+		}
+		tt.Frame()
+		if len(a.connect.jobs) != 1 || a.connect.open {
+			t.Fatalf("%s: selecting Cast speaker did not queue transfer and close popover (jobs=%d open=%v)", pane.name, len(a.connect.jobs), a.connect.open)
+		}
+		<-a.connect.jobs
+
+		// Reopen, then leave Now Playing to verify automatic close on exit.
+		if err := tt.Click(l10n.T("播放设备")); err != nil {
+			t.Fatalf("%s: reopen device popover: %v", pane.name, err)
+		}
+		tt.Frame()
+		a.nowPlaying = false
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if a.connect.open {
+			t.Fatalf("%s: leaving Now Playing left connect popover open", pane.name)
+		}
+	}
+
+	// Stage pane keeps its minimal foot bar without the device button.
+	a.nowPlaying, a.npPane = true, paneStage
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find(l10n.T("播放设备")); ok {
+		t.Fatal("stage pane should not show the playback device button")
+	}
+
+	// Narrow window keeps mute, slider, and device button non-overlapping and in bounds.
+	// Reuse tt rather than creating a second Tester so the virtual clock stays monotonic
+	// relative to a.npChangedAt regardless of machine speed.
+	a.npPane = paneLyrics
+	tt.SetSize(700, 600)
+	tt.Frame()
+	muteR, okM := tt.Find(l10n.T("静音"))
+	volR, okV := tt.Find(l10n.T("音量"))
+	devR, okD := tt.Find(l10n.T("播放设备"))
+	if !okM || !okV || !okD {
+		t.Fatalf("narrow window missing controls: mute=%v vol=%v dev=%v", okM, okV, okD)
+	}
+	if muteR.X < 0 || muteR.X+muteR.W > volR.X || volR.X+volR.W > devR.X || devR.X+devR.W > 700 {
+		t.Fatalf("narrow window controls overlap or clip: mute=%+v vol=%+v dev=%+v", muteR, volR, devR)
+	}
+
+	// Without Connect, the button stays hidden in Now Playing.
+	a.connect = nil
+	tt.Frame()
+	if _, ok := tt.Find(l10n.T("播放设备")); ok {
+		t.Fatal("device button shown when Connect is nil")
 	}
 }

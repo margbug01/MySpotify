@@ -3,8 +3,6 @@ package app
 import (
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // Choosing the cache's size in the settings keeps it.
@@ -12,11 +10,10 @@ func TestCacheSizeChosen(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.cacheUsed = 0
-	a.open(route{page: pageSettings})
-	// The desk lyrics gained a row, sinking the cache's size deeper; stay
-	// above the player bar at the bottom.
-	tt := ui.NewTester(a.view, 1200, 2000)
-	tt.Frame()
+	// As tall as the settings are, with every group shown (Windows has
+	// normalizing and the equalizer): the cache's size stays above the
+	// player bar at the bottom.
+	tt := settingsTester(a)
 	if err := tt.Click("1 GB"); err != nil {
 		t.Fatal(err)
 	}

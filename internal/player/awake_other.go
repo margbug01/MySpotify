@@ -2,7 +2,7 @@
 
 package player
 
-import "github.com/egoist/mygo"
+import mygo "vinyl/internal/player/desktop"
 
 // keepAwake does nothing: only WebKit, on macOS, suspends a hidden page
 // that pauses.

@@ -26,13 +26,19 @@ type ConnectCluster struct {
 	Player    struct {
 		Track ConnectTrack `json:"track"`
 		// Next is what plays after Track, as Spotify's apps list it.
-		Next      []ConnectTrack `json:"next_tracks"`
-		Playing   bool           `json:"is_playing"`
-		Paused    bool           `json:"is_paused"`
-		Position  looseInt       `json:"position_as_of_timestamp"`
-		Timestamp looseInt       `json:"timestamp"`
-		Duration  looseInt       `json:"duration"`
-		Options   ConnectOptions `json:"options"`
+		Next []ConnectTrack `json:"next_tracks"`
+		// Prev is what played before Track.
+		Prev []ConnectTrack `json:"prev_tracks"`
+		// QueueRevision names the queue as Spotify has it, which a new
+		// queue answers (set_queue).
+		QueueRevision string         `json:"queue_revision"`
+		ContextURI    string         `json:"context_uri"`
+		Playing       bool           `json:"is_playing"`
+		Paused        bool           `json:"is_paused"`
+		Position      looseInt       `json:"position_as_of_timestamp"`
+		Timestamp     looseInt       `json:"timestamp"`
+		Duration      looseInt       `json:"duration"`
+		Options       ConnectOptions `json:"options"`
 	} `json:"player_state"`
 }
 
@@ -57,6 +63,9 @@ type ConnectTrack struct {
 	URI      string            `json:"uri"`
 	UID      string            `json:"uid"`
 	Metadata map[string]string `json:"metadata"`
+	// Provider is what put it in the queue: the context it plays from, or
+	// the listener's queue.
+	Provider string `json:"provider,omitempty"`
 }
 
 func (c ConnectCluster) Track() Track {
@@ -93,7 +102,7 @@ func (t ConnectTrack) track() Track {
 		cover = "https://i.scdn.co/image/" + strings.TrimPrefix(cover, "spotify:image:")
 	}
 	duration, _ := strconv.ParseInt(meta["duration"], 10, 64)
-	track := Track{ID: connectTrackID(t.URI), UID: t.UID, Episode: strings.HasPrefix(t.URI, "spotify:episode:"), Name: meta["title"], Duration: duration, Album: Album{ID: meta["album_uri"], Name: meta["album_title"], PicURL: cover}}
+	track := Track{ID: connectTrackID(t.URI), UID: t.UID, Queued: t.Provider == "queue", Episode: strings.HasPrefix(t.URI, "spotify:episode:"), Name: meta["title"], Duration: duration, Album: Album{ID: meta["album_uri"], Name: meta["album_title"], PicURL: cover}}
 	track.LinkedFrom = linkedFrom(track.ID, meta["requested_uri"])
 	// The artists after the first are artist_name:1, artist_name:2...
 	for i := 0; ; i++ {

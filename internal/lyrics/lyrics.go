@@ -65,7 +65,7 @@ func parseLRC(lrc string) []Line {
 
 var (
 	yrcLine = regexp.MustCompile(`^\[(\d+),(\d+)\]`)
-	yrcWord = regexp.MustCompile(`\((\d+),(\d+),\d+\)([^(]*)`)
+	yrcWord = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
 )
 
 // parseYRC reads NetEase's word-timed lyrics: a line is
@@ -78,15 +78,22 @@ func parseYRC(yrc string) []Line {
 	}
 	var out []Line
 	for _, raw := range strings.Split(yrc, "\n") {
+		raw = strings.TrimSuffix(raw, "\r")
 		m := yrcLine.FindStringSubmatch(raw)
 		if m == nil {
 			continue
 		}
 		l := Line{At: ms(m[1]), Timed: true}
 		l.End = l.At + ms(m[2])
-		for _, w := range yrcWord.FindAllStringSubmatch(raw[len(m[0]):], -1) {
-			start := ms(w[1])
-			word := Word{Text: w[3], Start: start, End: start + ms(w[2])}
+		rest := raw[len(m[0]):]
+		locs := yrcWord.FindAllStringSubmatchIndex(rest, -1)
+		for i, loc := range locs {
+			start := ms(rest[loc[2]:loc[3]])
+			endIdx := len(rest)
+			if i+1 < len(locs) {
+				endIdx = locs[i+1][0]
+			}
+			word := Word{Text: rest[loc[1]:endIdx], Start: start, End: start + ms(rest[loc[4]:loc[5]])}
 			if strings.TrimSpace(word.Text) == "" {
 				// A space between words: it belongs to the word before.
 				if n := len(l.Words); n > 0 {
@@ -253,7 +260,12 @@ func Quiets(lines []Line, length, least time.Duration) []Quiet {
 }
 
 // creditNames are what credit lines begin with.
-var creditNames = []string{"作词", "作曲", "编曲", "制作", "监制", "混音", "录音", "母带", "和声", "吉他", "贝斯", "鼓", "键盘", "弦乐", "出品", "发行", "OP", "SP", "词", "曲", "Lyrics", "Music", "Composer", "Arranger", "Producer"}
+var creditNames = []string{
+	"作词", "作詞", "作曲", "编曲", "編曲", "制作", "製作", "监制", "監製", "混音",
+	"录音", "錄音", "母带", "母帶", "和声", "和聲", "吉他", "贝斯", "貝斯", "鼓",
+	"键盘", "鍵盤", "弦乐", "弦樂", "出品", "发行", "發行", "OP", "SP", "词", "詞", "曲",
+	"Lyrics", "Music", "Composer", "Arranger", "Producer",
+}
 
 // IsCredit reports whether a line names who made the song, as "作词 :
 // 林夕", rather than being sung.
