@@ -203,7 +203,7 @@ fun SettingsPage() {
                             label = "登录",
                             icon = null,
                             container = vc.accent,
-                            content = Color.White,
+                            content = vc.onAccent,
                             onClick = { app.signingIn = true },
                             modifier = Modifier.height(38.dp),
                         )
@@ -242,7 +242,7 @@ fun SettingsPage() {
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (selected) {
-                                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Check, null, tint = opt.on, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
@@ -307,7 +307,7 @@ fun SettingsPage() {
                                         label,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else vc.textPrimary,
+                                        color = if (selected) vc.onAccent else vc.textPrimary,
                                     )
                                 }
                             }
@@ -344,7 +344,7 @@ fun SettingsPage() {
                             label = "保存代理",
                             icon = null,
                             container = if (dirty) vc.accent else vc.surface,
-                            content = if (dirty) Color.White else vc.textTertiary,
+                            content = if (dirty) vc.onAccent else vc.textTertiary,
                             enabled = dirty,
                             onClick = saveProxy,
                             modifier = Modifier.height(40.dp),

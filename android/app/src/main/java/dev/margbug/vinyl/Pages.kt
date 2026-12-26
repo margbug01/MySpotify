@@ -1,5 +1,17 @@
 package dev.margbug.vinyl
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
 import android.text.Html
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -15,7 +27,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -196,7 +207,7 @@ fun HomePage() {
                                             label,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (selected) Color.White else vc.textPrimary,
+                                            color = if (selected) vc.onAccent else vc.textPrimary,
                                         )
                                     }
                                 }
@@ -269,7 +280,7 @@ fun HomePage() {
                 }
             }
         }
-        CollapsedTopBar(title = title, collapseFraction = collapse, modifier = Modifier.align(Alignment.TopCenter))
+        StatusBarFill(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -283,10 +294,10 @@ private fun ShortcutTile(item: HomeItem, modifier: Modifier, onClick: () -> Unit
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier
+            .press(depth = 0.96f, onClick = onClick)
             .clip(shape)
             .background(vc.surface)
-            .border(0.5.dp, vc.hairline, shape)
-            .clickable(onClick = onClick),
+            .border(0.5.dp, vc.hairline, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(image, 54.dp, RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
@@ -380,7 +391,7 @@ fun SearchPage() {
                 }
             }
         }
-        CollapsedTopBar(title = "搜索", collapseFraction = collapse, modifier = Modifier.align(Alignment.TopCenter))
+        StatusBarFill(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -439,7 +450,7 @@ fun SignInPrompt(what: String) {
             label = "登录",
             icon = null,
             container = vc.accent,
-            content = Color.White,
+            content = vc.onAccent,
             onClick = { app.signingIn = true },
             modifier = Modifier.width(160.dp),
         )
@@ -539,7 +550,7 @@ fun LibraryPage() {
                 }
             }
         }
-        CollapsedTopBar(title = "音乐库", collapseFraction = collapse, modifier = Modifier.align(Alignment.TopCenter))
+        StatusBarFill(Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -582,18 +593,18 @@ private fun LibraryEntryRow(
 private fun RecentGridCell(p: Playlist, modifier: Modifier, onClick: () -> Unit) {
     val vc = LocalVinylColors.current
     val shape = RoundedCornerShape(VinylDimens.SleeveRadius)
-    Column(modifier.clickable(onClick = onClick)) {
+    Column(modifier.press(onClick = onClick)) {
         if (p.uri == LIKED) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(shape)
-                    .background(Brush.linearGradient(listOf(vc.accent, Color(0xFF7B2CBF))))
+                    .background(vc.accent)
                     .border(0.5.dp, vc.hairline, shape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(56.dp))
+                Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(56.dp))
             }
         } else {
             CoverFill(
@@ -716,9 +727,9 @@ fun ListRow(title: String, subtitle: String, image: String, round: Boolean = fal
                     Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(VinylDimens.SleeveRadius))
-                        .background(Brush.linearGradient(listOf(vc.accent, Color(0xFF7B2CBF)))),
+                        .background(vc.accent),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                ) { Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(24.dp)) }
             } else {
                 Cover(image, 54.dp, if (round) CircleShape else RoundedCornerShape(VinylDimens.SleeveRadius))
             }
@@ -782,6 +793,36 @@ fun TracksPage(uri: String) {
             }
         }
 
+        val barBottom = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 70.dp.toPx() }
+        val gone by remember(listState, barBottom) {
+            derivedStateOf {
+                val header = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf false
+                header.index > 0 || header.offset + header.size < barBottom
+            }
+        }
+        val playable = p?.tracks?.indexOfFirst { !it.unplayable } ?: -1
+        AnimatedVisibility(
+            visible = gone && playable >= 0,
+            enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.4f) + fadeIn(tween(150)),
+            exit = scaleOut(tween(150), targetScale = 0.4f) + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 16.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .press(depth = 0.88f) {
+                        val list = p ?: return@press
+                        if (Vinyl.profile == null) app.signingIn = true else Vinyl.play(list.tracks, playable, shuffle = false)
+                    }
+                    .shadow(8.dp, CircleShape)
+                    .background(vc.accent, CircleShape)
+                    .semantics { contentDescription = "播放全部" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = vc.onAccent, modifier = Modifier.size(32.dp))
+            }
+        }
+
         FloatingPageTopBar(
             title = pageTitle,
             collapseFraction = collapse,
@@ -832,10 +873,10 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
                 Modifier
                     .size(236.dp)
                     .clip(RoundedCornerShape(VinylDimens.HeroSleeveRadius))
-                    .background(Brush.linearGradient(listOf(vc.accent, Color(0xFF7B2CBF))))
+                    .background(vc.accent)
                     .border(0.5.dp, vc.hairline, RoundedCornerShape(VinylDimens.HeroSleeveRadius)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(88.dp)) }
+            ) { Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(88.dp)) }
         } else {
             Cover(
                 url = list.cover,
@@ -898,7 +939,7 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
                 label = "播放",
                 icon = Icons.Rounded.PlayArrow,
                 container = if (playable) vc.accent else vc.surface,
-                content = if (playable) Color.White else vc.textTertiary,
+                content = if (playable) vc.onAccent else vc.textTertiary,
                 enabled = playable,
                 onClick = {
                     val first = list.tracks.indexOfFirst { !it.unplayable }
@@ -941,9 +982,9 @@ fun CapsuleActionButton(
     Row(
         modifier
             .height(48.dp)
+            .press(depth = 0.96f, enabled = enabled && !loading, onClick = onClick)
             .clip(shape)
             .background(container)
-            .clickable(enabled = enabled && !loading, onClick = onClick)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -1064,7 +1105,7 @@ private fun ArtistHeader(a: ArtistPage) {
                         label = "播放",
                         icon = Icons.Rounded.PlayArrow,
                         container = vc.accent,
-                        content = Color.White,
+                        content = vc.onAccent,
                         onClick = { app.play(a.topTracks, 0) },
                         modifier = Modifier.weight(1f),
                     )

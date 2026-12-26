@@ -1,6 +1,14 @@
 package dev.margbug.vinyl
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -67,6 +75,11 @@ enum class LibraryKind(val label: String) {
     Albums("专辑"),
     Podcasts("播客"),
 }
+
+// Shown is what the screen under the dock is showing.
+private data class Shown(val tab: Tab, val depth: Int, val page: Page?)
+
+private val PageSlide = spring(dampingRatio = 0.92f, stiffness = 380f, visibilityThreshold = IntOffset(1, 1))
 
 fun pageOf(uri: String): Page = if (uriKind(uri) == "artist") Page.Artist(uri) else Page.Tracks(uri)
 
@@ -137,6 +150,11 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
     val pages = rememberSaveableStateHolder()
     val vc = LocalVinylColors.current
     val backdropLayer = rememberGraphicsLayer()
+    val threshold = with(LocalDensity.current) { 20.dp.toPx() }
+    val dock = remember(threshold) { DockScroll(threshold) }
+
+    // Another tab or page starts with the dock open.
+    LaunchedEffect(app.tab, app.stacks.getValue(app.tab).size) { dock.open() }
 
     LaunchedEffect(app.nowPlaying) {
         onSystemBarLightIcons(app.nowPlaying)
@@ -164,21 +182,41 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                             drawLayer(backdropLayer)
                         }
                         .background(vc.background)
+                        .nestedScroll(dock)
                 ) {
                     val stack = app.stacks.getValue(app.tab)
-                    val top = stack.lastOrNull()
-                    pages.SaveableStateProvider("${app.tab}/${stack.size}/$top") {
-                        when (top) {
-                            null -> when (app.tab) {
-                                Tab.Home -> HomePage()
-                                Tab.Library -> LibraryPage()
-                                Tab.Search -> SearchPage()
+                    AnimatedContent(
+                        targetState = Shown(app.tab, stack.size, stack.lastOrNull()),
+                        // Deeper slides in from the right, back from the left; another tab fades.
+                        transitionSpec = {
+                            val deeper = targetState.depth - initialState.depth
+                            when {
+                                targetState.tab != initialState.tab || deeper == 0 ->
+                                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                deeper > 0 ->
+                                    slideInHorizontally(PageSlide) { it } togetherWith
+                                        (slideOutHorizontally(PageSlide) { -it / 4 } + fadeOut(tween(260)))
+                                else ->
+                                    (slideInHorizontally(PageSlide) { -it / 4 } + fadeIn(tween(260))) togetherWith
+                                        slideOutHorizontally(PageSlide) { it }
+                            }.apply { targetContentZIndex = targetState.depth.toFloat() }
+                        },
+                        label = "page",
+                    ) { shown ->
+                        val top = shown.page
+                        pages.SaveableStateProvider("${shown.tab}/${shown.depth}/$top") {
+                            when (top) {
+                                null -> when (shown.tab) {
+                                    Tab.Home -> HomePage()
+                                    Tab.Library -> LibraryPage()
+                                    Tab.Search -> SearchPage()
+                                }
+                                is Page.Tracks -> TracksPage(top.uri)
+                                is Page.Artist -> ArtistPage(top.uri)
+                                is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
+                                is Page.Category -> CategoryDetailPage(top.uri, top.name)
+                                is Page.Section -> HomeSectionPage(top.uri, top.title)
                             }
-                            is Page.Tracks -> TracksPage(top.uri)
-                            is Page.Artist -> ArtistPage(top.uri)
-                            is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
-                            is Page.Category -> CategoryDetailPage(top.uri, top.name)
-                            is Page.Section -> HomeSectionPage(top.uri, top.title)
                         }
                     }
                 }
@@ -194,7 +232,12 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                     FloatingBottomDock(
                         playback = Vinyl.playback,
                         activeTab = app.tab,
-                        onSelectTab = { app.select(it) },
+                        folded = dock.folded,
+                        onUnfold = { dock.open() },
+                        onSelectTab = {
+                            dock.open()
+                            app.select(it)
+                        },
                         onOpenNowPlaying = { app.nowPlaying = true },
                         backdropLayer = backdropLayer,
                         animatedVisibilityScope = this@AnimatedVisibility,
@@ -238,7 +281,7 @@ fun PlayButton(
         onClick = { Vinyl.togglePlay() },
         modifier = if (filled) modifier.background(vc.accent, CircleShape) else modifier,
     ) {
-        val tint = tintOverride ?: if (filled) Color.White else vc.textPrimary
+        val tint = tintOverride ?: if (filled) vc.onAccent else vc.textPrimary
         when {
             p.loading && p.playing -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = tint)
             p.playing -> Icon(Icons.Rounded.Pause, "暂停", tint = tint, modifier = Modifier.size(iconSize))

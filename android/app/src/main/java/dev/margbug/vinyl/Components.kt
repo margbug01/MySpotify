@@ -352,8 +352,8 @@ fun Card(title: String, subtitle: String, image: String, round: Boolean = false,
     Column(
         Modifier
             .width(150.dp)
+            .press(onClick = onClick)
             .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(onClick = onClick)
             .padding(2.dp),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {

@@ -1,5 +1,13 @@
 package dev.margbug.vinyl
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.lerp
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.animateFloatAsState
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -8,7 +16,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,14 +28,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -172,47 +178,11 @@ fun LargeTitleRow(
     }
 }
 
-// CollapsedTopBar fades in smoothly over the top of a scrolling tab page when
-// its large title scrolls out of sight.
+// StatusBarFill keeps a tab's page from running under the clock: the page's own
+// colour, no blur or haze.
 @Composable
-fun CollapsedTopBar(
-    title: String,
-    collapseFraction: Float,
-    modifier: Modifier = Modifier,
-    trailing: @Composable () -> Unit = { AccountButton() },
-) {
-    if (collapseFraction <= 0.02f) return
-    val vc = LocalVinylColors.current
-    val barAlpha = ((collapseFraction - 0.15f) / 0.85f).coerceIn(0f, 1f)
-    Column(modifier.fillMaxWidth().alpha(barAlpha)) {
-        FrostedSurface(
-            shape = RoundedCornerShape(0.dp),
-            fillColor = vc.background.copy(alpha = if (vc.dark) 0.94f else 0.96f),
-            elevation = 0.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .padding(horizontal = 12.dp),
-                ) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = vc.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp),
-                    )
-                    Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
-                }
-                HorizontalDivider(thickness = 0.5.dp, color = vc.divider)
-            }
-        }
-    }
+fun StatusBarFill(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(LocalVinylColors.current.background))
 }
 
 // FloatingPageTopBar overlays sub-pages (Album/Playlist/Artist/Category),
@@ -228,14 +198,7 @@ fun FloatingPageTopBar(
     val vc = LocalVinylColors.current
     val bgAlpha = ((collapseFraction - 0.2f) / 0.8f).coerceIn(0f, 1f)
     Box(modifier.fillMaxWidth()) {
-        if (bgAlpha > 0.02f) {
-            FrostedSurface(
-                shape = RoundedCornerShape(0.dp),
-                fillColor = vc.glassFill.copy(alpha = (if (vc.dark) 0.88f else 0.92f) * bgAlpha),
-                elevation = 0.dp,
-                modifier = Modifier.matchParentSize().alpha(bgAlpha),
-            ) {}
-        }
+        Box(Modifier.matchParentSize().background(vc.background.copy(alpha = bgAlpha)))
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Box(
                 Modifier
@@ -269,9 +232,6 @@ fun FloatingPageTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) { actions() }
             }
-            if (bgAlpha > 0.5f) {
-                HorizontalDivider(thickness = 0.5.dp, color = vc.divider.copy(alpha = vc.divider.alpha * bgAlpha))
-            }
         }
     }
 }
@@ -282,7 +242,7 @@ fun CircleChromeButton(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = LocalVinylColors.current.accent,
+    tint: Color = LocalVinylColors.current.textPrimary,
 ) {
     val vc = LocalVinylColors.current
     val shadowTint = if (vc.dark) Color.Transparent else Color(0x20000000)
@@ -301,13 +261,15 @@ fun CircleChromeButton(
     }
 }
 
-// FloatingBottomDock renders the floating frosted MiniPlayer above the floating
-// frosted 3-tab Navigation bar (Plan C Vinyl Craft style).
+// FloatingBottomDock is the mini player over the 3-tab bar. Folded, as a page
+// is scrolled down, it is one row: the current tab, the mini player, search.
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.FloatingBottomDock(
     playback: Playback,
     activeTab: Tab,
+    folded: Boolean,
+    onUnfold: () -> Unit,
     onSelectTab: (Tab) -> Unit,
     onOpenNowPlaying: () -> Unit,
     backdropLayer: GraphicsLayer?,
@@ -315,62 +277,98 @@ fun SharedTransitionScope.FloatingBottomDock(
     modifier: Modifier = Modifier,
 ) {
     val vc = LocalVinylColors.current
-    Column(
+    val p by animateFloatAsState(
+        if (folded) 1f else 0f,
+        spring(dampingRatio = 0.82f, stiffness = 320f),
+        label = "dockFold",
+    )
+    // The spring overshoots a little: sizes may, opacity may not.
+    val q = p.coerceIn(0f, 1f)
+    val playing = playback.track != null
+    Box(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .height(lerp(if (playing) 135.dp else 68.dp, FoldedSize, p).coerceAtLeast(FoldedSize)),
     ) {
-        if (playback.track != null) {
-            MiniPlayer(
-                p = playback,
-                open = onOpenNowPlaying,
+        if (q < 0.99f) {
+            FrostedSurface(
+                shape = RoundedCornerShape(VinylDimens.TabBarRadius),
                 backdropLayer = backdropLayer,
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
-        }
-        FrostedSurface(
-            shape = RoundedCornerShape(VinylDimens.TabBarRadius),
-            backdropLayer = backdropLayer,
-            elevation = 16.dp,
-            modifier = Modifier.fillMaxWidth().height(68.dp),
-        ) {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                elevation = 16.dp * (1f - q),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(68.dp).alpha(1f - q),
             ) {
-                Tab.entries.forEach { t ->
-                    val selected = activeTab == t
-                    val pillColor = if (selected) vc.glassPillActive else Color.Transparent
-                    val tint = if (selected) vc.accent else vc.textPrimary.copy(alpha = 0.84f)
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(VinylDimens.TabBarRadius - 4.dp))
-                            .background(pillColor)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelectTab(t) },
-                            )
-                            .semantics { contentDescription = t.label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(t.icon, null, tint = tint, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                t.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = tint,
-                            )
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Tab.entries.forEach { t ->
+                        val selected = activeTab == t
+                        val tint = if (selected) vc.accent else vc.textPrimary.copy(alpha = 0.84f)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(VinylDimens.TabBarRadius - 4.dp))
+                                .background(if (selected) vc.glassPillActive else Color.Transparent)
+                                .press(depth = 0.9f) { onSelectTab(t) }
+                                .semantics { contentDescription = t.label },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(t.icon, null, tint = tint, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    t.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = tint,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+        if (q > 0.01f) {
+            DockCircle(activeTab.icon, "展开标签栏", vc.accent, backdropLayer, Modifier.align(Alignment.BottomStart).alpha(q), onUnfold)
+            DockCircle(Icons.Rounded.Search, "打开搜索", vc.textPrimary, backdropLayer, Modifier.align(Alignment.BottomEnd).alpha(q)) {
+                onSelectTab(Tab.Search)
+            }
+        }
+        if (playing) {
+            val side = lerp(0.dp, FoldedSize + 8.dp, p).coerceAtLeast(0.dp)
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = side)) {
+                MiniPlayer(
+                    p = playback,
+                    open = onOpenNowPlaying,
+                    backdropLayer = backdropLayer,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    compact = folded,
+                )
+            }
+        }
+    }
+}
+
+private val FoldedSize = 58.dp
+
+@Composable
+private fun DockCircle(
+    icon: ImageVector,
+    description: String,
+    tint: Color,
+    backdropLayer: GraphicsLayer?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    FrostedSurface(shape = CircleShape, backdropLayer = backdropLayer, elevation = 12.dp, modifier = modifier.size(FoldedSize)) {
+        Box(
+            Modifier.fillMaxSize().press(depth = 0.85f, onClick = onClick).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -384,6 +382,7 @@ fun SharedTransitionScope.MiniPlayer(
     open: () -> Unit,
     backdropLayer: GraphicsLayer?,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    compact: Boolean = false,
 ) {
     val t = p.track ?: return
     val vc = LocalVinylColors.current
@@ -393,6 +392,15 @@ fun SharedTransitionScope.MiniPlayer(
         backdropLayer = backdropLayer,
         elevation = 14.dp,
         modifier = Modifier
+            .sharedBounds(
+                sharedContentState = rememberSharedContentState(key = PlayerCard),
+                animatedVisibilityScope = animatedVisibilityScope,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(120)),
+                boundsTransform = { _, _ -> PlayerSpring },
+                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(VinylDimens.MiniPlayerRadius)),
+            )
             .fillMaxWidth()
             .height(58.dp)
             .semantics { contentDescription = "正在播放 ${t.name}" },
@@ -431,8 +439,11 @@ fun SharedTransitionScope.MiniPlayer(
                     )
                 }
                 PlayButton(p, Modifier.size(44.dp), iconSize = 30.dp)
-                IconButton(onClick = { Vinyl.next() }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Rounded.SkipNext, "下一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
+                // Folded, there is room for play alone.
+                if (!compact) {
+                    IconButton(onClick = { Vinyl.next() }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.SkipNext, "下一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
+                    }
                 }
             }
             // Subtle thin progress whisper along the bottom edge of the floating bar

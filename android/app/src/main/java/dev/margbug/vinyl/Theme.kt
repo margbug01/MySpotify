@@ -22,18 +22,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 
 // AccentOption lists the selectable app accents shown in Settings.
-// Default is Vinyl Rose (#E92C45), a warm rosy crimson matching Vinyl Craft.
-enum class AccentOption(val key: String, val label: String, val light: Color, val dark: Color, val onDarkBackdrop: Color) {
+// Default is Spotify's green, as on iOS; black reads on it, white on the rest.
+enum class AccentOption(val key: String, val label: String, val light: Color, val dark: Color, val onDarkBackdrop: Color, val on: Color = Color.White) {
+    Green("green", "Spotify 绿", Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF1ED760), on = Color.Black),
     Rose("rose", "玫瑰红", Color(0xFFE92C45), Color(0xFFFF4660), Color(0xFFFF6B81)),
     Pink("pink", "绯红粉", Color(0xFFFA2D58), Color(0xFFFF4D73), Color(0xFFFF7A96)),
     Amber("amber", "暖琥珀", Color(0xFFD96B1A), Color(0xFFFF8F3D), Color(0xFFFFA866)),
     Cobalt("cobalt", "黑胶蓝", Color(0xFF256CE6), Color(0xFF4F92FF), Color(0xFF7CB0FF)),
-    Jade("jade", "松林绿", Color(0xFF1F9A5F), Color(0xFF34C77B), Color(0xFF66DF9E)),
     Iris("iris", "暮光紫", Color(0xFF8446D9), Color(0xFFA770FF), Color(0xFFC29BFF)),
     ;
 
     companion object {
-        fun fromKey(key: String?): AccentOption = entries.firstOrNull { it.key == key } ?: Rose
+        fun fromKey(key: String?): AccentOption = entries.firstOrNull { it.key == key } ?: Green
     }
 }
 
@@ -42,14 +42,14 @@ enum class AccentOption(val key: String, val label: String, val light: Color, va
 object ThemePrefs {
     private var prefs: SharedPreferences? = null
 
-    var accent by mutableStateOf(AccentOption.Rose)
+    var accent by mutableStateOf(AccentOption.Green)
         private set
 
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("ui_theme", Context.MODE_PRIVATE)
         prefs = p
-        accent = AccentOption.fromKey(p.getString("accent", AccentOption.Rose.key))
+        accent = AccentOption.fromKey(p.getString("accent", AccentOption.Green.key))
     }
 
     fun chooseAccent(option: AccentOption) {
@@ -70,6 +70,7 @@ data class VinylColors(
     val divider: Color,
     val hairline: Color,
     val accent: Color,
+    val onAccent: Color,
     val accentOnDarkBackdrop: Color,
     val glassFill: Color,
     val glassStroke: Color,
@@ -78,7 +79,7 @@ data class VinylColors(
     val error: Color,
 )
 
-val LocalVinylColors = staticCompositionLocalOf { vinylColorsFor(dark = false, accent = AccentOption.Rose) }
+val LocalVinylColors = staticCompositionLocalOf { vinylColorsFor(dark = false, accent = AccentOption.Green) }
 
 fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark) {
     VinylColors(
@@ -92,6 +93,7 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         divider = Color(0x26FFFFFF),
         hairline = Color(0x28FFFFFF),
         accent = accent.dark,
+        onAccent = accent.on,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
         glassFill = Color(0xBA1C1C1E),
         glassStroke = Color(0x38FFFFFF),
@@ -111,6 +113,7 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         divider = Color(0x1C000000),
         hairline = Color(0x18000000),
         accent = accent.light,
+        onAccent = accent.on,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
         glassFill = Color(0xCCF7F7FA),
         glassStroke = Color(0xD8FFFFFF),
@@ -153,7 +156,7 @@ fun VinylTheme(
     val m3 = if (dark) {
         darkColorScheme(
             primary = vc.accent,
-            onPrimary = Color.White,
+            onPrimary = vc.onAccent,
             background = vc.background,
             onBackground = vc.textPrimary,
             surface = vc.surface,
@@ -167,7 +170,7 @@ fun VinylTheme(
     } else {
         lightColorScheme(
             primary = vc.accent,
-            onPrimary = Color.White,
+            onPrimary = vc.onAccent,
             background = vc.background,
             onBackground = vc.textPrimary,
             surface = vc.surface,

@@ -2,7 +2,6 @@ package dev.margbug.vinyl
 
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,10 +120,10 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
         modifier
             .fillMaxWidth()
             .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 6.dp)
+            .press(depth = 0.97f) { app.open(Page.Tracks(dailyUri)) }
             .shadow(14.dp, shape, ambientColor = palette.top.copy(alpha = 0.45f), spotColor = palette.top.copy(alpha = 0.45f))
             .clip(shape)
             .background(palette.bottom)
-            .clickable { app.open(Page.Tracks(dailyUri)) }
     ) {
         if (coverUrl.isNotEmpty() && Build.VERSION.SDK_INT >= 31) {
             val context = LocalContext.current
@@ -187,7 +186,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
                     Row(
                         Modifier
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(LocalVinylColors.current.accent)
                             .clickable(enabled = tracks.isNotEmpty()) {
                                 val first = tracks.indexOfFirst { !it.unplayable }
                                 if (first >= 0) app.play(tracks, first)
@@ -195,9 +194,9 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF111114), modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, tint = LocalVinylColors.current.onAccent, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("立即播放", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111114))
+                        Text("立即播放", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = LocalVinylColors.current.onAccent)
                     }
                     Text(
                         "查看歌单",
@@ -286,9 +285,9 @@ private fun BrowseCategoryTile(cat: Category, modifier: Modifier, onClick: () ->
     Box(
         modifier
             .height(104.dp)
+            .press(onClick = onClick)
             .clip(shape)
             .background(bg)
-            .clickable(onClick = onClick)
     ) {
         if (cat.image.isNotEmpty()) {
             AsyncImage(
@@ -485,7 +484,7 @@ private fun HomeItemGridCell(item: HomeItem, modifier: Modifier, onClick: () -> 
         else -> Quad("", "", "", false)
     }
     Column(
-        modifier.clickable(onClick = onClick),
+        modifier.press(onClick = onClick),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         CoverFill(
