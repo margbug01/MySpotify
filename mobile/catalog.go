@@ -35,6 +35,24 @@ func Library() (string, error) {
 	return asJSON(spotify.UserLibrary(user))
 }
 
+// Charts returns Spotify's chart playlists, as the desktop's charts page has
+// them.
+func Charts() (string, error) { return asJSON(spotify.Charts()) }
+
+// Recent returns what the listener played in Spotify's own apps, the latest
+// first: {"lists": [spotify.Playlist], "artists": [spotify.ArtistCard]}.
+func Recent() (string, error) {
+	user := signedIn()
+	if user == "" {
+		return "", errNobody
+	}
+	lists, artists, err := spotify.RecentlyPlayed(user)
+	return asJSON(struct {
+		Lists   []spotify.Playlist   `json:"lists"`
+		Artists []spotify.ArtistCard `json:"artists"`
+	}{lists, artists}, err)
+}
+
 // Detail returns the playlist, album, podcast or liked songs uri names, as
 // spotify.Playlist's JSON with its tracks.
 func Detail(uri string) (string, error) { return asJSON(spotify.PlaylistDetail(uri)) }

@@ -106,7 +106,7 @@ import coil3.request.ImageRequest
 import dev.margbug.vinyl.mobile.Mobile
 import kotlinx.coroutines.launch
 
-private enum class NowPlayingView { Cover, Lyrics, Queue }
+enum class NowPlayingView { Cover, Lyrics, Queue }
 
 // The player grows out of the mini player: both are PlayerCard.
 const val PlayerCard = "np-card"
@@ -152,6 +152,10 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     val wide = isTwoPane()
 
     var view by rememberSaveable { mutableStateOf(NowPlayingView.Cover) }
+    // The tablet's bar asks for the lyrics or the queue by name.
+    LaunchedEffect(app.playerView) {
+        app.playerView?.let { view = it; app.playerView = null }
+    }
     var containerHeightPx by remember { mutableFloatStateOf(2000f) }
     var tucked by remember { mutableStateOf(false) }
     var touches by remember { mutableIntStateOf(0) }

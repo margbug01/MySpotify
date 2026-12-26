@@ -126,6 +126,9 @@ data class Library(
 )
 
 @Serializable
+data class RecentPlays(val lists: List<Playlist> = emptyList(), val artists: List<ArtistCard> = emptyList())
+
+@Serializable
 data class Releases(@SerialName("Items") val items: List<Playlist> = emptyList())
 
 @Serializable

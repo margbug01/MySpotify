@@ -129,7 +129,7 @@ fun AccountButton() {
     }
 }
 
-private val homeFacets = listOf("" to "全部", "music-chip" to "音乐", "podcasts-chip" to "播客")
+val homeFacets = listOf("" to "全部", "music-chip" to "音乐", "podcasts-chip" to "播客")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -329,7 +329,9 @@ fun SearchPage() {
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState)
     val queryState = rememberTextFieldState()
-    var asked by rememberSaveable { mutableStateOf("") }
+    var typed by rememberSaveable { mutableStateOf("") }
+    val desk = LocalShell.current != Shell.Phone
+    val asked = if (desk) app.query else typed
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         val key = "search:$asked"
@@ -342,17 +344,17 @@ fun SearchPage() {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
         ) {
-            item(key = "large-title") { LargeTitleRow("搜索", collapse) }
-            item(key = "search-field") {
+            if (!desk) item(key = "large-title") { LargeTitleRow("搜索", collapse) }
+            if (!desk) item(key = "search-field") {
                 SearchPillField(
                     state = queryState,
                     onSearch = {
-                        asked = queryState.text.toString().trim()
+                        typed = queryState.text.toString().trim()
                         focus.clearFocus()
                     },
                     onClear = {
                         queryState.clearText()
-                        asked = ""
+                        typed = ""
                     },
                 )
             }
@@ -773,6 +775,7 @@ fun TracksPage(uri: String) {
     val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
     val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
     val beside = isTwoPane()
+    val desk = LocalShell.current != Shell.Phone
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         Loaded(key, r) { list ->
@@ -806,7 +809,7 @@ fun TracksPage(uri: String) {
                     LazyColumn(
                         state = rememberLazyListState(),
                         modifier = Modifier.weight(1f).statusBarsPadding(),
-                        contentPadding = PaddingValues(top = 60.dp, bottom = room),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = room),
                         content = songs,
                     )
                 }
@@ -822,7 +825,7 @@ fun TracksPage(uri: String) {
             }
         }
 
-        val barBottom = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 70.dp.toPx() }
+        val barBottom = (if (desk) 0 else WindowInsets.statusBars.getTop(LocalDensity.current)) + with(LocalDensity.current) { 70.dp.toPx() }
         val gone by remember(listState, barBottom) {
             derivedStateOf {
                 val header = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf false
@@ -895,10 +898,12 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(washTop, vc.background)))
             .statusBarsPadding()
-            .padding(top = 60.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
+            .padding(top = if (LocalShell.current == Shell.Phone) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (uri == LIKED) {
+        if (uri == LIKED && LocalShell.current != Shell.Phone) {
+            LikedArt(Modifier.size(236.dp), 88.dp)
+        } else if (uri == LIKED) {
             Box(
                 Modifier
                     .size(236.dp)

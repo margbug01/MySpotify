@@ -1,6 +1,5 @@
 package dev.margbug.vinyl
 
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
@@ -183,6 +182,7 @@ fun LargeTitleRow(
 // colour, no blur or haze.
 @Composable
 fun StatusBarFill(modifier: Modifier = Modifier) {
+    if (LocalShell.current != Shell.Phone) return
     Box(modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(LocalVinylColors.current.background))
 }
 
@@ -207,12 +207,15 @@ fun FloatingPageTopBar(
                     .height(54.dp)
                     .padding(horizontal = 14.dp),
             ) {
-                CircleChromeButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    description = "返回",
-                    onClick = onBack,
-                    modifier = Modifier.align(Alignment.CenterStart),
-                )
+                // A tablet's back arrow is in the bar above.
+                if (LocalShell.current == Shell.Phone) {
+                    CircleChromeButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        description = "返回",
+                        onClick = onBack,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                }
                 if (bgAlpha > 0.05f) {
                     Text(
                         title,
@@ -384,7 +387,6 @@ fun SharedTransitionScope.MiniPlayer(
     backdropLayer: GraphicsLayer?,
     animatedVisibilityScope: AnimatedVisibilityScope,
     compact: Boolean = false,
-    bar: Boolean = false,
 ) {
     val t = p.track ?: return
     val vc = LocalVinylColors.current
@@ -439,12 +441,6 @@ fun SharedTransitionScope.MiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                // A tablet's bar has room to go back a track too.
-                if (bar) {
-                    IconButton(onClick = { Vinyl.prev() }, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, "上一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
-                    }
                 }
                 PlayButton(p, Modifier.size(44.dp), iconSize = 30.dp)
                 // Folded, there is room for play alone.

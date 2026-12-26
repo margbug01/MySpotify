@@ -2,13 +2,18 @@ package dev.margbug.vinyl
 
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutHorizontally
@@ -73,6 +78,13 @@ sealed interface Page {
     data class LibraryCategory(val kind: LibraryKind) : Page
     data class Category(val uri: String, val name: String = "") : Page
     data class Section(val uri: String, val title: String) : Page
+
+    // The sidebar's own places, on a tablet.
+    data object Home : Page
+    data object Charts : Page
+    data object Browse : Page
+    data object Recent : Page
+    data object Search : Page
 }
 
 enum class LibraryKind(val label: String) {
@@ -100,23 +112,38 @@ class AppState {
     var menu by mutableStateOf<Track?>(null)
     var addTo by mutableStateOf<Track?>(null)
 
-    // show opens p over the tab's own page, leaving what was open there.
-    fun show(t: Tab, p: Page) {
-        tab = t
-        stacks.getValue(t).clear()
-        open(p)
-    }
+    // The page on screen, null for a tab's own.
+    val current: Page? get() = stacks.getValue(tab).lastOrNull()
+
+    // What back stepped out of, for forward to step into again.
+    private val forward = mutableStateListOf<Page>()
+    val canGoForward get() = forward.isNotEmpty()
+
+    // What the sidebar's search field last asked for.
+    var query by mutableStateOf("")
+    var drawer by mutableStateOf(false)
+    // Which view the player is asked to open at, from the tablet's bar.
+    var playerView by mutableStateOf<NowPlayingView?>(null)
 
     fun open(p: Page) {
         nowPlaying = false
         settings = false
         menu = null
+        drawer = false
+        if (current == p) return
+        forward.clear()
         stacks.getValue(tab).add(p)
+    }
+
+    fun goForward() {
+        if (forward.isNotEmpty()) stacks.getValue(tab).add(forward.removeAt(forward.lastIndex))
     }
 
     fun select(t: Tab) {
         // The tab shown, tapped again, goes back to its own page.
         if (t == tab) stacks.getValue(t).clear()
+        forward.clear()
+        drawer = false
         tab = t
     }
 
@@ -135,19 +162,20 @@ class AppState {
     fun back(): Boolean {
         val stack = stacks.getValue(tab)
         when {
+            drawer -> drawer = false
             addTo != null -> addTo = null
             menu != null -> menu = null
             signingIn -> signingIn = false
             nowPlaying -> nowPlaying = false
             settings -> settings = false
-            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
+            stack.isNotEmpty() -> forward.add(stack.removeAt(stack.lastIndex))
             tab != Tab.Home -> tab = Tab.Home
             else -> return false
         }
         return true
     }
 
-    val canGoBack get() = addTo != null || menu != null || signingIn || nowPlaying || settings || stacks.getValue(tab).isNotEmpty() || tab != Tab.Home
+    val canGoBack get() = drawer || addTo != null || menu != null || signingIn || nowPlaying || settings || stacks.getValue(tab).isNotEmpty() || tab != Tab.Home
 }
 
 val LocalApp = staticCompositionLocalOf<AppState> { error("no app") }
@@ -161,16 +189,21 @@ var appVisible by mutableStateOf(false)
 fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
     val app = remember { AppState() }
     val pages = rememberSaveableStateHolder()
-    val vc = LocalVinylColors.current
+    val screen = LocalConfiguration.current
+    val shell = shellFor(screen.screenWidthDp, screen.screenHeightDp)
+    val vc = LocalVinylColors.current.let { if (shell == Shell.Phone) it else deskColors(it) }
     val backdropLayer = rememberGraphicsLayer()
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
 
-    val screenWidth = LocalConfiguration.current.screenWidthDp
-    val shell = shellFor(screenWidth)
+    if (shell != Shell.Drawer) app.drawer = false
 
-    // Another tab or page starts with the dock open.
-    LaunchedEffect(app.tab, app.stacks.getValue(app.tab).size) { dock.open() }
+    // Another tab or page starts with the dock open, and the keyboard down.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(app.tab, app.stacks.getValue(app.tab).size) {
+        dock.open()
+        focus.clearFocus()
+    }
 
     LaunchedEffect(app.nowPlaying) {
         onSystemBarLightIcons(app.nowPlaying)
@@ -184,7 +217,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
         }
     }
 
-    CompositionLocalProvider(LocalApp provides app) {
+    CompositionLocalProvider(LocalApp provides app, LocalVinylColors provides vc, LocalShell provides shell) {
         BackHandler(enabled = app.canGoBack) { app.back() }
         SharedTransitionLayout {
             Box(Modifier.fillMaxSize().background(vc.background)) {
@@ -199,16 +232,24 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                         }
                         .background(vc.background)
                 ) {
-                if (shell != Shell.Phone) SideNav(shell)
-                Box(
+                if (shell == Shell.Sidebar) Sidebar(Modifier.width(shell.sideWidth))
+                Column(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                ) {
+                // The arrows stand over the pages, which then have no status bar to clear.
+                if (shell != Shell.Phone) DeskTopBar()
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(if (shell != Shell.Phone) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
                         .nestedScroll(dock)
                 ) {
                     CompositionLocalProvider(
-                        LocalContentWidth provides screenWidth - shell.sideWidth.value.toInt(),
-                        LocalDockHeight provides if (shell == Shell.Phone) VinylDimens.FloatingDockHeight else 80.dp,
+                        LocalContentWidth provides screen.screenWidthDp - shell.sideWidth.value.toInt(),
+                        LocalDockHeight provides if (shell == Shell.Phone) VinylDimens.FloatingDockHeight else DeskBarHeight,
                     ) {
                     val stack = app.stacks.getValue(app.tab)
                     AnimatedContent(
@@ -233,10 +274,15 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                         pages.SaveableStateProvider("${shown.tab}/${shown.depth}/$top") {
                             when (top) {
                                 null -> when (shown.tab) {
-                                    Tab.Home -> HomePage()
+                                    Tab.Home -> if (shell == Shell.Phone) HomePage() else DeskHome()
                                     Tab.Library -> LibraryPage()
                                     Tab.Search -> SearchPage()
                                 }
+                                Page.Home -> if (shell == Shell.Phone) HomePage() else DeskHome()
+                                Page.Charts -> ChartsPage()
+                                Page.Browse -> BrowsePage()
+                                Page.Recent -> RecentPage()
+                                Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
                                 is Page.Artist -> ArtistPage(top.uri)
                                 is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
@@ -248,6 +294,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                     }
                 }
                 }
+                }
 
                 // Floating frosted MiniPlayer + 3-tab bar.
                 // Uses fade (never slide/resize) so the shared cover grows cleanly without clipping or squashing.
@@ -257,23 +304,12 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                     exit = fadeOut(tween(150)),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
-                    // Beside a sidebar the tabs are up there: a bar for the player alone,
-                    // which stays put, there being room enough under it.
+                    // With a sidebar there are no tabs below: the desktop's player bar alone.
                     if (shell != Shell.Phone) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(start = shell.sideWidth + 16.dp, end = 16.dp, bottom = 10.dp),
-                        ) {
-                            MiniPlayer(
-                                p = Vinyl.playback,
-                                open = { app.nowPlaying = true },
-                                backdropLayer = backdropLayer,
-                                animatedVisibilityScope = this@AnimatedVisibility,
-                                bar = true,
-                            )
-                        }
+                        DeskPlayerBar(
+                            animatedVisibilityScope = this@AnimatedVisibility,
+                            modifier = Modifier.padding(start = shell.sideWidth),
+                        )
                     } else FloatingBottomDock(
                         playback = Vinyl.playback,
                         activeTab = app.tab,
@@ -305,6 +341,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                 ) {
                     SettingsPage()
                 }
+                if (shell == Shell.Drawer) SideDrawer(app.drawer && !app.nowPlaying)
                 if (app.signingIn) SignIn()
                 app.menu?.let { TrackMenu(it) }
                 app.addTo?.let { AddToPlaylist(it) }
