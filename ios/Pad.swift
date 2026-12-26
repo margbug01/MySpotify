@@ -1,39 +1,22 @@
-// A pad's screens, laid out as the desktop app is: a side bar (a drawer under 1000pt), back and
-// forward over the page, and the player along the foot. The numbers and colors are the desktop's
-// (internal/app: ui_kit.go, ui_main.go, ui_home.go, ui_player.go), its accent swapped for Spotify's green.
+// A pad's screens, built out of the system's own pieces so that they look and behave as an iPad app
+// does: a split view with its side bar (beside the page from 1000pt, sliding over it below that), the
+// system's navigation bar and back button, and the phone's mini player floating on glass.
 import UIKit
 
-/// The desktop's palette, light and dark.
-enum Ink {
-    private static func pair(_ light: Int, _ a: CGFloat, _ dark: Int, _ b: CGFloat) -> UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark, b) : UIColor(rgb: light, a) }
-    }
-    static let bg = pair(0xFFFFFF, 1, 0x141416, 1)
-    static let side = pair(0xF4F4F6, 1, 0x1C1C1F, 1)
-    static let text = pair(0x1D1D1F, 1, 0xF5F5F7, 1)
-    static let muted = pair(0x3C3C43, 0.62, 0xEBEBF5, 0.56)
-    static let faint = pair(0x3C3C43, 0.32, 0xEBEBF5, 0.30)
-    static let hairline = pair(0x000000, 0.07, 0xFFFFFF, 0.07)
-    static let hover = pair(0x000000, 0.04, 0xFFFFFF, 0.06)
-    static let press = pair(0x000000, 0.08, 0xFFFFFF, 0.10)
-}
-
 extension Notification.Name {
-    /// The song, whether it plays, where it is or one of its switches changed.
+    /// The song, whether it plays, or one of its switches changed.
     static let playback = Notification.Name("playback")
 }
 
 /// A page of the pad.
 enum Route: Equatable {
-    case home, daily, charts, browse, recent
-    case search(String)
+    case home, search, recent
     case list(String, [Item])
     case item(Item)
 }
 
 // MARK: - Made-up data
 
-let dailyItem = Item(name: "每日推荐", cover: "hits")
 private let likedItem = Item(name: "我喜欢的音乐", cover: "liked", kind: .liked)
 private func albumItem(_ name: String, _ cover: String) -> Item { Item(name: name, cover: cover, note: "陳奕迅", kind: .album) }
 private func list(_ name: String, _ cover: String, _ note: String = "") -> Item { Item(name: name, cover: cover, note: note) }
@@ -61,18 +44,27 @@ private let charts = [
 
 // MARK: - The shell
 
-final class Desk: UIViewController, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+final class Desk: UIViewController {
     let player: Player
-    let bar = PlayBar()
+    let mini = MiniPlayer()
+    /// The glass the mini player sits on; the player grows out of it.
+    let dock: UIVisualEffectView = {
+        guard #available(iOS 26.0, *) else {
+            let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+            v.layer.cornerRadius = 28
+            v.clipsToBounds = true
+            return v
+        }
+        let glass = UIGlassEffect()
+        glass.isInteractive = true
+        let v = UIVisualEffectView(effect: glass)
+        v.cornerConfiguration = .capsule()
+        return v
+    }()
+    private let split = UISplitViewController(style: .doubleColumn)
     private let pages = UINavigationController()
     private let side = SideBar()
-    private let scrim = UIControl()
-    private let roof = UIView()
-    private var backButton = UIButton(), aheadButton = UIButton(), menuButton = UIButton()
-    /// The pages as last seen, and those gone back from, the next one last.
-    private var trail: [UIViewController] = [], ahead: [UIViewController] = []
-    private var drawn = false
-    private var fixed: Bool { view.bounds.width >= 1000 }
+    private var tiled: Bool?
 
     init(_ player: Player) {
         self.player = player
@@ -80,189 +72,85 @@ final class Desk: UIViewController, UINavigationControllerDelegate, UIGestureRec
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    var route: Route { route(of: pages.topViewController) }
-    private func route(of page: UIViewController?) -> Route {
-        if let album = page as? Album { return album.item == dailyItem ? .daily : .item(album.item) }
-        return (page as? Leaf)?.route ?? .home
+    var route: Route {
+        if let album = pages.topViewController as? Album { return .item(album.item) }
+        return (pages.topViewController as? Leaf)?.route ?? .home
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Ink.bg
-        addChild(pages)
-        view.addSubview(pages.view)
-        pages.didMove(toParent: self)
-        pages.setNavigationBarHidden(true, animated: false)
-        pages.delegate = self
-        // Without its bar the system would not let a swipe from the edge go back.
-        pages.interactivePopGestureRecognizer?.delegate = self
-        pages.setViewControllers([page(.home)], animated: false)
+        side.pick = { [weak self] in self?.start($0) }
+        pages.navigationBar.prefersLargeTitles = true
+        split.preferredPrimaryColumnWidth = 260
+        split.setViewController(side, for: .primary)
+        split.setViewController(pages, for: .secondary)
+        addChild(split)
+        // Narrow as it may be, this is still the pad's layout, not a collapsed one.
+        if #available(iOS 17.0, *) { split.traitOverrides.horizontalSizeClass = .regular }
+        else { setOverrideTraitCollection(UITraitCollection(horizontalSizeClass: .regular), forChild: split) }
+        view.addSubview(split.view)
+        split.didMove(toParent: self)
 
-        roof.backgroundColor = Ink.bg
-        func arrow(_ name: String, _ title: String, _ tap: @escaping () -> Void) -> UIButton {
-            var c = UIButton.Configuration.plain()
-            c.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
-            c.baseForegroundColor = Ink.muted
-            c.contentInsets = .zero
-            let b = UIButton(configuration: c, primaryAction: UIAction { _ in tap() })
-            b.accessibilityLabel = title
-            roof.addSubview(b)
-            return b
-        }
-        menuButton = arrow("sidebar.left", "侧边栏") { [weak self] in self?.setDrawer(true) }
-        backButton = arrow("chevron.left", "后退") { [weak self] in self?.back() }
-        aheadButton = arrow("chevron.right", "前进") { [weak self] in self?.forward() }
-
-        bar.player = player
-        bar.open = { [weak self] in self?.player.show(as: $0) }
-        side.go = { [weak self] in self?.go($0) }
-        side.search = { [weak self] in self?.search($0) }
-        side.done = { [weak self] in self?.setDrawer(false) }
-        side.account = { [weak self] in self?.account() }
-        scrim.backgroundColor = UIColor(white: 0, alpha: 0.28)
-        scrim.accessibilityLabel = "关闭侧边栏"
-        scrim.addAction(UIAction { [weak self] _ in self?.setDrawer(false) }, for: .touchUpInside)
-        side.layer.shadowColor = UIColor.black.cgColor
-        side.layer.shadowRadius = 24
-        for v in [bar, roof, scrim, side] { view.addSubview(v) }
-        for v in [scrim, side] as [UIView] { v.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pull))) }
-        mark()
+        mini.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        mini.frame = dock.contentView.bounds
+        dock.contentView.addSubview(mini)
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        pages.view.addSubview(dock)
+        let area = pages.view.safeAreaLayoutGuide
+        let fill = dock.widthAnchor.constraint(equalTo: area.widthAnchor, constant: -40)
+        fill.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            fill, dock.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
+            dock.centerXAnchor.constraint(equalTo: area.centerXAnchor),
+            dock.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -8),
+            dock.heightAnchor.constraint(equalToConstant: 56),
+        ])
+        start(.home)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let size = view.bounds.size, inset = view.safeAreaInsets
-        let top = inset.top + view.windowControls
-        let x: CGFloat = fixed ? 232 : 0, foot = 84 + inset.bottom
-        if fixed { drawn = false }
-        side.inset(top: top, bottom: inset.bottom)
-        placeSide()
-        scrim.frame = view.bounds
-        roof.frame = CGRect(x: x, y: 0, width: size.width - x, height: top + 48)
-        pages.view.frame = CGRect(x: x, y: top + 48, width: size.width - x, height: max(0, size.height - top - 48 - foot))
-        bar.frame = CGRect(x: x, y: size.height - foot, width: size.width - x, height: foot)
-        menuButton.isHidden = fixed
-        var left: CGFloat = fixed ? 24 : 16
-        for b in [menuButton, backButton, aheadButton] where !b.isHidden {
-            b.frame = CGRect(x: left, y: top + 4, width: 40, height: 40)
-            left += 40
-        }
-    }
-
-    // MARK: Drawer
-
-    private func placeSide() {
-        side.frame = CGRect(x: fixed || drawn ? 0 : -232, y: 0, width: 232, height: view.bounds.height)
-        side.layer.shadowOpacity = drawn ? 0.3 : 0
-        scrim.alpha = drawn ? 1 : 0
-        scrim.isUserInteractionEnabled = drawn
-    }
-
-    func setDrawer(_ open: Bool) {
-        if !open { side.endEditing(true) }
-        guard !fixed, open != drawn else { return }
-        drawn = open
-        spring(0.45, damping: 0.9) { self.placeSide() }
-    }
-
-    /// The drawer follows the finger out, and goes if let go far or fast enough.
-    @objc private func pull(_ g: UIPanGestureRecognizer) {
-        guard drawn else { return }
-        let x = min(0, g.translation(in: view).x)
-        switch g.state {
-        case .changed:
-            side.frame.origin.x = x
-            scrim.alpha = 1 + x / 232
-        case .ended, .cancelled:
-            if x + g.velocity(in: view).x * 0.15 < -90 { setDrawer(false) } else { spring(0.45, damping: 0.9) { self.placeSide() } }
-        default: break
-        }
+        split.view.frame = view.bounds
+        let room = view.bounds.width >= 1000
+        guard room != tiled else { return }
+        tiled = room
+        split.preferredSplitBehavior = room ? .tile : .overlay
+        split.preferredDisplayMode = room ? .oneBesideSecondary : .secondaryOnly
     }
 
     // MARK: Pages
 
     private func page(_ route: Route) -> UIViewController {
-        switch route {
-        case .daily: Album(dailyItem, on: self)
-        case .item(let item): Album(item, on: self)
-        default: Leaf(route, self)
-        }
+        let page: UIViewController = if case .item(let item) = route { Album(item, on: self) } else { Leaf(route, self) }
+        // Room to scroll the last row out from under the mini player.
+        page.additionalSafeAreaInsets.bottom = 72
+        return page
     }
 
-    private func fade(_ change: @escaping () -> Void) {
-        UIView.transition(with: pages.view, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction], animations: change)
-        mark()
+    /// A page picked in the side bar replaces what was there.
+    private func start(_ route: Route) {
+        pages.setViewControllers([page(route)], animated: false)
+        side.mark(route)
+        if tiled == false { split.hide(.primary) }
     }
 
-    private func push(_ new: Route) {
-        guard new != route else { return }
-        ahead = []
-        fade { self.pages.pushViewController(self.page(new), animated: false) }
-    }
-
+    /// Something picked on a page opens over it.
     func go(_ new: Route) {
         loadViewIfNeeded()
-        setDrawer(false)
-        push(new)
+        guard new != route else { return }
+        pages.pushViewController(page(new), animated: true)
     }
 
-    /// What is typed shows as it is typed, in one page however long the word grows.
-    private func search(_ query: String) {
-        guard !query.isEmpty else { return }
-        if case .search = route {
-            pages.setViewControllers(pages.viewControllers.dropLast() + [page(.search(query))], animated: false)
-        } else {
-            push(.search(query))
-        }
+    /// What the phone's tabs showed, when the window widens.
+    func show(_ new: Route) {
+        loadViewIfNeeded()
+        guard new != route else { return }
+        if side.has(new) { start(new) } else { start(.home); go(new) }
     }
 
-    private func back() {
-        side.endEditing(true)
-        pages.popViewController(animated: true)
-    }
-    private func forward() {
-        side.endEditing(true)
-        guard let next = ahead.popLast() else { return }
-        pages.pushViewController(next, animated: true)
-    }
-
-    // Buttons and swipes both end here.
-    func navigationController(_ nav: UINavigationController, didShow page: UIViewController, animated: Bool) {
-        let now = nav.viewControllers
-        if now.count < trail.count { ahead += trail[now.count...].reversed() }
-        trail = now
-        mark()
-    }
-
-    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { pages.viewControllers.count > 1 }
-
-    private func mark() {
-        side.mark(route)
-        backButton.isEnabled = pages.viewControllers.count > 1
-        aheadButton.isEnabled = !ahead.isEmpty
-    }
-
-    private func account() {
-        setDrawer(false)
-        let sheet = UIViewController()
-        sheet.view.backgroundColor = Ink.bg
-        sheet.preferredContentSize = CGSize(width: 420, height: 380)
+    func account() {
+        let sheet = UINavigationController(rootViewController: Settings(style: .insetGrouped))
         sheet.modalPresentationStyle = .formSheet
-        let close = UIButton(type: .close, primaryAction: UIAction { [weak sheet] _ in sheet?.dismiss(animated: true) })
-        let rows = [("person", "账户"), ("play.circle", "播放"), ("circle.lefthalf.filled", "外观"), ("globe", "语言"), ("info.circle", "关于")].map { name, title in
-            let mark = symbol(name, 17, Ink.muted); fix(mark, 28)
-            let row = stack(.horizontal, 12, [mark, label(title, 15, .regular, Ink.text), UIView(), symbol("chevron.right", 12, Ink.faint)], align: .center)
-            fix(row, nil, 50)
-            return row
-        }
-        let all = stack(.vertical, 4, [stack(.horizontal, 0, [label("设置", 22, .bold, Ink.text), UIView(), close], align: .center)] + rows)
-        all.translatesAutoresizingMaskIntoConstraints = false
-        sheet.view.addSubview(all)
-        NSLayoutConstraint.activate([
-            all.topAnchor.constraint(equalTo: sheet.view.topAnchor, constant: 24),
-            all.leadingAnchor.constraint(equalTo: sheet.view.leadingAnchor, constant: 28),
-            all.trailingAnchor.constraint(equalTo: sheet.view.trailingAnchor, constant: -28),
-        ])
         present(sheet, animated: true)
     }
 
@@ -274,15 +162,16 @@ final class Desk: UIViewController, UINavigationControllerDelegate, UIGestureRec
     /// `-screen` on a pad.
     func open(screen: String) {
         switch screen {
-        case "daily": go(.daily)
-        case "charts": go(.charts)
-        case "browse": go(.browse)
-        case "recent": go(.recent)
-        case "search": side.field.text = "陈奕迅"; search("陈奕迅")
-        case "playlist": go(.item(mine[1]))
-        case "liked": go(.item(likedItem))
+        case "recent": start(.recent)
+        case "search": start(.search)
+        case "results":
+            start(.search)
+            after(0.5) { (self.pages.topViewController as? Leaf)?.type("陈奕迅") }
+        case "playlist": start(.item(mine[1]))
+        case "liked": start(.item(likedItem))
+        case "album": go(.item(thisAlbum))
         case "artist": go(.item(followed[0]))
-        case "drawer": setDrawer(true)
+        case "drawer": split.show(.primary)
         default: break
         }
     }
@@ -290,257 +179,143 @@ final class Desk: UIViewController, UINavigationControllerDelegate, UIGestureRec
 
 // MARK: - Side bar
 
-final class SideBar: UIView, UITextFieldDelegate {
-    var go: ((Route) -> Void)?, search: ((String) -> Void)?, done: (() -> Void)?, account: (() -> Void)?
-    let field = UITextField()
-    private var rows: [(route: Route, row: UIView, icon: UIImageView?)] = []
-    private var top: NSLayoutConstraint!, bottom: NSLayoutConstraint!
+private final class SideBar: UICollectionViewController {
+    var pick: ((Route) -> Void)?
+    private struct Row { let name: String, symbol: String?, cover: String?, route: Route }
+    private let groups: [(title: String?, rows: [Row])] = [
+        (nil, [Row(name: "首页", symbol: "house", cover: nil, route: .home), Row(name: "搜索", symbol: "magnifyingglass", cover: nil, route: .search)]),
+        ("资料库", [
+            Row(name: "最近播放", symbol: "clock", cover: nil, route: .recent),
+            Row(name: "专辑", symbol: "square.stack", cover: nil, route: .list("专辑", saved)),
+            Row(name: "艺人", symbol: "music.mic", cover: nil, route: .list("艺人", followed)),
+        ]),
+        ("歌单", mine.map { Row(name: $0.name, symbol: nil, cover: $0.cover, route: .item($0)) }),
+    ]
+    private var cell: UICollectionView.CellRegistration<UICollectionViewListCell, Row>!
+    private var header: UICollectionView.SupplementaryRegistration<UICollectionViewListCell>!
 
     init() {
-        super.init(frame: .zero)
-        backgroundColor = Ink.side
-
-        let box = UIView()
-        box.backgroundColor = Ink.hover
-        box.layer.cornerRadius = 9
-        box.layer.borderWidth = 1 / 2
-        fix(box, nil, 36)
-        field.placeholder = "搜索歌曲、歌手"
-        field.font = .systemFont(ofSize: 14)
-        field.textColor = Ink.text
-        field.returnKeyType = .search
-        field.clearButtonMode = .whileEditing
-        field.delegate = self
-        field.addAction(UIAction { [weak self] _ in
-            guard let self, self.field.markedTextRange == nil else { return }
-            self.search?(self.field.text ?? "")
-        }, for: .editingChanged)
-        let inside = stack(.horizontal, 7, [symbol("magnifyingglass", 14, Ink.muted), field], align: .center)
-        inside.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(inside)
-
-        let nav = [("为你推荐", "house", Route.home), ("每日推荐", "calendar", .daily), ("排行榜", "chart.bar", .charts), ("浏览", "square.grid.2x2", .browse), ("最近播放", "clock", .recent)].map { title, image, route in
-            let mark = symbol(image, 17, Ink.text, .medium)
-            fix(mark, 22)
-            let line = stack(.horizontal, 10, [mark, label(title, 14, .medium, Ink.text), UIView()], align: .center)
-            return row(pad(line, 10), title, route, height: 40, icon: mark)
-        }
-
-        func heading(_ title: String) -> UIView { pad(label(title, 12, .semibold, Ink.muted), 10, 18, 4) }
-        func grid(_ items: [Item]) -> UIView {
-            Grid(items.map { item in
-                let name = label(item.name, 12.5, .regular, Ink.text)
-                let cell = stack(.vertical, 6, [cover(item.cover, nil, radius: 6), name])
-                return row(pad(cell, 6, 6, 6), item.name, .item(item))
-            }, gapX: 6, gapY: 6) { _ in 2 }
-        }
-        let artists = followed.map { item in
-            let line = stack(.horizontal, 10, [cover(item.cover, 28, radius: 14), label(item.name, 13, .regular, Ink.text), UIView()], align: .center)
-            return row(pad(line, 8), item.name, .item(item), height: 40)
-        }
-        let column = stack(.vertical, 2, nav + [heading("我的歌单"), grid(mine), heading("我的收藏"), grid(saved), heading("关注的艺人")] + artists)
-
-        let face = label("A", 13, .bold, onAccent)
-        face.textAlignment = .center
-        face.backgroundColor = accent
-        face.layer.cornerRadius = 14
-        face.clipsToBounds = true
-        fix(face, 28, 28)
-        let me = Press(pad(stack(.horizontal, 10, [face, label("Alex", 13, .semibold, Ink.text), UIView(), symbol("chevron.up.chevron.down", 11, Ink.faint)], align: .center), 8)) { [weak self] in self?.account?() }
-        me.isAccessibilityElement = true
-        me.accessibilityLabel = "账户设置"
-        fix(me, nil, 48)
-
-        let scroll = Scroll()
-        scroll.showsVerticalScrollIndicator = false
-        scroll.keyboardDismissMode = .onDrag
-        for v in [box, scroll, me, column] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false }
-        scroll.addSubview(column)
-        for v in [box, scroll, me] as [UIView] { addSubview(v) }
-        top = box.topAnchor.constraint(equalTo: topAnchor)
-        bottom = me.bottomAnchor.constraint(equalTo: bottomAnchor)
-        NSLayoutConstraint.activate([
-            top, bottom,
-            box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), box.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            inside.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10), inside.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6),
-            inside.topAnchor.constraint(equalTo: box.topAnchor), inside.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-            scroll.topAnchor.constraint(equalTo: box.bottomAnchor, constant: 14), scroll.bottomAnchor.constraint(equalTo: me.topAnchor, constant: -4),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            column.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor), column.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -8),
-            column.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor), column.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            column.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-            me.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), me.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-        ])
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func row(_ content: UIView, _ name: String, _ route: Route, height: CGFloat? = nil, icon: UIImageView? = nil) -> UIView {
-        let p = Press(content) { [weak self] in self?.field.resignFirstResponder(); self?.go?(route) }
-        p.depth = 0.97
-        p.layer.cornerRadius = 8
-        p.isAccessibilityElement = true
-        p.accessibilityLabel = name
-        p.accessibilityTraits = .button
-        if let height { fix(p, nil, height) }
-        rows.append((route, p, icon))
-        return p
-    }
-
-    func inset(top above: CGFloat, bottom below: CGFloat) {
-        top.constant = above + 12
-        bottom.constant = -below - 8
-    }
-
-    /// Lights the row of the page that shows.
-    func mark(_ route: Route) {
-        for (i, entry) in rows.enumerated() {
-            // An album both saved and elsewhere lights once.
-            let on = entry.route == route && rows.firstIndex { $0.route == route } == i
-            entry.row.backgroundColor = on ? Ink.press : .clear
-            entry.icon?.tintColor = on ? accent : Ink.text
-        }
-        if case .search = route {} else if !field.isFirstResponder { field.text = "" }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        subviews.first?.layer.borderColor = Ink.hairline.resolvedColor(with: traitCollection).cgColor
-    }
-
-    func textFieldShouldReturn(_ f: UITextField) -> Bool {
-        f.resignFirstResponder()
-        search?(f.text ?? "")
-        done?()
-        return true
-    }
-}
-
-// MARK: - Play bar
-
-/// The player along the foot of the pad: what plays, the controls over the progress, lyrics and queue.
-final class PlayBar: UIView {
-    var player: Player! { didSet { update() } }
-    var open: ((Player.Mode?) -> Void)?
-    let art = cover(playing.cover, nil, radius: 8)
-    private let title = label("", 13.5, .semibold, Ink.text), artist = label("", 12, .regular, Ink.muted)
-    private let elapsed = label("", 10.5, .regular, Ink.faint), total = label("", 10.5, .regular, Ink.faint)
-    private let slider = UISlider()
-    private let line = UIView()
-    private var info = UIControl()
-    private var like = UIButton(), shuffle = UIButton(), previous = UIButton(), play = UIButton(), forward = UIButton(), repeats = UIButton(), lyrics = UIButton(), queueButton = UIButton()
-
-    init() {
-        super.init(frame: .zero)
-        backgroundColor = Ink.bg
-        line.backgroundColor = Ink.hairline
-        func control(_ name: String, _ title: String, _ tap: @escaping () -> Void) -> UIButton {
-            var c = UIButton.Configuration.plain()
-            c.contentInsets = .zero
-            let b = UIButton(configuration: c, primaryAction: UIAction { _ in tap() })
-            b.accessibilityLabel = title
-            addSubview(b)
-            return b
-        }
-        info = Press(UIView()) { [weak self] in self?.open?(nil) }
-        info.isAccessibilityElement = true
-        info.accessibilityLabel = "打开正在播放"
-        for v in [line, art, title, artist, info, elapsed, total, slider] as [UIView] { addSubview(v) }
-        art.translatesAutoresizingMaskIntoConstraints = true
-        for c in art.constraints { art.removeConstraint(c) }
-        like = control("heart", "喜欢") { [weak self] in self?.player.like() }
-        shuffle = control("shuffle", "随机播放") { [weak self] in self?.player.flip("shuffle") }
-        previous = control("backward.fill", "上一首") { [weak self] in self?.player.skip(-1) }
-        play = control("pause.fill", "播放/暂停") { [weak self] in self?.player.togglePlay() }
-        forward = control("forward.fill", "下一首") { [weak self] in self?.player.skip(1) }
-        repeats = control("repeat", "循环") { [weak self] in self?.player.flip("repeat") }
-        lyrics = control("quote.bubble", "歌词") { [weak self] in self?.open?(.lyrics) }
-        queueButton = control("list.bullet", "播放清单") { [weak self] in self?.open?(.queue) }
-        for l in [elapsed, total] { l.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular) }
-        elapsed.textAlignment = .right
-        slider.minimumTrackTintColor = Ink.text.withAlphaComponent(0.75)
-        slider.maximumTrackTintColor = Ink.press
-        if #available(iOS 26.0, *) { slider.sliderStyle = .thumbless } else { slider.setThumbImage(UIImage(), for: .normal) }
-        slider.accessibilityLabel = "进度"
-        slider.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.player.seek(to: CGFloat(self.slider.value))
-        }, for: .valueChanged)
-        NotificationCenter.default.addObserver(self, selector: #selector(update), name: .playback, object: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func icon(_ b: UIButton, _ name: String, _ pt: CGFloat, _ color: UIColor) {
-        b.configuration?.image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .semibold))
-        b.configuration?.baseForegroundColor = color
-    }
-
-    @objc private func update() {
-        guard let player else { return }
-        let song = player.song
-        art.image = UIImage(named: song.cover)
-        if title.text != song.title { title.text = song.title; artist.text = song.artist; setNeedsLayout() }
-        icon(like, player.liked ? "heart.fill" : "heart", 16, player.liked ? accent : Ink.muted)
-        icon(shuffle, "shuffle", 13, player.shuffle ? accent : Ink.muted)
-        icon(previous, "backward.fill", 17, Ink.text)
-        icon(play, player.isPlaying ? "pause.fill" : "play.fill", 24, Ink.text)
-        icon(forward, "forward.fill", 17, Ink.text)
-        icon(repeats, "repeat", 13, player.repeating ? accent : Ink.muted)
-        icon(lyrics, "quote.bubble", 16, Ink.muted)
-        icon(queueButton, "list.bullet", 16, Ink.muted)
-        func clock(_ s: CGFloat) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
-        elapsed.text = clock(player.seconds)
-        total.text = clock(player.length)
-        if !slider.isTracking { slider.value = Float(player.seconds / player.length) }
-    }
-
-    // The sides share what the middle leaves; a narrow page drops the right one, then shrinks the middle.
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let w = bounds.width
-        line.frame = CGRect(x: 0, y: 0, width: w, height: 1 / 2)
-        let right = w - 80 - 360 >= 300
-        let edge = right ? max(180, (w - 80 - 440) / 2) : 180
-        let middle = right ? min(440, w - 80 - 2 * edge) : min(440, w - 60 - edge)
-        let x = right ? (w - middle) / 2 : w - 20 - middle
-        art.frame = CGRect(x: 20, y: 18, width: 48, height: 48)
-        let room = x - 80 - 44
-        let text = min(room, max(title.intrinsicContentSize.width, artist.intrinsicContentSize.width).rounded(.up))
-        title.frame = CGRect(x: 80, y: 24, width: text, height: 18)
-        artist.frame = CGRect(x: 80, y: 45, width: text, height: 16)
-        info.frame = CGRect(x: 20, y: 14, width: 60 + text, height: 56)
-        like.frame = CGRect(x: 84 + text, y: 24, width: 36, height: 36)
-        let start = x + (middle - 232) / 2
-        for (i, b) in [shuffle, previous, play, forward, repeats].enumerated() {
-            b.frame = CGRect(x: start + CGFloat(i) * 47, y: 10, width: 44, height: 40)
-        }
-        elapsed.frame = CGRect(x: x, y: 53, width: 34, height: 18)
-        slider.frame = CGRect(x: x + 44, y: 50, width: middle - 88, height: 24)
-        total.frame = CGRect(x: x + middle - 34, y: 53, width: 34, height: 18)
-        for b in [lyrics, queueButton] { b.isHidden = !right }
-        queueButton.frame = CGRect(x: w - 56, y: 22, width: 40, height: 40)
-        lyrics.frame = CGRect(x: w - 98, y: 22, width: 40, height: 40)
-    }
-}
-
-// MARK: - Pages
-
-/// Every page but an album's: a heading, grids and shelves on the desktop's margins.
-final class Leaf: UIViewController {
-    let route: Route
-    private weak var desk: Desk!
-    private let scroll = Scroll()
-    private let content = stack(.vertical, 0, [])
-    private var facet = 0
-
-    init(_ route: Route, _ desk: Desk) {
-        self.route = route; self.desk = desk
-        super.init(nibName: nil, bundle: nil)
+        super.init(collectionViewLayout: UICollectionViewCompositionalLayout { section, environment in
+            var list = UICollectionLayoutListConfiguration(appearance: .sidebar)
+            list.headerMode = section == 0 ? .none : .supplementary
+            return .list(using: list, layoutEnvironment: environment)
+        })
+        clearsSelectionOnViewWillAppear = false
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Ink.bg
+        cell = .init { cell, _, row in
+            var c = cell.defaultContentConfiguration()
+            c.text = row.name
+            c.image = row.symbol.flatMap { UIImage(systemName: $0) } ?? row.cover.flatMap(art)
+            c.imageProperties.reservedLayoutSize = CGSize(width: 28, height: 28)
+            if row.cover != nil {
+                c.imageProperties.maximumSize = CGSize(width: 28, height: 28)
+                c.imageProperties.cornerRadius = 6
+            }
+            cell.contentConfiguration = c
+            // The picked row is a soft grey under a green icon, not a solid slab of green.
+            cell.configurationUpdateHandler = { cell, state in
+                var back = UIBackgroundConfiguration.clear()
+                back.backgroundColor = state.isSelected || state.isHighlighted ? .tertiarySystemFill : .clear
+                back.cornerRadius = 12
+                back.backgroundInsets = .init(top: 0, leading: 8, bottom: 0, trailing: 8)
+                cell.backgroundConfiguration = back
+                guard var content = cell.contentConfiguration as? UIListContentConfiguration else { return }
+                content.textProperties.color = .label
+                content.imageProperties.tintColor = accent
+                cell.contentConfiguration = content
+            }
+        }
+        header = .init(elementKind: UICollectionView.elementKindSectionHeader) { [groups] view, _, at in
+            var c = view.defaultContentConfiguration()
+            c.text = groups[at.section].title
+            view.contentConfiguration = c
+        }
+    }
+
+    override func numberOfSections(in: UICollectionView) -> Int { groups.count }
+    override func collectionView(_: UICollectionView, numberOfItemsInSection s: Int) -> Int { groups[s].rows.count }
+    override func collectionView(_ list: UICollectionView, cellForItemAt at: IndexPath) -> UICollectionViewCell {
+        list.dequeueConfiguredReusableCell(using: cell, for: at, item: groups[at.section].rows[at.item])
+    }
+    override func collectionView(_ list: UICollectionView, viewForSupplementaryElementOfKind kind: String, at: IndexPath) -> UICollectionReusableView {
+        list.dequeueConfiguredReusableSupplementary(using: header, for: at)
+    }
+    override func collectionView(_: UICollectionView, didSelectItemAt at: IndexPath) { pick?(groups[at.section].rows[at.item].route) }
+
+    private func path(_ route: Route) -> IndexPath? {
+        for (s, group) in groups.enumerated() {
+            if let i = group.rows.firstIndex(where: { $0.route == route }) { return IndexPath(item: i, section: s) }
+        }
+        return nil
+    }
+    func has(_ route: Route) -> Bool { path(route) != nil }
+    func mark(_ route: Route) {
+        loadViewIfNeeded()
+        collectionView.selectItem(at: path(route), animated: false, scrollPosition: [])
+    }
+}
+
+// MARK: - Settings (made up)
+
+private final class Settings: UITableViewController {
+    private let rows = [("person", "账户"), ("play.circle", "播放"), ("circle.lefthalf.filled", "外观"), ("globe", "语言"), ("info.circle", "关于")]
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "设置"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    }
+    override func tableView(_: UITableView, numberOfRowsInSection: Int) -> Int { rows.count }
+    override func tableView(_: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell()
+        var c = cell.defaultContentConfiguration()
+        c.image = UIImage(systemName: rows[at.row].0)
+        c.text = rows[at.row].1
+        cell.contentConfiguration = c
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+}
+
+// MARK: - Pages
+
+/// Every page but an album's: the system's large title over grids and shelves.
+final class Leaf: UIViewController, UISearchResultsUpdating {
+    let route: Route
+    private weak var desk: Desk!
+    private let scroll = Scroll()
+    private let content = stack(.vertical, 0, [])
+    private let finder = UISearchController(searchResultsController: nil)
+    private var facet = 0, query = ""
+
+    init(_ route: Route, _ desk: Desk) {
+        self.route = route; self.desk = desk
+        super.init(nibName: nil, bundle: nil)
+        title = switch route {
+        case .home: "晚上好"
+        case .search: "搜索"
+        case .recent: "最近播放"
+        case .list(let name, _): name
+        case .item: nil
+        }
+        navigationItem.largeTitleDisplayMode = .always
+        solidWhenScrolled(navigationItem)
+        if route == .search {
+            finder.searchResultsUpdater = self
+            finder.obscuresBackgroundDuringPresentation = false
+            finder.searchBar.placeholder = "歌曲、艺人、专辑、播客"
+            navigationItem.searchController = finder
+            navigationItem.hidesSearchBarWhenScrolling = false
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
         scroll.frame = view.bounds
         scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         scroll.alwaysBounceVertical = true
@@ -548,35 +323,58 @@ final class Leaf: UIViewController {
         view.addSubview(scroll)
         content.translatesAutoresizingMaskIntoConstraints = false
         content.isLayoutMarginsRelativeArrangement = true
+        content.directionalLayoutMargins = .init(top: 0, leading: 20, bottom: 0, trailing: 20)
         scroll.addSubview(content)
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
-            content.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            content.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
+            content.leadingAnchor.constraint(equalTo: safe.leadingAnchor), content.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
         ])
+        setContentScrollView(scroll)
+        // No haze where the page slides under the bars.
+        if #available(iOS 26.0, *) {
+            scroll.topEdgeEffect.isHidden = true
+            scroll.bottomEdgeEffect.isHidden = true
+        }
         build()
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        let edge: CGFloat = view.bounds.width >= 900 ? 40 : 28
-        if content.directionalLayoutMargins.leading != edge {
-            content.directionalLayoutMargins = .init(top: 0, leading: edge, bottom: 0, trailing: edge)
-        }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // The account is reached from the pages the side bar leads to.
+        guard navigationController?.viewControllers.first === self else { return }
+        let account = UIBarButtonItem(image: UIImage(systemName: "person.crop.circle"), primaryAction: UIAction { [weak desk] _ in desk?.account() })
+        account.accessibilityLabel = "账户设置"
+        navigationItem.rightBarButtonItem = account
+    }
+
+    func updateSearchResults(for search: UISearchController) {
+        // Pinyin not yet picked into characters is not a query.
+        guard search.searchBar.searchTextField.markedTextRange == nil else { return }
+        let new = search.searchBar.text ?? ""
+        guard new != query else { return }
+        query = new
+        rebuild()
+    }
+
+    /// `-screen results`.
+    func type(_ text: String) {
+        finder.searchBar.text = text
+        query = text
+        rebuild()
+    }
+
+    private func rebuild() {
+        content.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        build()
     }
 
     private func add(_ v: UIView...) { v.forEach(content.addArrangedSubview) }
 
-    private func heading(_ title: String, _ sub: String? = nil) {
-        var views = [label(title, 30, .bold, Ink.text)]
-        if let sub { views.insert(label(sub, 12, .semibold, Ink.muted), at: 0) }
-        add(pad(stack(.vertical, 4, views), 0, 0, 18))
-    }
-
-    private func cards(_ items: [Item], min: CGFloat = 150) -> UIView {
-        Grid(items.map { card($0, desk) }, gapX: 20, gapY: 28) { max(2, Int(($0 + 20) / (min + 20))) }
+    private func cards(_ items: [Item]) -> UIView {
+        Grid(items.map { card($0, desk) }, gapX: 20, gapY: 28) { max(2, Int(($0 + 20) / 170)) }
     }
 
     private func build() {
@@ -591,28 +389,23 @@ final class Leaf: UIViewController {
             } else {
                 add(section("根据 Alex 的喜好推荐", mixes, desk), section("你的热门合辑", hot, desk), section("最近播放", played, desk))
             }
-        case .charts:
-            heading("排行榜", "Spotify 官方榜单")
-            add(cards(charts, min: 180))
-        case .browse:
-            heading("浏览全部")
-            add(Grid(categories.map { category($0) }, gapX: 20, gapY: 20) { max(2, Int(($0 + 20) / 200)) })
+        case .search:
+            if query.isEmpty {
+                add(pad(label("浏览全部", 22, .bold), 0, 4, 14))
+                add(Grid(categories.map { category($0) }, gapX: 16, gapY: 16) { max(2, Int(($0 + 16) / 196)) })
+            } else {
+                found()
+            }
         case .recent:
-            heading("最近播放")
             add(cards(played + mixes.prefix(4)))
-            add(pad(label("艺人", 22, .bold, Ink.text), 0, 30, 14))
-            add(cards(followed))
-        case .list(let title, let items):
-            heading(title)
+        case .list(_, let items):
             add(cards(items))
-        case .search(let query):
-            found(query)
-        case .daily, .item:
+        case .item:
             break
         }
     }
 
-    private func found(_ query: String) {
+    private func found() {
         // Typed in either script, a name is found.
         func plain(_ s: String) -> String { (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased() }
         func matches(_ s: String) -> Bool { plain(s).contains(plain(query)) }
@@ -624,17 +417,16 @@ final class Leaf: UIViewController {
             return true
         }
         let songs = album.filter { matches($0.title) || matches($0.artist) }
-        heading("“\(query)”", "搜索")
         if artists.isEmpty, lists.isEmpty, songs.isEmpty {
-            add(label("没有找到相关内容", 13, .regular, Ink.muted))
+            add(label("没有找到相关内容", 15, .regular, .secondaryLabel))
             return
         }
         if !artists.isEmpty { add(section("艺人", artists, desk)) }
         if !lists.isEmpty { add(section("专辑和歌单", lists, desk)) }
         if !songs.isEmpty {
-            add(pad(label("歌曲", 22, .bold, Ink.text), 0, 26, 6))
+            add(pad(label("歌曲", 22, .bold), 0, 26, 6))
             for song in songs.prefix(6) {
-                let row = trackRow(song, current: song.title == playing.title, pad: true)
+                let row = trackRow(song, current: song.title == playing.title)
                 (row as? UIStackView)?.directionalLayoutMargins = .zero
                 let p = Press(row)
                 p.depth = 0.98
@@ -643,43 +435,44 @@ final class Leaf: UIViewController {
         }
     }
 
-    /// The chip picked is inverted; it narrows the page to music or to podcasts.
+    /// All, music or podcasts: the phone's chips.
     private func chips() -> UIView {
         let buttons = ["全部", "音乐", "播客"].enumerated().map { i, title in
-            var c = UIButton.Configuration.filled()
+            var c: UIButton.Configuration = i == facet ? .filled() : .gray()
             c.cornerStyle = .capsule
-            c.contentInsets = .init(top: 7, leading: 14, bottom: 7, trailing: 14)
-            c.baseBackgroundColor = i == facet ? Ink.text : Ink.text.withAlphaComponent(0.07)
-            c.baseForegroundColor = i == facet ? Ink.bg : Ink.text
-            c.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13, weight: .medium)]))
-            return UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in
+            c.buttonSize = .small
+            c.contentInsets = .init(top: 7, leading: 16, bottom: 7, trailing: 16)
+            c.baseForegroundColor = i == facet ? onAccent : .label
+            let b = button(c, title)
+            b.addAction(UIAction { [weak self] _ in
                 guard let self, self.facet != i else { return }
                 self.facet = i
                 UIView.transition(with: self.view, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                    self.content.arrangedSubviews.forEach { $0.removeFromSuperview() }
-                    self.build()
+                    self.rebuild()
                     self.view.layoutIfNeeded()
                 }
-            })
+            }, for: .touchUpInside)
+            return b
         }
-        return pad(stack(.horizontal, 8, buttons + [UIView()]), 0, 4, 22)
+        return pad(stack(.horizontal, 8, buttons + [UIView()]), 0, 0, 16)
     }
 
     private func category(_ c: (name: String, color: Int, cover: String)) -> UIView {
         let box = UIView()
         box.backgroundColor = UIColor(rgb: c.color)
-        box.layer.cornerRadius = 10
+        box.layer.cornerRadius = 12
+        box.layer.cornerCurve = .continuous
         box.clipsToBounds = true
         let art = cover(c.cover, 76, radius: 6)
         art.transform = CGAffineTransform(rotationAngle: 0.44)
-        let name = label(c.name, 17, .heavy, .white)
+        let name = label(c.name, 17, .bold, .white)
         for v in [art, name] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(v) }
         NSLayoutConstraint.activate([
             box.widthAnchor.constraint(equalTo: box.heightAnchor, multiplier: 1.6),
             name.topAnchor.constraint(equalTo: box.topAnchor, constant: 14), name.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
             art.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: 12), art.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: 4),
         ])
-        return Press(box) { [weak self] in self?.desk.go(.list(c.name, mixes + hot)) }
+        return Press(box) { [weak self] in self?.desk.go(.list(c.name, c.name == "排行榜" ? charts : mixes + hot)) }
     }
 }
 
@@ -750,56 +543,49 @@ final class Strip: Scroll {
     }
 }
 
-/// A shelf under its title, with a way to all of it when it does not fit.
+/// A shelf under its title; the title leads to all of it when it does not fit.
 private func section(_ title: String, _ items: [Item], _ desk: Desk) -> UIView {
-    var c = UIButton.Configuration.plain()
-    c.contentInsets = .init(top: 6, leading: 8, bottom: 6, trailing: 0)
-    c.baseForegroundColor = Ink.muted
-    c.attributedTitle = AttributedString("显示全部", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 13, weight: .medium)]))
-    let all = UIButton(configuration: c, primaryAction: UIAction { [weak desk] _ in desk?.go(.list(title, items)) })
-    let head = stack(.horizontal, 10, [label(title, 22, .bold, Ink.text), UIView(), all], align: .center)
+    let chevron = symbol("chevron.right", 14, .secondaryLabel, .bold)
+    let head = stack(.horizontal, 6, [label(title, 22, .bold), chevron, UIView()], align: .center)
     fix(head, nil, 30)
+    let all = Press(head) { [weak desk] in desk?.go(.list(title, items)) }
+    all.accessibilityLabel = title
     let strip = Strip(items.map { card($0, desk) })
-    strip.columns = { [weak all] n in all?.alpha = items.count > n ? 1 : 0 }
-    return stack(.vertical, 0, [pad(head, 0, 26, 14), strip])
+    strip.columns = { [weak chevron, weak all] n in
+        chevron?.alpha = items.count > n ? 1 : 0
+        all?.isUserInteractionEnabled = items.count > n
+    }
+    return stack(.vertical, 0, [pad(all, 0, 26, 14), strip])
 }
 
-/// A cover over its name; the one playing wears the button that pauses it.
+/// A cover over its name.
 private func card(_ item: Item, _ desk: Desk) -> UIView {
     let art = cover(item.cover, nil, radius: 10)
     // An artist's picture is a circle.
     if item.kind == .artist { art.layer.cornerRadius = 0 }
     let holder = item.kind == .artist ? Round(art) : art
-    let name = label(item.name, 13, .semibold, Ink.text, lines: 2)
+    let name = label(item.name, 14, .semibold, lines: 2)
     var views: [UIView] = [holder, name]
-    if !item.note.isEmpty { views.append(label(item.note, 12, .regular, Ink.muted, lines: 2)) }
+    if !item.note.isEmpty { views.append(label(item.note, 12, .regular, .secondaryLabel, lines: 2)) }
     if item.kind == .artist { views.forEach { ($0 as? UILabel)?.textAlignment = .center } }
     let column = stack(.vertical, 3, views)
     column.setCustomSpacing(9, after: holder)
     let press = Press(column) { [weak desk] in desk?.go(.item(item)) }
     press.isAccessibilityElement = true
     press.accessibilityLabel = item.name
-    guard item == thisAlbum else { return press }
-    let box = UIView()
-    let mark = PlayMark(desk.player)
-    for v in [press, mark] { v.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(v) }
-    NSLayoutConstraint.activate([
-        press.topAnchor.constraint(equalTo: box.topAnchor), press.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-        press.leadingAnchor.constraint(equalTo: box.leadingAnchor), press.trailingAnchor.constraint(equalTo: box.trailingAnchor),
-        mark.trailingAnchor.constraint(equalTo: art.trailingAnchor, constant: -8), mark.bottomAnchor.constraint(equalTo: art.bottomAnchor, constant: -8),
-    ])
-    return box
+    return press
 }
 
 /// A shortcut at the top of home: the cover the height of the tile, the name beside it.
 private func tile(_ item: Item, _ desk: Desk) -> UIView {
-    var views: [UIView] = [cover(item.cover, 60, radius: 0), label(item.name, 14, .bold, Ink.text, lines: 2)]
+    var views: [UIView] = [cover(item.cover, 60, radius: 0), label(item.name, 14, .semibold, lines: 2)]
     if item == thisAlbum { views.append(Bars(desk.player)) }
     let row = stack(.horizontal, 12, views, align: .center)
     row.isLayoutMarginsRelativeArrangement = true
     row.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 0, trailing: 10)
-    row.backgroundColor = Ink.text.withAlphaComponent(0.06)
-    row.layer.cornerRadius = 6
+    row.backgroundColor = .secondarySystemBackground
+    row.layer.cornerRadius = 10
+    row.layer.cornerCurve = .continuous
     row.clipsToBounds = true
     let press = Press(row) { [weak desk] in desk?.go(.item(item)) }
     press.depth = 0.97
@@ -824,33 +610,6 @@ private final class Round: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.cornerRadius = bounds.width / 2
-    }
-}
-
-/// The green button on the card playing.
-private final class PlayMark: UIButton {
-    private weak var player: Player?
-    init(_ player: Player) {
-        self.player = player
-        super.init(frame: .zero)
-        var c = UIButton.Configuration.filled()
-        c.cornerStyle = .capsule
-        c.baseForegroundColor = onAccent
-        c.contentInsets = .zero
-        configuration = c
-        fix(self, 46, 46)
-        layer.shadowOpacity = 0.35
-        layer.shadowRadius = 8
-        layer.shadowOffset = CGSize(width: 0, height: 6)
-        addAction(UIAction { [weak self] _ in self?.player?.togglePlay() }, for: .touchUpInside)
-        NotificationCenter.default.addObserver(self, selector: #selector(update), name: .playback, object: nil)
-        update()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    @objc private func update() {
-        let playing = player?.isPlaying ?? false
-        configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .bold))
-        accessibilityLabel = playing ? "暂停" : "播放"
     }
 }
 

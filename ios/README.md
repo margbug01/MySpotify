@@ -11,21 +11,16 @@ It builds for iOS 16 and later. From iOS 26 the folding bottom bar is the system
 
 ## iPad
 
-A pad is laid out as the desktop app is (`Pad.swift`, with the desktop's colors and Spotify's green for its accent). The window's size picks the layout, not the device, so it follows rotation and window resizing.
+A window at least 600pt wide and 500pt tall gets the pad's layout; anything smaller gets the phone's, tabs and all. It is made of the system's own pieces (`Pad.swift`), so from iOS 26 the side bar, the bar buttons and the search field are Liquid Glass without any drawing of ours.
 
-| Window | Layout |
-| --- | --- |
-| under 600pt wide, or under 500pt high (a phone held sideways) | the phone's screens |
-| 600 to 999pt | back and forward on top, the player along the foot, the side bar in a drawer |
-| 1000pt and up | the same, with the side bar beside the page |
-
-- The side bar has the search field, the five pages, the listener's playlists, what they saved, the artists they follow and the account row.
-- Held sideways and at least 900pt wide, the full player puts lyrics or the queue beside the cover, and the controls do not tuck away. An album, playlist or artist held sideways keeps its cover and buttons on the left.
-- A page open on the pad opens in the nearest of the phone's tabs when the window narrows, and back again.
+- A `UISplitViewController`: the side bar stays beside the page from 1000pt, and slides over it below that. It holds home, search, recently played, albums, artists and the playlists.
+- The system's navigation bar and back button. A page's large title, search with `UISearchController`, the account button on the pages the side bar leads to.
+- The phone's mini player, floating on glass at the foot of the page. The player grows out of it.
+- An album or playlist held sideways keeps its cover and buttons on the left while the tracks scroll. Its buttons are icons alone, on the phone too: keep, play, shuffle.
 
 ```sh
-SCREENS="home daily charts browse recent search album playlist liked artist drawer playing lyrics queue" DEV=<pad udid> OUT=shots-ipad ./shoot.sh
-# turn the simulator, then run it again for landscape
+DEV='iPad Pro 11-inch (M5)' OUT=shots-ipad SCREENS='home search results album liked artist drawer' ./shoot.sh
+# turn the simulator, then run it again
 xcrun devicectl device orientation set --device <udid> landscapeLeft
 ```
 

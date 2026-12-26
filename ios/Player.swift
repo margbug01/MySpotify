@@ -72,9 +72,11 @@ final class Root: UIViewController {
         dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         player.view.isHidden = true
         player.root = self
-        tabs.mini.open = { [weak self] in self?.player.show() }
-        tabs.mini.toggle = { [weak self] in self?.player.togglePlay() }
-        tabs.mini.forward = { [weak self] in self?.player.skip(1) }
+        for mini in [tabs.mini, desk.mini] {
+            mini.open = { [weak self] in self?.player.show() }
+            mini.toggle = { [weak self] in self?.player.togglePlay() }
+            mini.forward = { [weak self] in self?.player.skip(1) }
+        }
         player.start()
     }
 
@@ -91,7 +93,7 @@ final class Root: UIViewController {
         if now != wide {
             wide = now
             if now {
-                if phonePage != handed { desk.go(phonePage) }
+                if phonePage != handed { desk.show(phonePage) }
             } else {
                 handToPhone(desk.route)
             }
@@ -106,8 +108,8 @@ final class Root: UIViewController {
     private var phonePage: Route {
         let i = tabs.selectedIndex
         guard tabs.pages.indices.contains(i) else { return .home }
-        if let page = tabs.pages[i].topViewController as? Album { return page.item == dailyItem ? .daily : .item(page.item) }
-        return [Route.home, .recent, .browse][i]
+        if let page = tabs.pages[i].topViewController as? Album { return .item(page.item) }
+        return [Route.home, .recent, .search][i]
     }
 
     /// Opens on the phone what the desk showed, as near as its three tabs have it.
@@ -118,10 +120,9 @@ final class Root: UIViewController {
             tabs.select(i)
         }
         switch route {
-        case .home, .charts: select(0)
+        case .home: select(0)
         case .recent, .list: select(1)
-        case .browse, .search: select(2)
-        case .daily: select(1, dailyItem)
+        case .search: select(2)
         case .item(let item): select(1, item)
         }
         handed = phonePage
@@ -151,7 +152,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private var grabTop: NSLayoutConstraint!, controlsBottom: NSLayoutConstraint!, cap: NSLayoutConstraint!
     private var laid = CGSize.zero
     private(set) var isPlaying = true
-    private(set) var liked = true, shuffle = true, repeating = false
+    private(set) var shuffle = true
+    private var liked = true, repeating = false
     private var index = 0
     private var progress: CGFloat = 0
     private var miniFrame = CGRect.zero, miniArtFrame = CGRect.zero, miniRadius: CGFloat = 0
@@ -197,7 +199,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
     private var built = false
-    private(set) var seconds: CGFloat = 76
+    private var seconds: CGFloat = 76
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -375,17 +377,15 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         applyMode()
     }
 
-    /// Where the mini player on screen is, the phone's or the pad's bar: it moves with the window.
+    /// Where the mini player on screen is, the phone's or the pad's: it moves with the window.
     private func measure() {
         root.shell.transform = .identity
         root.view.layoutIfNeeded()
         let art: UIView
         if root.wide {
-            let bar = root.desk.bar
-            bar.layoutIfNeeded()
-            art = bar.art
-            miniFrame = bar.convert(bar.bounds, to: view)
-            miniRadius = 0
+            art = root.desk.mini.art
+            miniFrame = root.desk.dock.convert(root.desk.dock.bounds, to: view)
+            miniRadius = miniFrame.height / 2
         } else {
             let mini = root.tabs.mini
             mini.superview?.layoutIfNeeded()
@@ -399,7 +399,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     /// The mini player's cover is away while the player has it.
     private func showArt(_ shown: Bool) {
-        for art in [root.tabs.mini.art, root.desk.bar.art] { art.alpha = shown ? 1 : 0 }
+        for art in [root.tabs.mini.art, root.desk.mini.art] { art.alpha = shown ? 1 : 0 }
     }
 
     // Rotated or resized while open.
@@ -412,9 +412,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         lyrics.running = shown == .lyrics && isPlaying
     }
 
-    var song: Song { queue[index] }
+    private var song: Song { queue[index] }
     /// The song's length in seconds.
-    var length: CGFloat { song.time.split(separator: ":").reduce(0) { $0 * 60 + CGFloat(Int($1)!) } }
+    private var length: CGFloat { song.time.split(separator: ":").reduce(0) { $0 * 60 + CGFloat(Int($1)!) } }
 
     private func load() {
         art.image = UIImage(named: song.cover)
@@ -458,6 +458,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     /// Tells the mini player and the pad what plays now.
     private func changed() {
         root.tabs.mini.show(song, playing: isPlaying)
+        root.desk.mini.show(song, playing: isPlaying)
         NotificationCenter.default.post(name: .playback, object: self)
     }
 
@@ -532,7 +533,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
                 view.isHidden = true
                 root.playerShown = false
                 showArt(true)
-                bounce(root.wide ? root.desk.bar.art : root.tabs.mini.art)
+                bounce(root.wide ? root.desk.mini.art : root.tabs.mini.art)
             }
             lyrics.running = target == 1 && shown == .lyrics && isPlaying
         }
@@ -596,7 +597,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             seconds = 0
             if built { load() }
             changed()
-            if !root.wide { bounce(root.tabs.mini.art) }
+            bounce(root.wide ? root.desk.mini.art : root.tabs.mini.art)
             return
         }
         let old = UIImageView(image: art.image)
@@ -624,13 +625,10 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         } done: { old.removeFromSuperview() }
     }
 
-    func seek(to fraction: CGFloat) {
-        seconds = fraction * length
-        if built { time() }
-        NotificationCenter.default.post(name: .playback, object: self)
+    @objc private func slid() {
+        seconds = CGFloat(slider.value) * length
+        time()
     }
-
-    @objc private func slid() { seek(to: CGFloat(slider.value)) }
 
     func like() {
         liked.toggle()
@@ -638,7 +636,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         changed()
     }
 
-    /// Shuffle and repeat, from the queue's header or the pad's bar.
+    /// Shuffle and repeat, from the queue's header or an album's button.
     func flip(_ name: String) {
         if name == "shuffle" { shuffle.toggle() } else if name == "repeat" { repeating.toggle() }
         toggles[name]?.flip()
@@ -689,8 +687,10 @@ final class Toggle: UIControl {
         return g
     }()
 
-    init(_ name: String, _ pt: CGFloat, off: String? = nil, on: Bool = false, dot hasDot: Bool = true) {
-        self.name = name; offName = off ?? name; self.pt = pt; self.on = on; self.hasDot = hasDot
+    private let idle: UIColor
+    /// `idle` is the colour while off: the dim white suits the player, a light page needs its own.
+    init(_ name: String, _ pt: CGFloat, off: String? = nil, on: Bool = false, dot hasDot: Bool = true, idle: UIColor = UIColor(white: 1, alpha: 0.6)) {
+        self.name = name; offName = off ?? name; self.pt = pt; self.on = on; self.hasDot = hasDot; self.idle = idle
         image = symbol(on ? name : off ?? name, pt, .white)
         super.init(frame: .zero)
         fix(self, 40, 44)
@@ -711,7 +711,7 @@ final class Toggle: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     private func paint() {
-        image.tintColor = on ? accent : UIColor(white: 1, alpha: 0.6)
+        image.tintColor = on ? accent : idle
         dot.alpha = on && hasDot ? 1 : 0
         dot.transform = on ? .identity : CGAffineTransform(scaleX: 0.1, y: 0.1)
     }

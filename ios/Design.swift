@@ -150,9 +150,9 @@ func grid(_ cells: [UIView], spacing: CGFloat) -> UIView {
     return pad(stack(.vertical, spacing, rows))
 }
 
-func trackRow(_ s: Song, number: Int? = nil, showCover: Bool = true, current: Bool = false, trailing: String = "ellipsis", onDark: Bool = false, pad wide: Bool = false) -> UIView {
-    let main: UIColor = onDark ? .white : wide ? Ink.text : .label
-    let dim: UIColor = onDark ? UIColor(white: 1, alpha: 0.6) : wide ? Ink.muted : .secondaryLabel
+func trackRow(_ s: Song, number: Int? = nil, showCover: Bool = true, current: Bool = false, trailing: String = "ellipsis", onDark: Bool = false) -> UIView {
+    let main: UIColor = onDark ? .white : .label
+    let dim: UIColor = onDark ? UIColor(white: 1, alpha: 0.6) : .secondaryLabel
     var views: [UIView] = []
     if let number {
         let n: UIView = current ? symbol("waveform", 15, accent) : label("\(number)", 15, .regular, dim)
@@ -194,6 +194,30 @@ func icon(_ name: String, _ pt: CGFloat, _ color: UIColor, on: Bool = false) -> 
     dot.centerXAnchor.constraint(equalTo: b.centerXAnchor).isActive = true
     dot.bottomAnchor.constraint(equalTo: b.bottomAnchor, constant: -3).isActive = true
     return b
+}
+
+/// The green round play button: glass from iOS 26.
+func playButton(_ side: CGFloat) -> UIButton {
+    var c = UIButton.Configuration.filled()
+    if #available(iOS 26.0, *) { c = .prominentGlass() }
+    c.cornerStyle = .capsule
+    c.baseBackgroundColor = accent
+    c.baseForegroundColor = onAccent
+    c.contentInsets = .zero
+    let b = UIButton(configuration: c)
+    fix(b, side, side)
+    return b
+}
+
+/// A bar that is not there at the top of a page and is the page's own colour once it scrolls: no haze.
+func solidWhenScrolled(_ item: UINavigationItem) {
+    let clear = UINavigationBarAppearance(), solid = UINavigationBarAppearance()
+    clear.configureWithTransparentBackground()
+    solid.configureWithOpaqueBackground()
+    solid.shadowColor = .clear
+    item.scrollEdgeAppearance = clear
+    item.standardAppearance = solid
+    item.compactAppearance = solid
 }
 
 func header(_ title: String, _ trailing: UIView) -> UIView {
@@ -393,8 +417,8 @@ final class Search: Page {
 
 // MARK: - Album
 
-/// An album, a playlist or an artist. A phone's page sits under the system's bar; a pad's has no bar of
-/// its own, and held sideways keeps the cover and buttons on the left while only the tracks scroll.
+/// An album, a playlist or an artist, under the system's bar. A pad held sideways keeps the cover and
+/// buttons on the left while only the tracks scroll.
 final class Album: Page {
     let item: Item
     private let desk: Desk?
@@ -403,8 +427,11 @@ final class Album: Page {
     private var artSide: NSLayoutConstraint!
     private var head = UIStackView()
     private var beside = false
-    private let dock = UIButton()
+    private let dock = playButton(54)
     private var docked = false
+    private let shuffle = Toggle("shuffle", 24, on: true, idle: .secondaryLabel)
+    private let play = playButton(68)
+    private var player: Player? { (view.window?.rootViewController as? Root)?.player }
     init(_ item: Item = thisAlbum, on desk: Desk? = nil) {
         self.item = item; self.desk = desk
         super.init(nibName: nil, bundle: nil)
@@ -419,9 +446,19 @@ final class Album: Page {
         }
     }
     private lazy var barTitle = label(item.name, 16, .semibold)
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        if wide { navigationController?.setNavigationBarHidden(true, animated: false) }
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        sync()
+    }
+    /// The buttons say what the player is doing.
+    @objc private func sync() {
+        guard let player else { return }
+        shuffle.set(player.shuffle)
+        let playing = item == thisAlbum && player.isPlaying
+        for (button, pt) in [(play, 26.0), (dock, 20.0)] {
+            button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))
+            button.accessibilityLabel = playing ? "暂停" : "播放"
+        }
     }
     override func scrollViewDidScroll(_ s: UIScrollView) {
         super.scrollViewDidScroll(s)
@@ -432,7 +469,7 @@ final class Album: Page {
         art.transform = CGAffineTransform(translationX: 0, y: y < 0 ? y / 2 : 116 * (1 - scale)).scaledBy(x: scale, y: scale)
         art.alpha = 1 - p
         barTitle.alpha = min(1, max(0, (y - 230) / 40))
-        // A pad's page has no system bar to measure by: its buttons are gone once the head is.
+        // Once the big button has gone under the bar, a small one takes its place.
         float(!beside && y > (wide ? max(head.frame.maxY, 330) - 20 : 330))
     }
 
@@ -440,12 +477,14 @@ final class Album: Page {
         super.viewDidLayoutSubviews()
         guard wide else { return }
         let window = view.window?.bounds.size ?? view.bounds.size
-        let now = window.width > window.height && view.bounds.width >= 700
+        // The side bar may lie over the page: what is left of it is the safe area.
+        let safe = view.safeAreaInsets, width = view.bounds.width - safe.left - safe.right
+        let now = window.width > window.height && width >= 700
         if now != beside { place(beside: now) }
-        artSide.constant = beside ? min(280, view.bounds.height - 220) : 232
+        artSide.constant = beside ? min(280, view.bounds.height - 320) : 232
         if item.kind == .artist { art.layer.cornerRadius = artSide.constant / 2 }
         let left: CGFloat = beside ? 340 : 0
-        scroll.frame = CGRect(x: left, y: 0, width: view.bounds.width - left, height: view.bounds.height)
+        scroll.frame = CGRect(x: safe.left + left, y: 0, width: width - left, height: view.bounds.height)
     }
 
     private func place(beside new: Bool) {
@@ -454,8 +493,8 @@ final class Album: Page {
         if beside {
             view.addSubview(head)
             NSLayoutConstraint.activate([
-                head.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
-                head.leadingAnchor.constraint(equalTo: view.leadingAnchor), head.widthAnchor.constraint(equalToConstant: 340),
+                head.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+                head.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), head.widthAnchor.constraint(equalToConstant: 340),
             ])
         } else {
             content.insertArrangedSubview(head, at: 0)
@@ -473,33 +512,25 @@ final class Album: Page {
             return Song(title: song.title, artist: song.artist, cover: item.kind == .album ? item.cover : covers[(i + start) % covers.count], time: song.time)
         }
     }
-    /// A phone's page lives under the system's bar, its title showing there once the cover has gone.
+    /// The page lives under the system's bar, its title showing there once the cover has gone.
     private func dressBar() {
+        // The bar resets the alpha of its title view, so the label that fades sits inside one.
         barTitle.alpha = 0
-        navigationItem.titleView = barTitle
-        let clear = UINavigationBarAppearance(), solid = UINavigationBarAppearance()
-        clear.configureWithTransparentBackground()
-        solid.configureWithOpaqueBackground()
-        solid.shadowColor = .clear
-        navigationItem.scrollEdgeAppearance = clear
-        navigationItem.standardAppearance = solid
-        navigationItem.compactAppearance = solid
+        let title = UIStackView(arrangedSubviews: [barTitle])
+        navigationItem.titleView = title
+        solidWhenScrolled(navigationItem)
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: [UIAction(title: "分享") { _ in }]))
-        // The cover sits between the bar's two buttons instead of under them.
-        additionalSafeAreaInsets.top = -(navigationController?.navigationBar.frame.height ?? 44)
+        // On a phone the cover sits between the bar's two buttons instead of under them.
+        if !wide { additionalSafeAreaInsets.top = -(navigationController?.navigationBar.frame.height ?? 44) }
     }
 
     override func build() {
         scroll.delegate = self
-        let text: UIColor = wide ? Ink.text : .label, dim: UIColor = wide ? Ink.muted : .secondaryLabel
-        if wide {
-            view.backgroundColor = Ink.bg
-            // The frame is set by hand, to leave the left column free.
-            scroll.autoresizingMask = []
-        } else {
-            dressBar()
-        }
+        // A pad's frame is set by hand, to leave the left column free.
+        if wide { scroll.autoresizingMask = [] }
+        dressBar()
+        NotificationCenter.default.addObserver(self, selector: #selector(sync), name: .playback, object: nil)
         art = cover(item.cover, nil, radius: 12)
         artSide = art.widthAnchor.constraint(equalToConstant: 232)
         artSide.isActive = true
@@ -511,29 +542,18 @@ final class Album: Page {
         case .artist: ("艺人", "241 万位月听众")
         }
         let by = label(who, 19, .medium, accent)
-        let header = stack(.vertical, 4, [art, label(item.name, 23, .bold, text), by, label(what, 12, .medium, dim)], align: .center)
+        let header = stack(.vertical, 4, [art, label(item.name, 23, .bold), by, label(what, 12, .medium, .secondaryLabel)], align: .center)
         header.setCustomSpacing(18, after: art)
-        var main = UIButton.Configuration.filled(); main.cornerStyle = .capsule; main.buttonSize = .large; main.baseForegroundColor = onAccent
-        var alt = UIButton.Configuration.gray(); alt.cornerStyle = .capsule; alt.buttonSize = .large; alt.baseForegroundColor = accent
-        // Tight at the sides, so that both titles keep to one line in the narrow left column.
-        for side in [\UIButton.Configuration.contentInsets.leading, \.contentInsets.trailing] { main[keyPath: side] = 8; alt[keyPath: side] = 8 }
-        let both = stack(.horizontal, 12, [button(main, "播放", "play.fill"), button(alt, "随机播放", "shuffle")])
-        both.distribution = .fillEqually
-        let saved = icon("checkmark.circle.fill", 28, accent)
-        let buttons = stack(.horizontal, 12, [both, saved], align: .center)
-        // As wide as the page on a phone, no wider than this on a larger screen.
-        let row = stack(.vertical, 0, [buttons], align: .center)
-        let full = buttons.widthAnchor.constraint(equalTo: row.widthAnchor)
-        full.priority = .defaultHigh
-        full.isActive = true
-        if wide { buttons.widthAnchor.constraint(lessThanOrEqualToConstant: 440).isActive = true }
+        // Icons alone: keep, play, shuffle.
+        let saved = Toggle("checkmark.circle.fill", 26, off: "plus.circle", on: true, dot: false, idle: .secondaryLabel)
+        saved.accessibilityLabel = "收藏"
+        shuffle.accessibilityLabel = "随机播放"
+        shuffle.tap = { [weak self] in self?.player?.flip("shuffle") }
+        play.addAction(UIAction { [weak self] _ in self?.player?.togglePlay() }, for: .touchUpInside)
+        let row = stack(.vertical, 0, [stack(.horizontal, 36, [saved, play, shuffle], align: .center)], align: .center)
         head = stack(.vertical, 14, [pad(header), pad(row)])
         add(head)
-        var c = UIButton.Configuration.filled()
-        c.cornerStyle = .capsule
-        c.baseForegroundColor = onAccent
-        c.image = UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .bold))
-        dock.configuration = c
+        dock.addAction(UIAction { [weak self] _ in self?.player?.togglePlay() }, for: .touchUpInside)
         dock.alpha = 0
         dock.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
         dock.layer.shadowOpacity = 0.25
@@ -541,14 +561,13 @@ final class Album: Page {
         dock.layer.shadowOffset = CGSize(width: 0, height: 4)
         dock.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(dock)
-        fix(dock, 54, 54)
         NSLayoutConstraint.activate([
             dock.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            // Just under the bar. The phone's safe area was pulled up beneath it, hence the offset.
+            // Just under the bar. A phone's safe area was pulled up beneath it, hence the offset.
             dock.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: wide ? 8 : 62),
         ])
         add(stack(.vertical, 0, songs.enumerated().map { i, song in
-            let p = Press(trackRow(song, number: item.kind == .album ? i + 1 : nil, showCover: item.kind != .album, current: song.title == playing.title, pad: wide))
+            let p = Press(trackRow(song, number: item.kind == .album ? i + 1 : nil, showCover: item.kind != .album, current: song.title == playing.title))
             p.depth = 0.97
             return p
         }))

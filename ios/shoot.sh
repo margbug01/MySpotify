@@ -62,7 +62,7 @@ shoot() { # name screen dark [scrolled]
     sleep 3
     xcrun simctl io "$DEV" screenshot "$OUT/$1.png" >/dev/null 2>&1
 }
-# A pad has pages of its own: SCREENS="home daily charts browse recent search album playlist liked artist drawer"
+# A pad has pages of its own: SCREENS="home recent search results album playlist liked artist drawer"
 for s in ${SCREENS:-home library search album playing lyrics queue menu}; do shoot "$s" "$s" 0; done
 shoot home-dark home 1
 shoot album-dark album 1
