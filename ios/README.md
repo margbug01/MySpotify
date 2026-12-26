@@ -11,28 +11,27 @@ It builds for iOS 16 and later. From iOS 26 the folding bottom bar is the system
 
 ## iPad
 
-The window's width picks the layout, not the device, so it follows rotation and window resizing; the open page and the playing song stay.
+A pad is laid out as the desktop app is (`Pad.swift`, with the desktop's colors and Spotify's green for its accent). The window's size picks the layout, not the device, so it follows rotation and window resizing.
 
-| Width | Navigation |
+| Window | Layout |
 | --- | --- |
-| under 600pt | the phone's: folding bottom bar with the mini player |
-| 600 to 999pt | a rail of icons, a play bar that stays |
-| 1000pt and up | a side bar with the playlists, the same play bar |
+| under 600pt wide, or under 500pt high (a phone held sideways) | the phone's screens |
+| 600 to 999pt | back and forward on top, the player along the foot, the side bar in a drawer |
+| 1000pt and up | the same, with the side bar beside the page |
 
-- Held sideways and at least 900pt wide, the player puts the cover and controls on the left and lyrics or the queue on the right. The controls do not tuck away there.
-- An album or playlist held sideways keeps its cover and buttons on the left; only the tracks scroll.
-- Grids and shelves add columns as the window widens, with cards of 170pt or more.
-
-The iPhone stays portrait. The side bar is our own (`SideBar` in `Bar.swift`), the same on every iOS version.
+- The side bar has the search field, the five pages, the listener's playlists, what they saved, the artists they follow and the account row.
+- Held sideways and at least 900pt wide, the full player puts lyrics or the queue beside the cover, and the controls do not tuck away. An album, playlist or artist held sideways keeps its cover and buttons on the left.
+- A page open on the pad opens in the nearest of the phone's tabs when the window narrows, and back again.
 
 ```sh
-DEV='iPad Pro 11-inch (M5)' OUT=shots-ipad ./shoot.sh
+SCREENS="home daily charts browse recent search album playlist liked artist drawer playing lyrics queue" DEV=<pad udid> OUT=shots-ipad ./shoot.sh
 # turn the simulator, then run it again for landscape
 xcrun devicectl device orientation set --device <udid> landscapeLeft
 ```
 
 Not verified yet:
 
-- It has only run on the iOS 27 simulator, on an iPhone 17 and an iPad Pro 11-inch. The pre-26 bar was tried there by launching with `-legacy 1`, not on iOS 16 itself.
+- It has only run on the iOS 27 simulator, on an iPhone 17 and 11-inch iPad Pros. The pre-26 bar was tried there by launching with `-legacy 1`, not on iOS 16 itself.
 - The iPad layout has not run on a real iPad, or in the simulator at the sizes of the mini and the 13-inch.
+- Pinyin typed into the pad's search field searches once it is committed.
 - Playback. The app is meant to decrypt FairPlay in a `WKWebView`, as the macOS app does; whether that keeps playing, and moves to the next song, with the screen locked needs testing on a phone first.
