@@ -1,0 +1,56 @@
+#!/bin/sh
+# Build the design prototype, run it in the simulator and save one PNG per screen into shots/.
+set -e
+cd "$(dirname "$0")"
+DEV=${DEV:-iPhone 17} # a simulator name or UDID; DEV and OUT pick another
+OUT=${OUT:-shots}
+APP="${TMPDIR:-/tmp}/myspotify-design/Design.app"
+mkdir -p "$APP" "$OUT"
+# The covers are cut out of the website's screenshots, so no artwork is kept here.
+crop() { # name screenshot x y side
+    sips --cropOffset "$4" "$3" -c "$5" "$5" "../docs/screenshots/$2.webp" -s format png --out "$APP/$1.png" >/dev/null
+}
+crop wgo album 328 105 234
+crop duo search 342 558 192
+crop stranger search 558 568 191
+crop admit search 774 568 191
+crop canto search 989 568 191
+crop question search 1204 569 191
+crop sun search 557 239 192
+crop tao search 773 239 192
+crop eason search 342 239 192
+xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios16.0-simulator Design.swift Motion.swift Player.swift Bar.swift -o "$APP/Design"
+cat > "$APP/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.margbug.vinyl.design</string>
+<key>CFBundleExecutable</key><string>Design</string>
+<key>CFBundleName</key><string>MySpotify</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>UILaunchScreen</key><dict/>
+</dict></plist>
+EOF
+codesign -s - -f "$APP"
+xcrun simctl bootstatus "$DEV" -b >/dev/null
+xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100
+xcrun simctl install "$DEV" "$APP"
+shoot() { # name screen dark [scrolled]
+    xcrun simctl terminate "$DEV" dev.margbug.vinyl.design 2>/dev/null || true
+    xcrun simctl launch "$DEV" dev.margbug.vinyl.design -screen "$2" -dark "$3" -scrolled "${4:-0}" -AppleLanguages '(zh-Hans)' >/dev/null
+    sleep 3
+    xcrun simctl io "$DEV" screenshot "$OUT/$1.png" >/dev/null 2>&1
+}
+for s in home library search album playing lyrics queue menu; do shoot "$s" "$s" 0; done
+shoot home-dark home 1
+shoot album-dark album 1
+shoot home-scrolled home 0 1
+shoot album-scrolled album 0 1
+# The pre-26 mini player, forced on this system.
+xcrun simctl terminate "$DEV" dev.margbug.vinyl.design 2>/dev/null || true
+xcrun simctl launch "$DEV" dev.margbug.vinyl.design -screen library -legacy 1 -AppleLanguages '(zh-Hans)' >/dev/null
+sleep 3
+xcrun simctl io "$DEV" screenshot "$OUT/legacy-bar.png" >/dev/null 2>&1
