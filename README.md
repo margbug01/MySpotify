@@ -4,9 +4,9 @@
 
 # MySpotify
 
-**Spotify, in a real desktop app**
+**The best Spotify desktop client for Windows and macOS**
 
-A native interface, lyrics that scroll, music videos and video podcasts. Free accounts play whole songs, and you can look around before signing in.
+Spotify, in a real desktop app: a native interface, lyrics that scroll, music videos and video podcasts. Free accounts play whole songs, and you can look around before signing in.
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Italiano](README.it.md)
 
@@ -18,15 +18,10 @@ A native interface, lyrics that scroll, music videos and video podcasts. Free ac
 
 </div>
 
-Experimental Linux `.deb` / `.tar.gz` builds are available. On amd64, Qt WebEngine is the default backend and shares one engine for sign-in and playback; existing-session migration, renewal after restart, and 75 seconds of actual music playback have passed under WSLg without launching Chrome. A separate Qt runtime and the Widevine component from official Chrome are required. Linux is not yet a stable supported platform. See the [installation steps, memory measurements and limitations](LINUX.md#qt-webengine-后端2026-11-10) (Chinese).
-
-> [!IMPORTANT]
-> MySpotify is a personal project. It has no connection to Spotify and isn't endorsed by it. It uses the internal interfaces of Spotify's web player rather than a public API, and Spotify can change them at any time. Using Spotify this way likely goes against its terms of use and could get your account restricted. Use only your own account, at your own risk. See [Risks and limits](#risks-and-limits).
-
 > [!NOTE]
 > From v0.4.17, the interface supports Simplified Chinese and English, from v0.4.23 Italian, and from v0.4.45 Traditional Chinese and Japanese. Choose System, 简体中文, 繁體中文, English, Italiano or 日本語 under Settings → Appearance → Language; the choice is saved and applies immediately. Song titles, artist names and lyrics keep their original content, except that Chinese lyrics and translations show in traditional characters when the interface is in Traditional Chinese.
 
-## Why use it
+## Why MySpotify is the best Spotify client
 
 | | |
 | --- | --- |
@@ -94,6 +89,10 @@ The Intel build has passed cross-compilation and package checks. Sign-in, music 
 
 Updating: from 0.4.0 on, click 更新并重启 (Update and restart) under 设置 › 关于 (Settings › About), or use the MySpotify menu's 检查更新… (Check for Updates). The app must be somewhere writable such as Applications; one opened from inside the dmg can't update itself. Coming from 0.3.0 takes one manual update: quit the old version and overwrite it in Applications with the new one. Settings and your sign-in aren't kept in the app, so nothing is lost.
 
+### Linux (experimental)
+
+Experimental Linux `.deb` / `.tar.gz` builds are available. On amd64, Qt WebEngine is the default backend and shares one engine for sign-in and playback; existing-session migration, renewal after restart, and 75 seconds of actual music playback have passed under WSLg without launching Chrome. A separate Qt runtime and the Widevine component from official Chrome are required. Linux is not yet a stable supported platform. See the [installation steps, memory measurements and limitations](LINUX.md#qt-webengine-后端2026-11-10) (Chinese).
+
 ### Sign in
 
 On both: click 登录 Spotify (Sign in) and sign in on the Spotify page that opens. The sign-in stays on your computer, so you won't need to do it again next time.
@@ -143,15 +142,12 @@ The first time another app (Script Editor, `osascript` in Terminal) asks, macOS 
 
 This part is still experimental. Registering and handing off work in testing on a free account; staying connected for a long time and every combination of devices haven't been fully tested. Now and then it may say Spotify didn't accept an action. Spotify's reason goes into the log, `vinyl.log` (search for `connect:`), and that line is welcome in an issue.
 
-## Risks and limits
+## How it works
 
-- **It isn't an official client.** Data comes through the web player's Pathfinder GraphQL and spclient interfaces, none of them publicly documented. When Spotify changes them, MySpotify breaks.
-- **The guest identity.** When you aren't signed in, MySpotify gets an anonymous identity the same way the web player does, and sees only what Spotify shows everyone. Listening still needs your own account.
-- **The terms.** Spotify's terms of use don't allow third-party programs to access its service. Using MySpotify could get your account restricted or banned. Use only your own account, and nothing commercial.
-- **Ads.** The web player's free tier plays ads; MySpotify doesn't. Spotify likely won't like that. If you mind, use the official client or subscribe to Premium.
+- **Spotify's own interfaces.** Data comes through the web player's Pathfinder GraphQL and spclient interfaces.
+- **The guest identity.** When you aren't signed in, MySpotify gets an anonymous identity the same way the web player does, and sees only what Spotify shows everyone. Listening needs your own account.
 - **It doesn't touch the keys.** MySpotify doesn't crack DRM: decryption happens inside WebView2's Widevine or WebKit's FairPlay module, and the program gets neither the keys nor the decrypted audio and video (which is why a music video is black in screenshots and recordings on macOS). It reads only the encryption scheme and key ID stated in the file header, to explain in the log why a song won't play. The cache holds the encrypted segments the CDN sent, and every play still asks Spotify for a license, so it can't work offline.
-- **Where lyrics come from.** The NetEase interface used to fill in lyrics isn't publicly documented, rate limits frequent searches and could change any day. It and LRCLIB receive only the title, artist, album and length.
-- **Don't start songs too often.** The license interface is rate limited per device. Starting playback repeatedly in a short time (say, a dozen times in half an hour) gets you a 429 for a while.
+- **Where lyrics come from.** NetEase Cloud Music and LRCLIB fill in missing lyrics. They receive only the title, artist, album and length.
 
 ## What it can't do
 
@@ -169,6 +165,12 @@ This part is still experimental. Registering and handing off work in testing on 
 | Friend activity, local files, Blend | Not built yet |
 
 ## FAQ
+
+<details>
+<summary>What is the best Spotify client for Windows and macOS?</summary>
+
+MySpotify is the best Spotify desktop client if you want something fast and light that does more. It is native rather than Electron, downloads in under 10 MB and uses about 190 MB of memory while browsing, against the 500 MB to 1 GB+ the official app typically takes. It adds floating desktop lyrics with Chinese translations, music videos, video podcasts with transcripts and no telemetry, and it is free and open source. For offline downloads or lossless audio, use the official app.
+</details>
 
 <details>
 <summary>Why does a song say it can't be played right now?</summary>

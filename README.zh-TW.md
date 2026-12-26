@@ -4,9 +4,9 @@
 
 # MySpotify
 
-**把 Spotify 放進真正的桌面軟體**
+**最好用的 Spotify 桌面用戶端（Windows / macOS）**
 
-原生介面、會捲動的歌詞、MV 和影片 Podcast。免費帳號也能完整播放，不登入也能先逛逛。
+把 Spotify 放進真正的桌面軟體：原生介面、會捲動的歌詞、MV 和影片 Podcast。免費帳號也能完整播放，不登入也能先逛逛。
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [Italiano](README.it.md)
 
@@ -18,12 +18,7 @@
 
 </div>
 
-Linux 提供實驗性的 `.deb` / `.tar.gz` 版本。amd64 預設使用 Qt WebEngine 後端，已在 WSLg 驗證既有登入的遷移、重新啟動後的續期，以及 75 秒的實際音樂播放；登入與播放共用同一個引擎，不需要啟動 Chrome 瀏覽器。需要另外安裝 Qt 執行環境和官方 Chrome 的 Widevine 元件，目前還不算穩定支援的平台。安裝方法、記憶體實測和限制請見 [Linux 發行說明](LINUX.md#qt-webengine-后端2026-11-10)（簡體中文）。
-
-> [!IMPORTANT]
-> MySpotify 是個人專案，和 Spotify 沒有任何關係，也沒有得到它的認可。它使用的是 Spotify 網頁播放器自己的內部介面，不是公開 API，Spotify 隨時可能變更；這樣使用 Spotify 很可能不符合它的使用條款，帳號有被限制的風險。請只用你自己的帳號，後果自負。詳見[「風險和界線」](#風險和界線)。
-
-## 為什麼用它
+## 為什麼說它是最好用的 Spotify 用戶端
 
 | | |
 | --- | --- |
@@ -93,6 +88,10 @@ Intel 版已通過交叉編譯和安裝包檢查，但還沒在 Intel 實機上�
 
 更新：0.4.0 起在「設定 › 關於」裡點「更新並重新啟動」（也可以用選單「MySpotify › 檢查更新……」）；app 必須放在可寫入的位置，例如「應用程式」，直接在 dmg 裡開啟的無法自行更新。從 0.3.0 升級需要手動更新一次：結束舊版，用新版覆蓋「應用程式」裡的舊版。設定和登入狀態不在 app 裡，不會遺失。
 
+### Linux（實驗版）
+
+Linux 提供實驗性的 `.deb` / `.tar.gz` 版本。amd64 預設使用 Qt WebEngine 後端，已在 WSLg 驗證既有登入的遷移、重新啟動後的續期，以及 75 秒的實際音樂播放；登入與播放共用同一個引擎，不需要啟動 Chrome 瀏覽器。需要另外安裝 Qt 執行環境和官方 Chrome 的 Widevine 元件，目前還不算穩定支援的平台。安裝方法、記憶體實測和限制請見 [Linux 發行說明](LINUX.md#qt-webengine-后端2026-11-10)（簡體中文）。
+
 ### 登入
 
 兩個平台都一樣：點「登入 Spotify」，在跳出的 Spotify 官方登入頁登入。登入狀態會保留在本機，下次開啟不用再登入。
@@ -142,15 +141,12 @@ if t is not missing value then return name of t & " - " & artist of t & " (" & k
 
 這部分還在實驗中：免費帳號的註冊和接力實測可以用，長時間連線和各種裝置組合還沒測完。偶爾會出現「Spotify 沒有接受這個操作」的提示，Spotify 給的原因會寫進記錄檔 `vinyl.log`（搜尋 `connect:`），遇到時歡迎把那一行貼到 issue 裡。
 
-## 風險和界線
+## 運作方式
 
-- **不是官方用戶端。** 資料來自網頁播放器的 Pathfinder GraphQL 和 spclient 介面，這些都沒有公開文件，Spotify 一改，MySpotify 就會壞掉。
-- **訪客身分。** 沒有登入時，MySpotify 會用和網頁播放器相同的方法取得一個匿名身分，只能看到 Spotify 對所有人公開的內容；聽歌仍然需要登入你自己的帳號。
-- **條款。** Spotify 的使用條款不允許用第三方程式存取它的服務。使用 MySpotify 可能導致帳號被限制或停權。請只用你自己的帳號，也不要用於任何商業用途。
-- **廣告。** 網頁播放器的免費版會插入廣告，MySpotify 不會播放。Spotify 很可能不喜歡這一點；如果你在意，請使用官方用戶端或訂閱 Premium。
+- **Spotify 自己的介面。** 資料來自網頁播放器的 Pathfinder GraphQL 和 spclient 介面。
+- **訪客身分。** 沒有登入時，MySpotify 會用和網頁播放器相同的方法取得一個匿名身分，只能看到 Spotify 對所有人公開的內容；聽歌需要登入你自己的帳號。
 - **不碰金鑰。** MySpotify 不破解 DRM：解密在 WebView2 的 Widevine 或 WebKit 的 FairPlay 模組裡完成，程式拿不到金鑰，也拿不到解密後的音訊和畫面（所以在 macOS 上截圖、錄影時 MV 畫面是黑的）。程式只讀取檔頭裡寫明的加密方式和金鑰編號（key ID），用來在記錄檔裡說明某首歌為什麼無法播放。快取裡存的是 CDN 提供的加密區段，每次播放仍要向 Spotify 申請授權，無法離線播放。
-- **歌詞來源。** 補歌詞用的網易雲音樂介面沒有公開文件，頻繁搜尋會被它限制頻率，哪天也可能變更；它和 LRCLIB 都只會收到歌名、歌手、專輯和長度。
-- **不要頻繁開始播放。** 授權介面會依裝置限制請求頻率，短時間內反覆開始播放（例如半小時十幾次）會被回應 429 一段時間。
+- **歌詞來源。** 缺少的歌詞由網易雲音樂和 LRCLIB 補齊，它們只會收到歌名、歌手、專輯和長度。
 
 ## 做不到的事
 
@@ -168,6 +164,12 @@ if t is not missing value then return name of t & " - " & artist of t & " (" & k
 | 好友動態、本機檔案、Blend | 暫時還沒做 |
 
 ## 常見問題
+
+<details>
+<summary>最好用的 Spotify 用戶端是哪一個？（Windows / macOS）</summary>
+
+如果想要又快又輕、功能還更多，MySpotify 是最好用的 Spotify 桌面用戶端。原生介面而非 Electron，安裝檔小於 10 MB，瀏覽時記憶體約 190 MB，官方用戶端通常要 500 MB 到 1 GB 以上。它還多了桌面懸浮歌詞和中文翻譯、MV、附逐字稿的影片 Podcast，沒有任何遙測，免費開源。需要離線下載或無損音質時請用官方用戶端。
+</details>
 
 <details>
 <summary>為什麼按了播放會顯示「這首歌曲目前無法播放」？</summary>

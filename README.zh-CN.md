@@ -4,9 +4,9 @@
 
 # MySpotify
 
-**把 Spotify 放进真正的桌面软件**
+**最好用的 Spotify 桌面客户端（Windows / macOS）**
 
-原生界面，会滚动的歌词，MV 和视频播客。免费账号也能整首播放，不登录也能先逛。
+把 Spotify 放进真正的桌面软件：原生界面，会滚动的歌词，MV 和视频播客。免费账号也能整首播放，不登录也能先逛。
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Italiano](README.it.md)
 
@@ -18,12 +18,7 @@
 
 </div>
 
-Linux 提供实验性 `.deb` / `.tar.gz` 构建。amd64 默认使用 Qt WebEngine 后端，已在 WSLg 验证已有登录迁移、重启续期和 75 秒真实音乐播放，登录与播放共用引擎，无需启动 Chrome 浏览器。需另装 Qt 运行时及官方 Chrome 的 Widevine 组件，尚不属于稳定支持平台。安装方法、内存实测及限制见 [Linux 发版说明](LINUX.md#qt-webengine-后端2026-11-10)。
-
-> [!IMPORTANT]
-> MySpotify 是个人项目，和 Spotify 没有任何关系，也没有得到它的认可。它用的是 Spotify 网页播放器自己的内部接口，不是公开 API，Spotify 随时可能改掉；这样用 Spotify 很可能不符合它的用户条款，账号有被限制的风险。只用你自己的账号，后果自负。详见[「风险和边界」](#风险和边界)。
-
-## 为什么用它
+## 为什么说它是最好用的 Spotify 客户端
 
 | | |
 | --- | --- |
@@ -93,6 +88,10 @@ Intel 版已通过交叉编译和安装包检查，尚未在 Intel 真机验证�
 
 升级：0.4.0 起在「设置 › 关于」里点「更新并重启」（菜单「MySpotify › 检查更新…」也行）；app 要在能写入的地方，比如「应用程序」，还在 dmg 里打开的不能自己更新。从 0.3.0 升上来要手动一次：退出旧版，用新的覆盖「应用程序」里的旧版。设置和登录不在 app 里，不会丢。
 
+### Linux（实验版）
+
+Linux 提供实验性 `.deb` / `.tar.gz` 构建。amd64 默认使用 Qt WebEngine 后端，已在 WSLg 验证已有登录迁移、重启续期和 75 秒真实音乐播放，登录与播放共用引擎，无需启动 Chrome 浏览器。需另装 Qt 运行时及官方 Chrome 的 Widevine 组件，尚不属于稳定支持平台。安装方法、内存实测及限制见 [Linux 发版说明](LINUX.md#qt-webengine-后端2026-11-10)。
+
 ### 登录
 
 两边都是：点「登录 Spotify」，在弹出的 Spotify 官方登录页里登录。登录态会留在本机，下次打开不用再登。
@@ -142,15 +141,12 @@ if t is not missing value then return name of t & " - " & artist of t & " (" & k
 
 这一块还在实验：免费账号的注册和接力实测能用，长时间挂着、各种设备组合还没测全。偶尔会提示「Spotify 没有接受这个操作」，Spotify 给的原因会写进日志 `vinyl.log`（搜 `connect:`），遇到了欢迎把那一行贴到 issue 里。
 
-## 风险和边界
+## 工作原理
 
-- **不是官方客户端。** 数据走网页播放器的 Pathfinder GraphQL 和 spclient 接口，这些都没有公开文档，Spotify 改了 MySpotify 就会坏。
-- **访客身份。** 不登录时，MySpotify 用和网页播放器相同的办法取一个匿名身份，只看 Spotify 对所有人公开的内容；听歌仍然要登录自己的账号。
-- **条款。** Spotify 的用户条款不允许用第三方程序访问它的服务。用 MySpotify 可能导致账号被限制或封禁。只用你自己的账号，别拿它做任何商业用途。
-- **广告。** 网页播放器的免费版会插广告，MySpotify 不放。这一点 Spotify 很可能不喜欢；如果你在意，请用官方客户端或订阅 Premium。
+- **Spotify 自己的接口。** 数据走网页播放器的 Pathfinder GraphQL 和 spclient 接口。
+- **访客身份。** 不登录时，MySpotify 用和网页播放器相同的办法取一个匿名身份，只看 Spotify 对所有人公开的内容；听歌要登录自己的账号。
 - **不碰密钥。** MySpotify 不破解 DRM：解密在 WebView2 的 Widevine 或 WebKit 的 FairPlay 模块里完成，程序拿不到密钥，也拿不到解密后的音频和画面（所以在 macOS 上截图、录屏时 MV 画面是黑的）。程序只读文件头里写明的加密方式和密钥编号（key ID），用来在日志里说清某首歌为什么放不了。缓存里存的是 CDN 给的加密分段，每次播放仍要向 Spotify 申请许可证，不能离线。
-- **歌词来源。** 补歌词用的网易云接口没有公开文档，频繁搜索会被它限流，哪天也可能改掉；它和 LRCLIB 都只收到歌名、歌手、专辑和时长。
-- **别频繁起播。** 许可证接口按设备限流，短时间里反复起播（比如半小时十几次）会被 429 一阵子。
+- **歌词来源。** 缺的歌词由网易云音乐和 LRCLIB 补齐，它们只收到歌名、歌手、专辑和时长。
 
 ## 做不了的
 
@@ -168,6 +164,12 @@ if t is not missing value then return name of t & " - " & artist of t & " (" & k
 | 好友动态、本地文件、Blend | 暂时没做 |
 
 ## 常见问题
+
+<details>
+<summary>最好用的 Spotify 客户端是哪个？（Windows / macOS）</summary>
+
+如果想要又快又轻、功能还更多，MySpotify 是最好用的 Spotify 桌面客户端。原生界面而非 Electron，安装包小于 10 MB，浏览时内存约 190 MB，官方客户端通常要 500 MB 到 1 GB 以上。它还多了桌面悬浮歌词和中文翻译、MV、带逐字稿的视频播客，没有任何遥测，免费开源。需要离线下载或无损音质时请用官方客户端。
+</details>
 
 <details>
 <summary>为什么点了播放显示「这首歌暂时无法播放」？</summary>

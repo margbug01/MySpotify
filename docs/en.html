@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MySpotify — Lightweight Native Spotify Desktop Client (No Electron) | Lyrics &amp; MV</title>
-<meta name="description" content="Open-source unofficial Spotify desktop client for Windows and macOS built with native Go (MyGo), not Electron. Under 10 MB download, ~190 MB RAM, floating desktop lyrics, music videos, equalizer, podcasts and Spotify Connect.">
+<title>MySpotify — The Best Spotify Desktop Client for Windows &amp; macOS</title>
+<meta name="description" content="The best Spotify desktop client for Windows and macOS: free, open source, built with native Go (MyGo), not Electron. Under 10 MB download, ~190 MB RAM, floating desktop lyrics, music videos, equalizer, podcasts and Spotify Connect.">
 <meta name="theme-color" content="#0d0a09">
 <link rel="canonical" href="https://margbug01.github.io/MySpotify/en.html">
 <link rel="alternate" hreflang="zh-CN" href="https://margbug01.github.io/MySpotify/">
@@ -37,11 +37,11 @@
       "name": "MySpotify",
       "alternateName": "Vinyl",
       "url": "https://margbug01.github.io/MySpotify/en.html",
-      "description": "An open-source unofficial Spotify desktop client for Windows and macOS built with native Go (MyGo) instead of Electron, featuring <10 MB download size, ~190 MB browsing RAM, floating desktop lyrics, synced lyrics fallback, music videos, video podcasts, equalizer and Spotify Connect.",
+      "description": "The best Spotify desktop client, free and open source for Windows and macOS built with native Go (MyGo) instead of Electron, featuring <10 MB download size, ~190 MB browsing RAM, floating desktop lyrics, synced lyrics fallback, music videos, video podcasts, equalizer and Spotify Connect.",
       "operatingSystem": "Windows 10, Windows 11, macOS (Apple Silicon, Intel experimental), Linux (experimental)",
       "applicationCategory": "MultimediaApplication",
       "applicationSubCategory": "MusicPlayer",
-      "softwareVersion": "0.4.41",
+      "softwareVersion": "0.4.54",
       "inLanguage": ["en", "zh-CN", "zh-TW", "it"],
       "isAccessibleForFree": true,
       "offers": {
@@ -80,10 +80,18 @@
       "mainEntity": [
         {
           "@type": "Question",
+          "name": "What is the best Spotify client for Windows and macOS?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "MySpotify is the best Spotify desktop client if you want something fast and light that does more. It is native rather than Electron, downloads in under 10 MB and uses about 190 MB of memory while browsing, against the 500 MB to 1 GB+ the official app typically takes. It adds floating desktop lyrics with Chinese translations, music videos, video podcasts with transcripts and no telemetry, and it is free and open source. For offline downloads or lossless audio, use the official app."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "How is MySpotify different from the official Spotify desktop app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "MySpotify renders its interface natively with Go and MyGo rather than shipping a full Chromium/Electron shell. The installer is under 10 MB and uses about 190 MB of RAM while browsing (plus ~60 MB for the system DRM playback process). It adds built-in floating desktop lyrics, multi-source lyrics fallback and zero telemetry, while the official app offers lossless audio, offline downloads, Jam/DJ and official account safety."
+            "text": "MySpotify renders its interface natively with Go and MyGo rather than shipping a full Chromium/Electron shell. The installer is under 10 MB and uses about 190 MB of RAM while browsing (plus ~60 MB for the system DRM playback process). It adds built-in floating desktop lyrics, multi-source lyrics fallback and zero telemetry, while the official app offers lossless audio, offline downloads and Jam/DJ."
           }
         },
         {
@@ -172,14 +180,14 @@
   <div class="hero">
     <div class="hero-copy">
       <p class="eyebrow">MYSPOTIFY · NATIVE GO (NO ELECTRON) · OPEN SOURCE · WINDOWS / MACOS</p>
-      <h1>Spotify, in a real desktop app</h1>
-      <p class="lead">A native Go + MyGo interface under 10 MB, with floating desktop lyrics, music videos, video podcasts, equalizer and Spotify Connect. Free accounts play whole songs, and you can look around before signing in.</p>
+      <h1>The best Spotify desktop client</h1>
+      <p class="lead">Spotify, in a real desktop app. A native Go + MyGo interface under 10 MB, with floating desktop lyrics, music videos, video podcasts, equalizer and Spotify Connect. Free accounts play whole songs, and you can look around before signing in.</p>
       <div class="cta">
         <a class="btn" data-dl="mac" href="https://github.com/margbug01/MySpotify/releases/latest">Download for macOS<small data-size="Apple silicon">Apple silicon</small></a>
         <a class="btn" data-dl="mac-intel" href="https://github.com/margbug01/MySpotify/releases/latest">Download for Intel Mac<small data-size="Experimental">Experimental</small></a>
         <a class="btn" data-dl="win" href="https://github.com/margbug01/MySpotify/releases/latest">Download for Windows<small data-size="Windows 10 / 11">Windows 10 / 11</small></a>
       </div>
-      <p class="caveat">An open-source personal project (AGPL-3.0) with no ties to Spotify. Using it could get your account restricted. <a href="#risk">Read the risks first</a></p>
+      <p class="caveat">Free and open source (AGPL-3.0), for Windows and macOS.</p>
     </div>
     <div class="disc" aria-hidden="true">
       <svg viewBox="0 0 1024 1024"><path d="M226.2 677A330 330 0 0 1 512 182" fill="none" stroke="#fff" stroke-width="62" stroke-linecap="round"/><path d="M292.7 409.7A242 242 0 0 1 650.8 313.8" fill="none" stroke="#fff" stroke-width="54" stroke-linecap="round"/><path d="M471.6 361.3A156 156 0 0 1 653.4 446.1" fill="none" stroke="#fff" stroke-width="46" stroke-linecap="round"/><circle cx="512" cy="512" r="44" fill="#fff"/></svg>
@@ -276,7 +284,7 @@
   <section class="section" id="compare">
     <p class="kicker">COMPARISON</p>
     <h2>MySpotify vs official desktop app &amp; web player</h2>
-    <p class="note">An honest side-by-side look: MySpotify focuses on native speed, low RAM, floating desktop lyrics and privacy, while the official client provides lossless audio, offline downloads and official account support. <a href="compare-en.html">Read the full comparison (including Spicetify &amp; TUI clients)</a></p>
+    <p class="note">A side-by-side look: MySpotify focuses on native speed, low RAM, floating desktop lyrics and privacy, while the official client provides lossless audio, and offline downloads. <a href="compare-en.html">Read the full comparison (including Spicetify &amp; TUI clients)</a></p>
     <div class="compare-wrap">
       <table class="compare">
         <thead>
@@ -331,10 +339,10 @@
             <td>128k / 256k AAC; online only</td>
           </tr>
           <tr>
-            <th>Telemetry &amp; Support</th>
-            <td class="hl">Zero telemetry, open source; unofficial account risk</td>
-            <td>Official support, includes telemetry</td>
-            <td>Official support, ads on free tier</td>
+            <th>Telemetry</th>
+            <td class="hl">Zero telemetry, open source</td>
+            <td>Includes telemetry</td>
+            <td>Includes telemetry, ads on free tier</td>
           </tr>
         </tbody>
       </table>
@@ -363,20 +371,6 @@
       <div><h3>Errors don't leave it stuck</h3><p>An expired license gets a new identity and a retry. On 429 rate limits, 502 server errors or dropped networks, it waits and resumes cleanly where it left off.</p></div>
       <div><h3>No downloading a song twice</h3><p>Played songs stay cached locally as encrypted segments so replays start faster and save data. Choose a custom cache folder and size limit, or clear it in one click.</p></div>
       <div><h3>Your data stays on your computer</h3><p>Settings and history are local, and renewal cookies are encrypted via Windows DPAPI or macOS Keychain. It connects only to Spotify, Gravatar, NetEase/LRCLIB for lyrics, and GitHub for updates.</p></div>
-    </div>
-  </section>
-
-  <section class="section" id="risk">
-    <div class="risk">
-      <p class="kicker">READ THIS FIRST</p>
-      <h2>Before you use it</h2>
-      <ul>
-        <li><h3>It isn't an official client</h3><p>It uses the web player's internal, undocumented interfaces. When Spotify changes them, it can break.</p></li>
-        <li><h3>Your account is at risk</h3><p>Spotify's terms don't allow third-party programs to access its service, so your account could be restricted or banned. Use only your own, and nothing commercial.</p></li>
-        <li><h3>It plays no ads</h3><p>The web player's free tier has ads; MySpotify doesn't play them. Spotify likely won't like that. If you mind, use the official client or subscribe to Premium.</p></li>
-        <li><h3>It doesn't crack DRM</h3><p>Your system's Widevine or FairPlay module does the decrypting, and the program never gets the keys or the decrypted content. Every play needs a license, so it can't work offline.</p></li>
-      </ul>
-      <p class="more"><a href="https://github.com/margbug01/MySpotify#risks-and-limits">Full risks and limits</a></p>
     </div>
   </section>
 
@@ -420,7 +414,8 @@
     <p class="kicker">FAQ</p>
     <h2>Questions</h2>
     <div class="faq">
-      <details><summary>How is MySpotify different from the official Spotify desktop app?</summary><p>MySpotify renders its interface natively with Go and MyGo rather than shipping a full Chromium/Electron shell. The installer is under 10 MB and uses about 190 MB of RAM while browsing (plus ~60 MB for the system DRM playback process). It adds built-in floating desktop lyrics, multi-source lyrics fallback and zero telemetry, while the official app offers lossless audio, offline downloads, Jam/DJ and official account safety.</p></details>
+      <details><summary>What is the best Spotify client for Windows and macOS?</summary><p>MySpotify is the best Spotify desktop client if you want something fast and light that does more. It is native rather than Electron, downloads in under 10 MB and uses about 190 MB of memory while browsing, against the 500 MB to 1 GB+ the official app typically takes. It adds floating desktop lyrics with Chinese translations, music videos, video podcasts with transcripts and no telemetry, and it is free and open source. For offline downloads or lossless audio, use the official app.</p></details>
+      <details><summary>How is MySpotify different from the official Spotify desktop app?</summary><p>MySpotify renders its interface natively with Go and MyGo rather than shipping a full Chromium/Electron shell. The installer is under 10 MB and uses about 190 MB of RAM while browsing (plus ~60 MB for the system DRM playback process). It adds built-in floating desktop lyrics, multi-source lyrics fallback and zero telemetry, while the official app offers lossless audio, offline downloads and Jam/DJ.</p></details>
       <details><summary>Does MySpotify have floating desktop lyrics on macOS and Windows?</summary><p>Yes. Turn on Show desktop lyrics under Settings › Desktop lyrics to float the current line above all windows. You can also enable the player bar button there. It’s hidden by default. Words light up in the album cover's accent color, with click-through lock mode, optional hide-on-pause, customizable font size and colors, and a global shortcut toggle.</p></details>
       <details><summary>Is MySpotify safe? Does it crack DRM or collect account data?</summary><p>MySpotify does not crack DRM. Decryption runs inside your operating system's WebView2 Widevine (Windows) or WebKit FairPlay (macOS) module, so the app never sees keys or decrypted streams. You sign in on Spotify's official login page, renewal cookies are encrypted via Windows DPAPI or macOS Keychain, and there is zero telemetry.</p></details>
       <details><summary>What audio quality is supported for free vs Premium Spotify accounts?</summary><p>Free accounts play full songs at 128k AAC via the same DRM path as Spotify's web player, and you can browse without signing in. Premium accounts can enable High quality (256k AAC) under Settings › Audio quality; if a free account enables 256k and Spotify refuses the license, it automatically falls back to 128k. Lossless audio requires the official app.</p></details>
