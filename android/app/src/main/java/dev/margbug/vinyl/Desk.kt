@@ -587,7 +587,7 @@ fun DeskHome() {
     }
     val (_, cardWidth) = cardsAcross()
     val tiles = if (LocalContentWidth.current - 56 >= 760) 4 else 2
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
         item(key = "facets") {
             Row(Modifier.padding(start = PagePad, end = PagePad, top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 homeFacets.forEach { (id, label) ->
@@ -672,7 +672,7 @@ fun ChartsPage() {
     val key = "charts"
     val r = remote(key) { json.decodeFromString(ListSerializer(Playlist.serializer()), io { Mobile.charts() }) }
     val (across, width) = cardsAcross()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
         item { DeskTitle("排行榜") }
         if (r is Remote.Ok) {
             deskGrid(r.value, across) { DeskCard(it.name, plain(it.description).ifEmpty { it.byline }, it.cover, width) { app.open(pageOf(it.uri)) } }
@@ -684,7 +684,7 @@ fun ChartsPage() {
 
 @Composable
 fun BrowsePage() {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
         item { BrowseCategoriesSection() }
     }
 }
@@ -698,7 +698,7 @@ fun RecentPage() {
     val me = Vinyl.profile
     val key = "recent:${me?.userId}"
     val r = if (me != null) remote(key) { json.decodeFromString<RecentPlays>(io { Mobile.recent() }) } else null
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
         item { DeskTitle("最近播放") }
         when (r) {
             null -> item { SignInPrompt("看到最近播放") }
