@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.coroutines.cancellation.CancellationException
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 
@@ -76,15 +77,22 @@ object Pages {
 fun <T> remote(key: String, fetch: suspend () -> T): Remote<T> {
     val got = Pages.loaded[key]
     if (got == null) {
-        LaunchedEffect(key) {
-            Pages.loaded[key] = try {
-                Remote.Ok(fetch())
-            } catch (e: Exception) {
-                Remote.Failed(e.message ?: e.toString())
-            }
-        }
+        LaunchedEffect(key) { load(key, fetch) }
     }
     return (got ?: Remote.Loading) as Remote<T>
+}
+
+// load keeps what fetch returns under key. Several views may ask for the same
+// key at once: the first answer is kept and the others are cancelled, which is
+// not a failure to keep over it.
+internal suspend fun <T> load(key: String, fetch: suspend () -> T) {
+    Pages.loaded[key] = try {
+        Remote.Ok(fetch())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Remote.Failed(e.message ?: e.toString())
+    }
 }
 
 // Loaded shows what remote has: a spinner, the error with a way to try
