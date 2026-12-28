@@ -289,9 +289,8 @@ footer p:last-child { flex-basis: 100%; }
   gap: 28px;
   padding: 12px clamp(16px, 3vw, 32px);
   border-top: 1px solid var(--line);
-  background: rgb(23 18 17 / 0.84);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
+  /* No backdrop-filter: blurring what scrolls under it halved the frame rate. */
+  background: rgb(23 18 17 / 0.97);
   translate: 0 100%;
   transition: translate 0.3s;
 }
