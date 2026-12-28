@@ -363,6 +363,7 @@ func (a *app) signedIn(prof *spotify.Profile) {
 	a.plErr = map[string]string{}
 	if prof == nil {
 		a.signin.cookies = ""
+		a.playRestored = false
 		// Nobody is signed in: the app browses as the visitor the web
 		// player shows someone who has not signed in, so search, the home
 		// page and every page Spotify keeps for everyone stay. What is a

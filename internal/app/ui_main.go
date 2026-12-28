@@ -123,6 +123,11 @@ func (a *app) view(c *ui.Context) {
 		a.open(*r)
 		c.AnimationFrame()
 	}
+	if a.nextFocus {
+		a.nextFocus = false
+		a.focusSearch(c)
+		c.AnimationFrame()
+	}
 	if q := a.nextSearch; q != "" {
 		a.nextSearch = ""
 		a.search(q)
@@ -160,10 +165,7 @@ func (a *app) shortcuts(c *ui.Context) {
 			a.filterBox.Focus(c)
 			return
 		}
-		a.nowPlaying = false
-		w, _ := c.Size()
-		a.sideOpen = sideWidth(w) == 0
-		a.searchBox.Focus(c)
+		a.focusSearch(c)
 	})
 	if a.nowPlaying {
 		c.OnShortcut(0, ui.KeyEscape, a.npEscape)
@@ -173,6 +175,15 @@ func (a *app) shortcuts(c *ui.Context) {
 			c.OnShortcut(0, ui.KeyBracketRight, func() { a.nudgeLyrics(lyricsNudge) })
 		}
 	}
+}
+
+// focusSearch has the search field ready to type in, out from under Now
+// Playing and with the sidebar open where it doesn't show.
+func (a *app) focusSearch(c *ui.Context) {
+	a.nowPlaying = false
+	w, _ := c.Size()
+	a.sideOpen = sideWidth(w) == 0
+	a.searchBox.Focus(c)
 }
 
 // filterable reports whether the filter has a place in the playlist: a
