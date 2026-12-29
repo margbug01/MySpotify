@@ -1,0 +1,182 @@
+package history
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Two versions with no URI used to share an ID and lose the second album after a restore.
+func TestImportAlbumIdentity(t *testing.T) {
+	song := func(album string) string {
+		return strings.Replace(extended, `"spotify_track_uri":"`+testURI+`"`, `"master_metadata_album_album_name":"`+album+`"`, 1)
+	}
+	for _, firstSmall := range []bool{true, false} {
+		for _, undoSmall := range []bool{true, false} {
+			small := fileWith(t, "a.json", "["+song("A")+"]")
+			large := fileWith(t, "both.json", "["+song("B")+","+song("A")+"]")
+			l := &Log{Dir: t.TempDir()}
+			var one, two Batch
+			if firstSmall {
+				one, two = importFile(t, l, small), importFile(t, l, large)
+			} else {
+				two, one = importFile(t, l, large), importFile(t, l, small)
+			}
+			check := func(l *Log, want int) []Record {
+				t.Helper()
+				rows := readRows(t, l, want)
+				seen := map[string]int{}
+				for _, r := range rows {
+					seen[r.(Play).AlbumName]++
+				}
+				if seen["A"] != 1 || seen["B"] != want-1 {
+					t.Fatalf("albums %v", seen)
+				}
+				return rows
+			}
+			restored := &Log{Dir: t.TempDir()}
+			importFile(t, restored, archiveWith(t, check(l, 2)))
+			check(restored, 2)
+			id, count := two.ID, 1
+			if undoSmall {
+				id, count = one.ID, 2
+			}
+			if err := l.UndoImport(t.Context(), "me", id); err != nil {
+				t.Fatal(err)
+			}
+			check(l, count)
+		}
+	}
+}
+
+// An earlier subset used to pin X to first place when a later file put Y before X in the same second.
+func TestImportOverlappingOrder(t *testing.T) {
+	x, y := extended, strings.Replace(extended, "61346", "5000", 1)
+	for _, reverse := range []bool{false, true} {
+		l := &Log{Dir: t.TempDir()}
+		small := fileWith(t, "part.json", "["+x+"]")
+		full := fileWith(t, "both.json", "["+y+","+x+"]")
+		var part, all Batch
+		if reverse {
+			all, part = importFile(t, l, full), importFile(t, l, small)
+		} else {
+			part, all = importFile(t, l, small), importFile(t, l, full)
+		}
+		check := func(l *Log) []Record {
+			t.Helper()
+			rows := readRows(t, l, 2)
+			if *rows[0].(Play).MSPlayed != 5000 || *rows[1].(Play).MSPlayed != 61346 {
+				t.Fatal("lost the larger source's order")
+			}
+			return rows
+		}
+		moved := &Log{Dir: t.TempDir()}
+		importFile(t, moved, archiveWith(t, check(l)))
+		check(moved)
+		if err := l.UndoImport(t.Context(), "me", part.ID); err != nil {
+			t.Fatal(err)
+		}
+		check(l)
+		if err := l.UndoImport(t.Context(), "me", all.ID); err != nil {
+			t.Fatal(err)
+		}
+		readRows(t, l, 0)
+	}
+}
+
+// A torn manifest used to block management of every batch and hide healthy local plays.
+func TestImportBrokenManifest(t *testing.T) {
+	l := &Log{Dir: t.TempDir()}
+	if err := l.Stamp().Write(testPlay(1)); err != nil {
+		t.Fatal(err)
+	}
+	bad := importFile(t, l, archiveWith(t, []Record{testPlay(2)}))
+	good := importFile(t, l, archiveWith(t, []Record{testPlay(3)}))
+	if err := os.WriteFile(filepath.Join(importsDir(l.Dir), bad.ID, "manifest.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.NewExport("me").Read(); err == nil {
+		t.Fatal("silent partial export")
+	}
+	bs, err := Batches(l.Dir, "me")
+	if err != nil || len(bs) != 2 || !bs[0].Damaged || bs[0].ID != bad.ID || bs[1].Damaged {
+		t.Fatalf("cannot manage valid batch: %v, %v", bs, err)
+	}
+	plays, _, err := ReadPlays(l.Dir, "me")
+	if err == nil || len(plays) != 2 {
+		t.Fatalf("expected warning and two healthy plays, got %d, %v", len(plays), err)
+	}
+	if l.UndoImport(t.Context(), "other", bad.ID) == nil || l.SetSeparate(t.Context(), "me", bad.ID, true) == nil {
+		t.Fatal("unsafe change to unknown data")
+	}
+	if err := l.UndoImport(t.Context(), "me", good.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.UndoImport(t.Context(), "me", bad.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p := readRows(t, l, 1)[0].(Play); p.MySpotify.ID != "1" {
+		t.Fatal(p)
+	}
+}
+
+// The archive line limit applies across buffer boundaries and resets after a complete record.
+func TestExportArchiveRecordLimit(t *testing.T) {
+	w := archiveWriter{Writer: io.Discard, line: maxArchiveLine - 2}
+	if _, err := w.Write([]byte("}\nnext")); err != nil || w.line != 4 {
+		t.Fatal(w.line, err)
+	}
+	w.line = maxArchiveLine - 1
+	if _, err := w.Write([]byte("}\n")); err == nil {
+		t.Fatal("published an unreadable record")
+	}
+}
+
+// A full export larger than one Spotify download must restore, including the trailing linked action, as one batch.
+func BenchmarkRestoreLargeArchive(b *testing.B) {
+	const n = 500000
+	path := filepath.Join(b.TempDir(), "full.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
+	rows := make([]Record, 0, 1000)
+	for i := range n {
+		p := testPlay(i)
+		rows = append(rows, p)
+		if len(rows) == cap(rows) {
+			if err := WriteJSONL(w, rows, nil); err != nil {
+				b.Fatal(err)
+			}
+			rows = rows[:0]
+		}
+	}
+	last := fmt.Sprint(n - 1)
+	a := Action{ID: "like", At: testPlay(n).TS, Account: "me", PlayID: last, Event: "track_liked", TargetID: "song", RecordSource: "local"}
+	if err := errors.Join(WriteJSONL(w, []Record{a}, nil), w.Flush(), f.Close()); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for range b.N {
+		l := &Log{Dir: b.TempDir()}
+		batch := importFile(b, l, path)
+		if batch.Plays != n || batch.Actions != 1 || batch.To.Sub(batch.From) < time.Hour || len(batch.Parts) != 2 {
+			b.Fatal(batch)
+		}
+		got := readRows(b, l, n+1)
+		if got[n].(Action).PlayID != last || got[n-1].(Play).MySpotify.ID != last {
+			b.Fatal("lost link")
+		}
+		if err := l.UndoImport(b.Context(), "me", batch.ID); err != nil {
+			b.Fatal(err)
+		}
+		readRows(b, l, 0)
+	}
+}

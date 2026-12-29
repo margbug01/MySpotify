@@ -1,5 +1,8 @@
 {
   "@@locale": "it",
+  "部分听歌数据无法读取，请在「设置 › 账号」检查导入批次": "Alcuni dati di ascolto non sono disponibili. Controlla le importazioni in Impostazioni › Account.",
+  "导入清单损坏": "Indice di importazione danneggiato",
+  "撤销这批数据后，可从原文件重新导入。": "Annulla questa importazione per importare di nuovo il file originale.",
   "导入听歌数据": "Importa dati di ascolto",
   "选择 MySpotify 档案（JSONL）或 Spotify 下载包（ZIP、JSON），预览后合并": "Visualizza e unisci un archivio MySpotify (JSONL) o un download di Spotify (ZIP o JSON)",
   "管理": "Gestisci",

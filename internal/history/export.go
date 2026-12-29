@@ -2,6 +2,7 @@ package history
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -113,8 +114,28 @@ func (l *Log) StopExports() {
 
 func (e *Export) Write(path string, rows []Record) error {
 	return e.write(path, func(w io.Writer) error {
-		return WriteJSONL(w, rows, e.Check)
+		return WriteJSONL(&archiveWriter{Writer: w}, rows, e.Check)
 	})
+}
+
+// Match the importer's per-record safety limit before publishing a file.
+// An output chunk can contain several lines or only part of a large edit.
+type archiveWriter struct {
+	io.Writer
+	line int
+}
+
+func (w *archiveWriter) Write(data []byte) (int, error) {
+	for part := range bytes.Lines(data) {
+		w.line += len(part)
+		if w.line > maxArchiveLine {
+			return 0, errors.New("history record too large for an archive")
+		}
+		if part[len(part)-1] == '\n' {
+			w.line = 0
+		}
+	}
+	return w.Writer.Write(data)
 }
 
 // Encode beside the destination. Only publication is ordered with a clear.

@@ -1,5 +1,8 @@
 {
   "@@locale": "en",
+  "部分听歌数据无法读取，请在「设置 › 账号」检查导入批次": "Some listening data couldn’t be read. Check imports in Settings › Account.",
+  "导入清单损坏": "Damaged import manifest",
+  "撤销这批数据后，可从原文件重新导入。": "Undo this batch to import the original file again.",
   "导入听歌数据": "Import listening data",
   "选择 MySpotify 档案（JSONL）或 Spotify 下载包（ZIP、JSON），预览后合并": "Preview and merge a MySpotify archive (JSONL) or Spotify download (ZIP or JSON)",
   "管理": "Manage",

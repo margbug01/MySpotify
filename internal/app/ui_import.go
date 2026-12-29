@@ -143,6 +143,9 @@ func (a *app) editBatch(b history.Batch, undo bool) {
 }
 
 func batchLabel(b history.Batch) string {
+	if b.Damaged {
+		return l10n.T("导入清单损坏") + " · " + b.ID[max(0, len(b.ID)-10):]
+	}
 	name := "Spotify"
 	if b.Source == "myspotify" {
 		name = "MySpotify"
@@ -154,6 +157,9 @@ func batchLabel(b history.Batch) string {
 }
 
 func batchDetail(b history.Batch) string {
+	if b.Damaged {
+		return l10n.T("撤销这批数据后，可从原文件重新导入。")
+	}
 	counts := fmt.Sprintf(l10n.T("播放 %d 条，操作 %d 条，未归属播放 %d 条"), b.Plays, b.Actions, b.Unassigned)
 	if b.From.IsZero() {
 		return counts

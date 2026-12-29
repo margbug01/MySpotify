@@ -185,7 +185,8 @@ func readPlays(dir, account string, visit func(Play)) error {
 }
 
 // ReadPlays skips the action logs for stats. With no account only the
-// computer's old, unassigned plays are available.
+// computer's old, unassigned plays are available. A damaged manifest
+// returns healthy rows alongside an error so the UI can warn the listener.
 func ReadPlays(dir, account string) (own, unassigned []Play, err error) {
 	c, err := collect(context.Background(), dir, account, false)
 	if err != nil {
@@ -202,6 +203,9 @@ func ReadPlays(dir, account string) (own, unassigned []Play, err error) {
 	byTime := func(a, b Play) int { return a.OccurredAt().Compare(b.OccurredAt()) }
 	slices.SortStableFunc(own, byTime)
 	slices.SortStableFunc(unassigned, byTime)
+	if c.incomplete {
+		err = errInvalidBatch
+	}
 	return
 }
 

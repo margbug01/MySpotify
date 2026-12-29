@@ -15,6 +15,7 @@ import (
 
 func (a *app) resetStats() {
 	a.statsGen++
+	a.statsIncomplete = false
 	a.statsOf, a.unassignedStats, a.statsScope = nil, nil, 0
 }
 
@@ -39,15 +40,19 @@ func (a *app) loadStats() {
 			old = statsFor(unassigned, now)
 		}
 		a.post(func() {
-			a.showStats(gen, account, stamp, of, old)
+			if a.showStats(gen, account, stamp, of, old) {
+				a.statsIncomplete = err != nil
+			}
 		})
 	}()
 }
 
-func (a *app) showStats(gen int, account string, stamp history.Stamp, of, old []stats) {
+func (a *app) showStats(gen int, account string, stamp history.Stamp, of, old []stats) bool {
 	if !stamp.Expired() && a.statsGen == gen && a.historyAccount() == account {
 		a.statsOf, a.unassignedStats = of, old
+		return true
 	}
+	return false
 }
 
 func statsFor(rows []history.Play, now time.Time) []stats {
@@ -128,6 +133,9 @@ func (a *app) statsPage(c *ui.Context) {
 	}
 	header := func(c *ui.Context) {
 		a.heading(c, l10n.T("听歌统计"), fmt.Sprintf(l10n.T("在%s里"), appName))
+		if a.statsIncomplete {
+			ui.Text(c, l10n.T("部分听歌数据无法读取，请在「设置 › 账号」检查导入批次")).TextColor(p.accent).FontSize(13).Margin(0, 12, 12, 12)
+		}
 		ui.Column(c).PaddingX(12).Margin(0, 0, 8, 0).Children(func() {
 			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 				segmented(c.Key("span"), &a.statsSpan, l10n.T("最近 4 周"), l10n.T("最近 6 个月"), l10n.T("全部"))
@@ -181,7 +189,7 @@ func (a *app) statsPage(c *ui.Context) {
 		top, bottom := a.insets(c)
 		ui.Column(c).Grow(1).Padding(top+pageGap, pagePad, bottom, pagePad).Children(func() {
 			header(c)
-			if a.statsOf != nil {
+			if a.statsOf != nil && !a.statsIncomplete {
 				a.centered(c, fmt.Sprintf(l10n.T("听歌统计说明"), appName), nil)
 			}
 		})

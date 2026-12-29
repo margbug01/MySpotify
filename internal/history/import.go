@@ -8,6 +8,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,15 +58,7 @@ func (l *Log) Import(ctx context.Context, filename, account string, confirm func
 		return Batch{}, err
 	}
 	if !preview.AlreadyImported && b.Plays+b.Actions != 0 {
-		c, err := readSources(ctx, l.Dir, account, true)
-		if err != nil {
-			return Batch{}, err
-		}
-		start := len(c.plays)
-		if err := c.readBatch(ctx, tmp, b, true, &preview); err != nil {
-			return Batch{}, err
-		}
-		if err := c.merge(ctx, start, &preview); err != nil {
+		if err := preview.overlap(ctx, l.Dir, tmp); err != nil {
 			return Batch{}, err
 		}
 	}
@@ -94,23 +88,43 @@ type staging struct {
 	plays, actions     *os.File
 	playBuf, actionBuf *bufio.Writer
 	hashes             [][32]byte
+	digest             hash.Hash
+	part               batchPart
 	size               int
 }
 
 func stage(ctx context.Context, dir, filename, account string) (Batch, error) {
-	s := staging{Batch: Batch{Version: 1, Account: account}, dir: dir}
+	s := staging{Batch: Batch{Version: 1, Account: account}, dir: dir, digest: sha256.New()}
 	var err error
 	if strings.EqualFold(filepath.Ext(filename), ".jsonl") {
 		s.Source = "myspotify"
+		s.digest.Write([]byte(s.Source))
 		err = s.archive(ctx, filename)
 	} else {
 		s.Source = "spotify"
+		s.digest.Write([]byte(s.Source))
 		seen := make(map[[32]byte]int)
 		s.Spotify, err = spotifyimport.Read(ctx, filename, account, func(raw spotifyimport.Play) error {
 			p := spotifyPlay(raw, account, seen)
 			return s.play(p)
 		})
+		// Spotify shard order can change between downloads.
+		slices.SortFunc(s.hashes, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
+		for _, sum := range s.hashes {
+			s.digest.Write(sum[:])
+		}
 	}
+	if err := errors.Join(err, s.finishPart()); err != nil {
+		return Batch{}, err
+	}
+	s.ID = accountPrefix(account) + fmt.Sprintf("%x", s.digest.Sum(nil))
+	return s.Batch, ctx.Err()
+}
+
+// A full archive can span many prior downloads. Close each bounded
+// pair of files before starting another, all in the same staging directory.
+func (s *staging) finishPart() error {
+	var err error
 	for _, out := range []struct {
 		f   *os.File
 		buf *bufio.Writer
@@ -119,35 +133,29 @@ func stage(ctx context.Context, dir, filename, account string) (Batch, error) {
 			err = errors.Join(err, out.buf.Flush(), out.f.Sync(), out.f.Close())
 		}
 	}
-	if err != nil {
-		return Batch{}, err
+	if s.size > 0 {
+		s.Parts = append(s.Parts, s.part)
 	}
-	// File names, ZIP directory order, and wall time do not identify a
-	// package. Multiplicity matters, including rows shared with old batches.
-	slices.SortFunc(s.hashes, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
-	h := sha256.New()
-	h.Write([]byte(s.Source))
-	for _, sum := range s.hashes {
-		h.Write(sum[:])
-	}
-	s.ID = accountPrefix(account) + fmt.Sprintf("%x", h.Sum(nil))
-	return s.Batch, ctx.Err()
+	s.part, s.size = batchPart{}, 0
+	s.plays, s.actions, s.playBuf, s.actionBuf = nil, nil, nil, nil
+	return err
 }
 
 func (s *staging) write(name string, file **os.File, buf **bufio.Writer, row Record) error {
-	if len(s.hashes) >= maxBatchRows {
-		return spotifyimport.ErrLimit
-	}
 	line, err := json.Marshal(row)
 	if err != nil {
 		return errInvalidBatch
 	}
-	s.size += len(line) + 1
-	if s.size > maxArchiveSize {
-		return spotifyimport.ErrLimit
+	if s.part.Plays+s.part.Actions >= maxBatchRows || s.size+len(line)+1 > maxArchiveSize {
+		if s.Source != "myspotify" {
+			return spotifyimport.ErrLimit
+		}
+		if err := s.finishPart(); err != nil {
+			return err
+		}
 	}
 	if *file == nil {
-		f, err := os.OpenFile(filepath.Join(s.dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		f, err := os.OpenFile(partPath(s.dir, name, len(s.Parts)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
 		}
@@ -157,7 +165,18 @@ func (s *staging) write(name string, file **os.File, buf **bufio.Writer, row Rec
 	if _, err := (*buf).Write(append(line, '\n')); err != nil {
 		return err
 	}
-	s.hashes = append(s.hashes, sha256.Sum256(line))
+	s.size += len(line) + 1
+	if name == "plays.jsonl" {
+		s.part.Plays++
+	} else {
+		s.part.Actions++
+	}
+	sum := sha256.Sum256(line)
+	if s.Source == "myspotify" {
+		s.digest.Write(sum[:])
+	} else {
+		s.hashes = append(s.hashes, sum)
+	}
 	at := row.OccurredAt()
 	if s.From.IsZero() || at.Before(s.From) {
 		s.From = at
@@ -206,10 +225,10 @@ func (s *staging) archive(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxArchiveSize {
+	if !info.Mode().IsRegular() {
 		return spotifyimport.ErrLimit
 	}
-	scan := bufio.NewScanner(f)
+	scan := bufio.NewScanner(io.NewSectionReader(f, 0, info.Size()))
 	scan.Buffer(nil, maxArchiveLine)
 	for scan.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -316,7 +335,7 @@ func spotifyPlay(raw spotifyimport.Play, account string, seen map[[32]byte]int) 
 	}
 	// Catalogue titles may change. Keep the event evidence so two devices
 	// logging the same song in the same second aren't a single occurrence.
-	song := []string{p.TrackName, p.AlbumArtistName}
+	song := []string{p.TrackName, p.AlbumArtistName, p.AlbumName}
 	if id := raw.TrackID(); id != "" {
 		song = []string{id}
 	}

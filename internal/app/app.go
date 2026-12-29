@@ -236,6 +236,7 @@ type app struct {
 	fading          hearing // the preceding song until its output falls silent
 	historyDir      string  // user data directory, "" to keep no history
 	statsGen        int     // only the latest stats read may update the page
+	statsIncomplete bool    // a local log or import could not be read
 	statsScope      int     // current account or unassigned local plays
 	unassignedStats []stats
 	statsSpan       int     // the span the stats page shows, of statsSpans

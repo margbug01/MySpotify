@@ -11,12 +11,17 @@ import (
 )
 
 type playKey struct{ account, id string }
+type instant struct {
+	source string
+	at     time.Time
+}
 
 type collection struct {
-	plays    []*Play
-	actions  []Action
-	byPlay   map[playKey]*Play
-	byAction map[string]int
+	plays      []*Play
+	actions    []Action
+	byPlay     map[playKey]*Play
+	byAction   map[string]int
+	incomplete bool
 }
 
 func collect(ctx context.Context, dir, account string, actions bool) (*collection, error) {
@@ -45,8 +50,18 @@ func readSources(ctx context.Context, dir, account string, actions bool) (*colle
 		return nil, err
 	}
 	for _, b := range list {
-		if err := c.readBatch(ctx, filepath.Join(importsDir(dir), b.ID), b, actions, nil); err != nil {
-			return nil, err
+		if b.Damaged {
+			if actions {
+				return nil, errInvalidBatch
+			}
+			c.incomplete = true
+			continue
+		}
+		positions := make(map[instant]int)
+		for i, part := range b.Parts {
+			if err := c.readPart(ctx, filepath.Join(importsDir(dir), b.ID), b, i, part, actions, nil, positions); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return c, nil
@@ -74,6 +89,11 @@ func (c *collection) addPlay(p *Play) bool {
 	key := playKey{d.Account, d.ID}
 	if prior := c.byPlay[key]; prior != nil {
 		have := &prior.MySpotify
+		// Within a shared timestamp, a subsequence can only have a
+		// smaller rank than the corresponding play in the full sequence.
+		if have.ImportBatchID != "" {
+			have.SourceOrder = max(have.SourceOrder, d.SourceOrder)
+		}
 		addRefs(&have.ImportBatchID, &have.OtherBatches, d.ImportBatchID, d.OtherBatches...)
 		have.Separate = have.Separate || d.Separate
 		return false
@@ -94,16 +114,35 @@ func (c *collection) addAction(a Action) bool {
 	return true
 }
 
-func (c *collection) readBatch(ctx context.Context, dir string, b Batch, actions bool, preview *Preview) error {
-	position := 0
-	err := readBatchFile(ctx, filepath.Join(dir, "plays.jsonl"), b.Plays, func(p *Play) error {
+// Compare each part against the existing history independently. This
+// bounds preview memory even for an archive of many original downloads.
+func (p *Preview) overlap(ctx context.Context, dir, tmp string) error {
+	for i, part := range p.Parts {
+		c, err := readSources(ctx, dir, p.Account, true)
+		if err != nil {
+			return err
+		}
+		start := len(c.plays)
+		if err := c.readPart(ctx, tmp, p.Batch, i, part, true, p, nil); err != nil {
+			return err
+		}
+		if err := c.merge(ctx, start, p); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (c *collection) readPart(ctx context.Context, dir string, b Batch, index int, part batchPart, actions bool, preview *Preview, positions map[instant]int) error {
+	err := readBatchFile(ctx, partPath(dir, "plays.jsonl", index), part.Plays, func(p *Play) error {
 		d := &p.MySpotify
 		if !validPlay(p, b.Account) || len(d.Merged) != 0 {
 			return errInvalidBatch
 		}
-		if b.Source == "spotify" {
-			position++
-			d.SourceOrder = position
+		if positions != nil && d.SourceOrder == 0 {
+			key := instant{d.RecordSource, p.OccurredAt().UTC()}
+			positions[key]++
+			d.SourceOrder = positions[key]
 		}
 		addRefs(&d.ImportBatchID, &d.OtherBatches, b.ID)
 		if b.Override {
@@ -117,7 +156,7 @@ func (c *collection) readBatch(ctx context.Context, dir string, b Batch, actions
 	if err != nil || !actions {
 		return err
 	}
-	return readBatchFile(ctx, filepath.Join(dir, "actions.jsonl"), b.Actions, func(a *Action) error {
+	return readBatchFile(ctx, partPath(dir, "actions.jsonl", index), part.Actions, func(a *Action) error {
 		if !validAction(a, b.Account) {
 			return errInvalidBatch
 		}

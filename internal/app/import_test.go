@@ -129,3 +129,34 @@ func TestImportCancelAndSwitch(t *testing.T) {
 		}
 	}
 }
+
+// Management must still offer undo when a truncated manifest blocks a complete export.
+func TestImportUndoDamagedBatch(t *testing.T) {
+	a, tt, deliver := importTester(t)
+	click(t, tt, "导入")
+	deliver()
+	click(t, tt, "确认导入")
+	deliver()
+	b := a.batches[0]
+	path := filepath.Join(filepath.Dir(history.Paths(a.historyDir).Plays), "imports", b.ID, "manifest.json")
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	click(t, tt, "收起")
+	click(t, tt, "管理")
+	deliver()
+	if len(a.batches) != 1 || !a.batches[0].Damaged {
+		t.Fatal(a.batches)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	saveTestFrame(t, tt, "import-damaged.png")
+	click(t, tt, "撤销")
+	deliver()
+	if len(a.batches) != 0 {
+		t.Fatal("did not remove broken batch")
+	}
+	if _, err := a.playHistory().NewExport(a.historyAccount()).Read(); err != nil {
+		t.Fatal(err)
+	}
+}
