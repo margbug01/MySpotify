@@ -831,6 +831,9 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 				return
 			}
 			switch a.route.page {
+			case pageStats:
+				a.playContext("", shown(), i, spotify.HomeItem{}, "history", "track")
+				return
 			case pagePlaylist:
 				if pl := a.playlists[a.route.playlist]; pl != nil {
 					a.playPlaylistSelection(pl, shown(), i, "track")
@@ -924,10 +927,19 @@ func tracksAt(tracks []spotify.Track, orig []int) []spotify.Track {
 // the menu is for: the choice is over.
 func (a *app) rowItems(tracks []spotify.Track, pid string, at int, key string) func(m *ui.Menu) {
 	tr, n := &tracks[at], len(tracks)
-	items := a.songItems(tr, pid)
+	history := a.route.page == pageStats
+	day := !a.route.day.IsZero()
+	var account string
+	if history {
+		account = a.historyAccount()
+	}
+	items := func(m *ui.Menu) { a.buildSongItems(nativeMenu(m), tr, pid, account) }
 	return func(m *ui.Menu) {
+		if history && (account != a.historyAccount() || day && account == "") {
+			return
+		}
 		if a.chosen.Has(key) && a.chosen.Len() > 1 {
-			a.chosenItems(a.chosenSongs(tracks), pid)(m)
+			a.chosenItems(a.chosenSongs(tracks), pid, account)(m)
 			return
 		}
 		a.chosen.Clear()

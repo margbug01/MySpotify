@@ -43,7 +43,7 @@ func (a *app) saveSession() {
 	saved := playbackSession{Session: s, Source: a.activeSourceID()}
 	if saved.Source != "" {
 		saved.Filter, saved.Sort, saved.Desc = a.playSource.filter, a.playSource.sort, a.playSource.desc
-	} else if s.Radio == "" && a.playSource.dayLen <= len(s.Queue) {
+	} else if s.QueueAccount != "" && s.Radio == "" && a.playSource.dayLen <= len(s.Queue) {
 		saved.DayLen = a.playSource.dayLen
 	}
 	b, err := json.Marshal(saved)

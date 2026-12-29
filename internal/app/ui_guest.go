@@ -23,12 +23,11 @@ func (a *app) playContext(contextURI string, tracks []spotify.Track, start int, 
 	if !a.canPlay() {
 		return false
 	}
+	oldSource, oldFrom := a.playSource, a.queuedFrom
 	a.playSource = playSource{}
-	if kind == "history" && !a.route.day.IsZero() {
-		// PlayContext can trigger a session save before it returns.
-		a.queuedFrom = nil
-		a.playSource = playSource{day: a.route.day, unassigned: a.route.unassigned, dayLen: len(tracks)}
-	}
+	// Only queues built from history belong to this listener. The visible
+	// page alone doesn't identify the source of a playback command.
+	historyQueue := kind == "history"
 	if kind == "" && from.ID() == "" && selection == "track" {
 		// These pages share the same song rows but have no collection URI.
 		switch a.route.page {
@@ -47,8 +46,17 @@ func (a *app) playContext(contextURI string, tracks []spotify.Track, start int, 
 		}
 	}
 	a.expectPlay(tracks, start, from, kind, selection)
-	if a.playSource.dayLen > 0 {
-		a.pl.PlayAccountQueue(a.historyAccount(), tracks, start)
+	if historyQueue {
+		// The ranking belongs to the listener too. Only a day needs row positions.
+		a.queuedFrom = nil
+		if !a.route.day.IsZero() {
+			a.playSource = playSource{day: a.route.day, unassigned: a.route.unassigned, dayLen: len(tracks)}
+		}
+		if !a.pl.PlayAccountQueue(a.historyAccount(), tracks, start) {
+			// A rejected or outstanding command leaves the old queue intact.
+			a.playSource, a.queuedFrom = oldSource, oldFrom
+			return false
+		}
 	} else {
 		a.pl.PlayContext(contextURI, tracks, start)
 	}

@@ -102,15 +102,22 @@ func (a *app) chosenRows(tracks []spotify.Track, rows []int) []int {
 // chosenItems is the menu of the songs chosen: queueing them, and putting
 // them in a playlist or taking them out of pid, the one they are listed in.
 // The choice is over once one is chosen.
-func (a *app) chosenItems(songs []spotify.Track, pid string) func(m *ui.Menu) {
+func (a *app) chosenItems(songs []spotify.Track, pid, account string) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		m.Item(l10n.Count("chosenSongCount", len(songs))).Disabled(true)
 		m.Separator()
 		if m.Item(l10n.T("添加到待播清单")).Chosen() {
 			queued := a.pl.Current() != nil
-			for _, tr := range songs {
-				if tr.Playable() {
-					a.pl.AddToQueue(tr)
+			if !queued && account != "" {
+				// Send one play request, even if Connect has not yet supplied
+				// the first song by the time we queue the second.
+				tracks := slices.DeleteFunc(slices.Clone(songs), func(tr spotify.Track) bool { return !tr.Playable() })
+				a.pl.PlayAccountQueue(account, tracks, 0)
+			} else {
+				for _, tr := range songs {
+					if tr.Playable() {
+						a.pl.QueueTrack(tr, false, account)
+					}
 				}
 			}
 			if queued && a.toast == "" {

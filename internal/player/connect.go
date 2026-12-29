@@ -9,6 +9,15 @@ type QueueRequest struct {
 	Tracks     []spotify.Track
 	Start      int
 	ContextURI string
+	Private    bool // local queue ownership only, never sent in a Connect body
+}
+
+// PrivateQueue reports whether the current queue is restricted to an account.
+func (p *Player) PrivateQueue() bool { return p.queueAccount != "" }
+
+// SetConnectQueueAccount records ownership when Connect confirms a queue change.
+func (p *Player) SetConnectQueueAccount(account string) {
+	p.queueAccount = account
 }
 
 func (p *Player) ConnectQueue(tracks []spotify.Track) {

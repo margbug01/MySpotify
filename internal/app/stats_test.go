@@ -206,6 +206,10 @@ func TestStatsPage(t *testing.T) {
 		if cur := a.pl.Current(); cur == nil || cur.ID != song.ID {
 			t.Fatalf("clicking %s played %v", song.Name, cur)
 		}
+		// The overall ranking used to survive sign-out as a shared queue.
+		if !a.pl.PrivateQueue() {
+			t.Fatal("the ranked songs were not bound to the listener")
+		}
 		if q := a.pl.Queue(); len(q) != 2 || q[0].ID != old.ID || q[1].ID != recent.ID {
 			t.Fatalf("expected both years' songs in ranked order, got %+v", q)
 		}

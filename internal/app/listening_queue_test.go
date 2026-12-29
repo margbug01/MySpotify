@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -192,6 +193,178 @@ func TestListeningDayQueueAccount(t *testing.T) {
 	b.restoreSession()
 	if len(b.pl.Queue()) != 3 || b.pl.Current() == nil || b.pl.Current().ID != two.ID || b.activeSourceID() != pl.ID {
 		t.Fatal("an ordinary playlist session no longer restores")
+	}
+}
+
+// The day and ranking menus used to create queues that another listener could open.
+func TestListeningDayMenuAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		existing, all, next, ranking bool
+		want                         int
+	}{
+		{name: "new", all: true, want: 2},
+		{name: "append", existing: true, all: true, want: 3},
+		{name: "single", existing: true, want: 2},
+		{name: "next", existing: true, next: true, want: 2},
+		{name: "ranking", all: true, ranking: true, want: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "session.json")
+			defer func(was func() (string, error)) { sessionPath = was }(sessionPath)
+			sessionPath = func() (string, error) { return path, nil }
+			one, two := statsSong("a", "四季", "1", "x"), statsSong("b", "宝船", "2", "y")
+			a := listeningDayApp(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), one, spotify.Track{Name: "无编号"}, two)
+			if tc.ranking {
+				a.route.day = time.Time{}
+			}
+			if tc.existing {
+				a.pl.Cue([]spotify.Track{{ID: "start", Name: "开头"}})
+			}
+			tt := ui.NewTester(a.view, 1200, 1300)
+			tt.Frame()
+			if tc.all {
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Frame()
+			}
+			if err := tt.RightClick(one.Name); err != nil {
+				t.Fatal(err)
+			}
+			item := "添加到待播清单"
+			if tc.next {
+				item = "下一首播放"
+			}
+			if err := tt.ChooseMenuItem(item); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if q := a.pl.Queue(); len(q) != tc.want || tc.all && !tc.ranking && (q[len(q)-2].ID != "a" || q[len(q)-1].ID != "b") {
+				t.Fatalf("unexpected menu queue: %+v", q)
+			}
+			a.saveSession()
+			own := newTestApp()
+			own.restoreSession()
+			if len(own.pl.Queue()) != tc.want {
+				t.Fatal("the owner lost the queue on restart")
+			}
+			a.leaveHistory()
+			if a.pl.Current() != nil || len(a.pl.Queue()) != 0 {
+				t.Error("history menu left songs on sign-out")
+			}
+			other := newTestApp()
+			other.profile.UserID = "other"
+			other.restoreSession()
+			if len(other.pl.Queue()) != 0 {
+				t.Error("another account restored the menu queue")
+			}
+		})
+	}
+}
+
+// A rejected Connect play used to hide an ordinary playlist, and a confirmed
+// playlist replacing the day was still treated as the private queue.
+func TestListeningDayConnectAccount(t *testing.T) {
+	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	songs := []spotify.Track{{ID: "a", Name: "四季"}, {ID: "b", Name: "宝船"}}
+	pl := &spotify.Playlist{ID: "spotify:playlist:regular", Tracks: []spotify.Track{{ID: "one", Name: "开头"}}}
+	for _, step := range []string{"reconnecting", "pending", "rejected", "accepted", "in flight", "replaced"} {
+		t.Run(step, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "session.json")
+			defer func(was func() (string, error)) { sessionPath = was }(sessionPath)
+			sessionPath = func() (string, error) { return path, nil }
+			a := testConnectApp(t)
+			a.route = route{page: pageStats, day: day}
+			a.here(func() { a.playPlaylistFrom(pl, pl.Tracks, 0) })
+			a.connect.ref = &spotify.ConnectRef{}
+			if step == "reconnecting" {
+				a.connect.observer = false
+			}
+			a.playDay(songs, 0)
+			if step == "rejected" {
+				cmd, post := connectCommand, connectPost
+				defer func() { connectCommand, connectPost = cmd, post }()
+				connectPost = func(_ *app, f func()) { f() }
+				connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return fmt.Errorf("rejected") }
+				if len(a.connect.jobs) != 1 || (<-a.connect.jobs)() == nil {
+					t.Fatal("play did not get rejected")
+				}
+			}
+			replace := func(id string) {
+				data := fmt.Sprintf(`{"type":"replace_state","state_ref":{"state_index":0},"state_machine":{"state_machine_id":"m-%s","states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:%s","name":"Song"}}]}}`, id, id)
+				a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: []byte(data)})
+			}
+			if step == "in flight" {
+				// The day can still arrive before a second, ordinary request.
+				a.playPlaylistFrom(pl, pl.Tracks, 0)
+			}
+			if step == "accepted" || step == "in flight" || step == "replaced" {
+				replace("a")
+				if a.pl.Current() == nil || a.pl.Current().ID != "a" {
+					t.Fatal("missing day confirmation")
+				}
+			}
+			if step == "replaced" {
+				a.playPlaylistFrom(pl, pl.Tracks, 0)
+				replace("one")
+			}
+			a.saveSession()
+			a.leaveHistory()
+			b := newTestApp()
+			b.profile.UserID = "other"
+			b.restoreSession()
+			for _, app := range []*app{a, b} {
+				cur := app.pl.Current()
+				if step == "accepted" || step == "in flight" {
+					if cur != nil {
+						t.Errorf("accepted day exposed %s", cur.ID)
+					}
+				} else if cur == nil || cur.ID != "one" {
+					t.Errorf("ordinary playlist lost on %s: %+v", step, cur)
+				}
+			}
+		})
+	}
+}
+
+// Remote requests must leave the current session alone until the device
+// publishes the new queue, including an addition to a playing playlist.
+func TestListeningDayConnectMirror(t *testing.T) {
+	const list = "spotify:playlist:regular"
+	for _, add := range []bool{false, true} {
+		a := testConnectApp(t)
+		a.route = route{page: pageStats, day: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}
+		cluster := func(context, next, provider string) {
+			data := fmt.Sprintf(`{"active_device_id":"phone","player_state":{"is_playing":true,"context_uri":%q,"track":{"uri":"spotify:track:a","metadata":{"title":"A","artist_name":"One"}},"next_tracks":[{"uri":"spotify:track:%s","provider":%q,"metadata":{"title":"Song","artist_name":"Two"}}]}}`, context, next, provider)
+			a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: []byte(data)})
+		}
+		cluster(list, "c", "context")
+		songs := []spotify.Track{{ID: "a", Name: "A"}, {ID: "b", Name: "B"}}
+		if add {
+			a.pl.QueueTrack(songs[1], false, a.historyAccount())
+		} else {
+			a.playDay(songs, 0)
+		}
+		cluster(list, "c", "context")
+		if a.pl.PrivateQueue() {
+			t.Fatal("the unchanged queue was made private")
+		}
+		if add {
+			cluster(list, "b", "queue")
+		} else {
+			cluster("", "b", "context")
+		}
+		if !a.pl.PrivateQueue() || len(a.pl.Queue()) != 2 || a.pl.Queue()[1].ID != "b" {
+			t.Fatal("remote day songs were not protected")
+		}
+		pl := &spotify.Playlist{ID: list, Tracks: []spotify.Track{{ID: "a"}, {ID: "c"}}}
+		a.playPlaylistFrom(pl, pl.Tracks, 0)
+		if !a.pl.PrivateQueue() {
+			t.Fatal("playlist request made the old day public")
+		}
+		cluster(list, "c", "context")
+		if a.pl.PrivateQueue() || len(a.pl.Queue()) != 2 || a.pl.Queue()[1].ID != "c" {
+			t.Fatal("remote playlist did not replace the day")
+		}
 	}
 }
 

@@ -623,27 +623,24 @@ func (p *Player) PlayContext(contextURI string, tracks []spotify.Track, start in
 }
 
 // PlayAccountQueue keeps a private queue local to an account. The account
-// is never sent to Connect as a context or as track metadata.
-func (p *Player) PlayAccountQueue(account string, tracks []spotify.Track, start int) {
-	if account != "" {
-		p.playContext("", tracks, start, account)
-	}
+// is never sent to Connect as a context or as track metadata. It reports
+// whether the queue was replaced here, rather than handed to Connect.
+func (p *Player) PlayAccountQueue(account string, tracks []spotify.Track, start int) bool {
+	return account != "" && p.playContext("", tracks, start, account)
 }
 
-func (p *Player) playContext(contextURI string, tracks []spotify.Track, start int, account string) {
+func (p *Player) playContext(contextURI string, tracks []spotify.Track, start int, account string) bool {
 	if len(tracks) == 0 {
-		return
+		return false
 	}
 	start = min(max(start, 0), len(tracks)-1)
 	p.endRadio()
-	if account != "" {
-		p.queueAccount = account
-	}
-	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI}) {
-		return
+	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI, Private: account != ""}) {
+		return false
 	}
 	p.queueAccount = account
 	p.playQueue(tracks, start)
+	return true
 }
 
 // ForgetAccountQueue drops the previous account's queue and pending loads
@@ -870,50 +867,48 @@ func (p *Player) upcoming() []spotify.Track {
 // Connect, Spotify is asked to queue it: what it holds is what plays next,
 // and put here only, tr was gone at its next word.
 func (p *Player) PlayNext(tr spotify.Track) {
+	p.QueueTrack(tr, true, "")
+}
+
+// AddToQueue puts tr at the end of the queue, and reports whether it did:
+// not if queued already. With nothing queued, it plays tr.
+func (p *Player) AddToQueue(tr spotify.Track) bool {
+	return p.QueueTrack(tr, false, "")
+}
+
+// QueueTrack puts tr next or last. Mixing in a private selection binds
+// the resulting queue to its account only when the queue actually changes.
+func (p *Player) QueueTrack(tr spotify.Track, next bool, account string) bool {
 	if p.at < 0 || len(p.order) == 0 {
-		p.PlayQueue([]spotify.Track{tr}, 0)
-		return
+		p.playContext("", []spotify.Track{tr}, 0, account)
+		return true
 	}
-	if (p.track == nil || p.track.ID != tr.ID) && p.control("queue", tr) {
-		return
+	if (!next || p.track == nil || p.track.ID != tr.ID) && p.control("queue", QueueRequest{Tracks: []spotify.Track{tr}, Private: account != ""}) {
+		return true
 	}
-	if i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID }); i >= 0 {
+	i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID })
+	if i >= 0 {
 		k := slices.Index(p.order, i)
-		if k == p.at {
-			return
+		if !next || k == p.at {
+			return false
 		}
 		p.order = slices.Delete(p.order, k, k+1)
 		if k < p.at {
 			p.at--
 		}
-		p.order = slices.Insert(p.order, p.at+1, i)
 	} else {
 		tr.Queued = true
-		p.order = slices.Insert(p.order, p.at+1, len(p.queue))
+		i = len(p.queue)
 		p.queue = append(p.queue, tr)
 	}
-	p.sync()
-}
-
-// AddToQueue puts tr at the end of the queue, and reports whether it did:
-// not if queued already. With nothing queued, it plays tr. Played through
-// Spotify Connect, Spotify is asked to queue it, as PlayNext: the queue
-// here is then what is left of the playlist playing, and a song further
-// down it was turned away as queued.
-func (p *Player) AddToQueue(tr spotify.Track) bool {
-	if p.at < 0 || len(p.order) == 0 {
-		p.PlayQueue([]spotify.Track{tr}, 0)
-		return true
+	if next {
+		p.order = slices.Insert(p.order, p.at+1, i)
+	} else {
+		p.order = append(p.order, i)
 	}
-	if p.control("queue", tr) {
-		return true
+	if account != "" {
+		p.queueAccount = account
 	}
-	if slices.ContainsFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID }) {
-		return false
-	}
-	tr.Queued = true
-	p.order = append(p.order, len(p.queue))
-	p.queue = append(p.queue, tr)
 	p.sync()
 	return true
 }
@@ -1143,7 +1138,7 @@ func (p *Player) PrevTrack() {
 
 // Jump plays the queue's track i.
 func (p *Player) Jump(i int) {
-	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{Tracks: p.queue, Start: i})) {
+	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{Tracks: p.queue, Start: i, Private: p.queueAccount != ""})) {
 		return
 	}
 	for k, v := range p.order {

@@ -120,7 +120,7 @@ func (a *app) nowPlayingSongMenu(c *ui.Context, tr *spotify.Track, size float32,
 		styleRoundButton(m.Trigger, size, color, l10n.T("更多"), m.Open()).FocusRing(false).
 			Children(func() { ui.Icon(c, iconMore).Size(size, size) })
 		m.Popup(func(panel ui.Element) {
-			a.buildSongItems(newGlassMenuBuilder(c, m, tint, panel, false), tr, "")
+			a.buildSongItems(newGlassMenuBuilder(c, m, tint, panel, false), tr, "", "")
 		})
 	})
 	return wrap
@@ -134,25 +134,25 @@ func (a *app) nowPlayingSongMenu(c *ui.Context, tr *spotify.Track, size float32,
 // if set.
 func (a *app) songItems(tr *spotify.Track, pid string) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
-		a.buildSongItems(nativeMenu(m), tr, pid)
+		a.buildSongItems(nativeMenu(m), tr, pid, "")
 	}
 }
 
-func (a *app) buildSongItems(b menuBuilder, tr *spotify.Track, pid string) {
+func (a *app) buildSongItems(b menuBuilder, tr *spotify.Track, pid, account string) {
 	if tr.Playable() {
 		// With nothing playing, either plays it: no toast needed. Nor
 		// when Spotify Connect could not take it and said why, such as
 		// while it reconnects: saying it was queued hid that it was not.
 		queued := a.pl.Current() != nil
 		if b.item(l10n.T("下一首播放")) {
-			a.pl.PlayNext(*tr)
+			a.pl.QueueTrack(*tr, true, account)
 			if queued && a.toast == "" {
 				a.toast = l10n.T("将在下一首播放")
 			}
 		}
 		if b.item(l10n.T("添加到待播清单")) {
 			switch {
-			case !a.pl.AddToQueue(*tr):
+			case !a.pl.QueueTrack(*tr, false, account):
 				a.toast = l10n.T("歌曲已在待播清单中")
 			case queued && a.toast == "":
 				a.toast = l10n.T("已添加到待播清单")

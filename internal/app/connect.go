@@ -24,6 +24,63 @@ import (
 
 type connectSkip struct{ machine, uid string }
 
+// A play request can be refused, or be in flight while the old queue
+// is saved. Only a matching replacement or queued track changes ownership.
+type queueChange struct {
+	target, account, context string
+	id, linked               string
+	add                      bool
+}
+
+// Commands run in order, but the next one can be requested before the
+// previous queue arrives. Keep later requests until their own confirmation.
+func (a *app) confirmQueue(target string, tr spotify.Track, contextURI string, machine bool) {
+	s := a.connect
+	for i, q := range s.queueChanges {
+		if q.add || q.target != target || (tr.ID != q.id && tr.LinkedFrom != q.id && (q.linked == "" || tr.ID != q.linked)) {
+			continue
+		}
+		if machine {
+			// connectQueue still uses the old cluster's tail if this
+			// song occurs there. Wait for the playlist before making
+			// that tail available outside the account.
+			if q.account == "" && s.cluster.Active == target && q.context != s.cluster.Player.ContextURI &&
+				slices.ContainsFunc(s.cluster.Queue(), func(t spotify.Track) bool { return t.URI() == tr.URI() }) {
+				continue
+			}
+		} else if q.context != "" && q.context != contextURI {
+			continue
+		}
+		s.queueChanges = slices.Delete(s.queueChanges, 0, i+1)
+		a.pl.SetConnectQueueAccount(q.account)
+		if q.account != "" {
+			a.playSource, a.queuedFrom = playSource{}, nil
+		}
+		return
+	}
+}
+
+// A menu addition is private only once the cluster actually lists it
+// among the queued tracks. A playlist entry with the same ID is not enough.
+func (a *app) confirmAdditions(queue []spotify.Track) {
+	s := a.connect
+	if cur := a.pl.Current(); len(s.queueChanges) == 0 || len(queue) == 0 || cur == nil || cur.URI() != queue[0].URI() {
+		return
+	}
+	s.queueChanges = slices.DeleteFunc(s.queueChanges, func(q *queueChange) bool {
+		if !q.add || q.target != s.cluster.Active {
+			return false
+		}
+		for _, tr := range queue {
+			if tr.Queued && (tr.ID == q.id || tr.LinkedFrom == q.id) {
+				a.pl.SetConnectQueueAccount(q.account)
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // A pause or seek of the old state can arrive while a same-song choice
 // is pending. After a skip, a new machine seeking to zero has already
 // replaced the old play, even if it waits to resume or has no UID yet.
@@ -48,6 +105,8 @@ type connectState struct {
 	machine                      spotify.ConnectMachine
 	ref                          *spotify.ConnectRef
 	observer, receiver, applying bool
+	// The UI thread owns these until a matching Connect notification.
+	queueChanges []*queueChange
 	// lost tells that Spotify turned down the state this device reported and
 	// gave no other: it plays on here, on its own, until Spotify gives one.
 	lost       bool
@@ -101,6 +160,7 @@ func (s *connectState) retireControlsLocked() {
 	s.shuffle.on, s.repeat.on = false, false
 	s.confirmedRepeat = nil
 	s.handoff = ""
+	s.queueChanges = nil
 }
 
 func (s *connectState) currentDevice(gen uint64) bool {
@@ -528,7 +588,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			state.mu.Unlock()
 			return
 		}
-		oldActive := state.cluster.Active
+		oldActive, old := state.cluster.Active, state.cluster.Player
 		wasPlaying := state.cluster.Player.Playing && !state.cluster.Player.Paused
 		playing := cluster.Player.Playing && !cluster.Player.Paused
 		state.setActiveLocked(cluster.Active)
@@ -540,6 +600,15 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		state.cluster = cluster
 		gen := state.activeGen
 		state.mu.Unlock()
+		changed := oldActive != cluster.Active || old.Track.URI != cluster.Player.Track.URI ||
+			old.Track.UID != cluster.Player.Track.UID || old.ContextURI != cluster.Player.ContextURI ||
+			old.QueueRevision != cluster.Player.QueueRevision
+		if !changed && len(state.queueChanges) != 0 {
+			// A device may report neither a revision nor track UIDs.
+			changed = !slices.EqualFunc(old.Next, cluster.Player.Next, func(x, y spotify.ConnectTrack) bool {
+				return x.URI == y.URI && x.UID == y.UID && x.Provider == y.Provider
+			})
+		}
 		if cluster.Active != oldActive || wasPlaying != playing {
 			log.Printf("connect: cluster generation=%d active=%t remote=%t playing=%t", gen, cluster.Active != "", state.isRemoteActive(), playing)
 		}
@@ -579,6 +648,9 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				if playing && cluster.Timestamp > cluster.Player.Timestamp && cluster.Player.Timestamp > 0 {
 					position += int64(cluster.Timestamp - cluster.Player.Timestamp)
 				}
+				if changed {
+					a.confirmQueue(cluster.Active, track, cluster.Player.ContextURI, false)
+				}
 				state.applying = true
 				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, playing)
 				state.applying = false
@@ -599,6 +671,9 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			}
 			if cluster.Active == state.client.ID && state.ref != nil {
 				if track := a.pl.Current(); track != nil && track.URI() == cluster.Player.Track.URI {
+					if changed {
+						a.confirmQueue(cluster.Active, *track, cluster.Player.ContextURI, false)
+					}
 					a.syncConnectSource(*track, cluster.Player.ContextURI)
 				}
 				a.connectQueue(state.ref.Index)
@@ -689,6 +764,9 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				if moved || a.pendingPlay.startsReplacement(&tr, state.machine.ID, &command) {
 					a.trackCued(tr, false)
 				}
+			}
+			if err == nil && state.machine.ID != command.Machine.ID {
+				a.confirmQueue(state.client.ID, tr, "", true)
 			}
 			state.machine = command.Machine
 			a.applyConnect(command.Ref, command.Seek)
@@ -839,6 +917,7 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 			a.listenAt(time.Now(), &tr, a.pl.Sounding())
 		}
 	}
+	a.confirmAdditions(queue)
 	a.pl.ConnectQueue(queue)
 	if !missing || state.decorating {
 		return
@@ -954,6 +1033,19 @@ func (a *app) connectControl(action string, value any) bool {
 	}
 	var fallback *player.QueueRequest
 	var choice *playRequest
+	var change *queueChange
+	adding := action == "queue"
+	if action == "play" || adding {
+		req := value.(player.QueueRequest)
+		replacing := !adding && (len(state.queueChanges) != 0 || a.pl.PrivateQueue())
+		if (req.Private || replacing) && req.Start >= 0 && req.Start < len(req.Tracks) {
+			tr := req.Tracks[req.Start]
+			change = &queueChange{target: target, context: req.ContextURI, id: tr.ID, linked: tr.LinkedFrom, add: adding}
+			if req.Private {
+				change.account = a.historyAccount()
+			}
+		}
+	}
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
 		queue := append([]spotify.Track(nil), a.pl.Queue()...)
@@ -1098,7 +1190,7 @@ func (a *app) connectControl(action string, value any) bool {
 			return false
 		}
 		action = "add_to_queue"
-		track := value.(spotify.Track)
+		track := value.(player.QueueRequest).Tracks[0]
 		extra["track"] = map[string]any{"uri": track.URI(), "metadata": map[string]string{"is_queued": "true"}, "provider": "queue"}
 	case "upnext":
 		// Played through Connect, what comes next is Spotify's: a radio's
@@ -1147,15 +1239,21 @@ func (a *app) connectControl(action string, value any) bool {
 			log.Printf("connect: jump: %v; playing the queue from there instead", err)
 			err = state.command(gen, target, "play", connectPlayBody(*fallback))
 		}
-		if err != nil && choice != nil {
+		if err != nil && (choice != nil || change != nil) {
 			connectPost(a, func() {
 				if a.pendingPlay == choice {
 					a.pendingPlay = nil
+				}
+				if i := slices.Index(state.queueChanges, change); i >= 0 {
+					state.queueChanges = slices.Delete(state.queueChanges, i, i+1)
 				}
 			})
 		}
 		return err
 	})
+	if sent && change != nil {
+		state.queueChanges = append(state.queueChanges, change)
+	}
 	if !sent && choice != nil {
 		a.pendingPlay = nil
 	}
