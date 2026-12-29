@@ -883,13 +883,17 @@ func (p *Player) QueueTrack(tr spotify.Track, next bool, account string) bool {
 		p.playContext("", []spotify.Track{tr}, 0, account)
 		return true
 	}
+	// A repeat can be next even when its first occurrence is behind us.
+	if next && p.at+1 < len(p.order) && p.queue[p.order[p.at+1]].ID == tr.ID {
+		return false
+	}
 	if (!next || p.track == nil || p.track.ID != tr.ID) && p.control("queue", QueueRequest{Tracks: []spotify.Track{tr}, Private: account != ""}) {
 		return true
 	}
 	i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID })
 	if i >= 0 {
 		k := slices.Index(p.order, i)
-		if !next || k == p.at || k == p.at+1 {
+		if !next || k == p.at {
 			return false
 		}
 		p.order = slices.Delete(p.order, k, k+1)

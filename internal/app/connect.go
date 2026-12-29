@@ -32,7 +32,9 @@ type queueChange struct {
 	add                      bool
 	before                   []spotify.Track
 	priorContext             string
-	requested                map[string]bool // ordinary replacement without a Spotify context
+	machine                  string          // the local machine that accepted a private play
+	requested                []spotify.Track // anonymous ordinary replacement, in requested order
+	shuffle                  bool
 }
 
 func (q *queueChange) matches(tr spotify.Track) bool {
@@ -60,8 +62,59 @@ func (q *queueChange) added(queue []spotify.Track, machine bool) bool {
 	return false
 }
 
-// The cluster can still supply the old day's tail after a new machine
-// has started on the same song. Check what will actually be published.
+// A stale cluster can supply a suffix of the previous day even after a
+// different machine takes over. A shorter tail is not a new playlist.
+func (q *queueChange) oldTail(queue []spotify.Track) bool {
+	if len(queue) > len(q.before) {
+		return false
+	}
+	return slices.EqualFunc(q.before[len(q.before)-len(queue):], queue, func(x, y spotify.Track) bool {
+		return x.URI() == y.URI() && x.Queued == y.Queued
+	})
+}
+
+// A filtered playlist has no context URI. Check the actual sequence,
+// including multiplicities, before releasing an anonymous day queue.
+func (q *queueChange) requestedTail(queue []spotify.Track) bool {
+	if q.requested == nil {
+		return true
+	}
+	if q.shuffle {
+		counts := make(map[string]int)
+		for _, tr := range q.requested {
+			counts[tr.ID]++
+		}
+		for _, tr := range queue {
+			id := tr.ID
+			if counts[id] == 0 {
+				id = tr.LinkedFrom
+			}
+			if counts[id] == 0 {
+				return false
+			}
+			counts[id]--
+		}
+		return true
+	}
+	return len(queue) <= len(q.requested) && slices.EqualFunc(q.requested[:len(queue)], queue, func(x, y spotify.Track) bool {
+		return x.ID == y.ID || x.ID == y.LinkedFrom || x.LinkedFrom != "" && x.LinkedFrom == y.ID
+	})
+}
+
+// The first state may still show the old cluster. Keep the accepted
+// machine's identity so its next state can establish day ownership too.
+func (s *connectState) acceptDayMachine(id string, tr spotify.Track) {
+	if id == "" || id == s.machine.ID {
+		return
+	}
+	for _, q := range s.queueChanges {
+		if !q.add && q.target == s.client.ID && q.account != "" && q.matches(tr) {
+			q.machine = id
+			return
+		}
+	}
+}
+
 func (a *app) publishConnectQueue(queue []spotify.Track, machine bool) {
 	s := a.connect
 	if cur := a.pl.Current(); len(queue) == 0 || cur == nil || cur.URI() != queue[0].URI() {
@@ -71,46 +124,51 @@ func (a *app) publishConnectQueue(queue []spotify.Track, machine bool) {
 	if machine {
 		target, ctx = s.client.ID, ""
 	}
-	replaced := false
-	for i, q := range s.queueChanges {
-		if q.add || q.target != target || !q.matches(queue[0]) {
-			continue
-		}
-		if !machine && q.context != "" && q.context != ctx {
-			continue
-		}
-		if q.requested != nil && slices.ContainsFunc(queue, func(tr spotify.Track) bool {
-			return !q.requested[tr.ID] && !q.requested[tr.LinkedFrom]
-		}) {
-			continue // the tail still contains songs outside the requested list
-		}
-		if (machine || ctx == q.priorContext) && slices.EqualFunc(q.before, queue, func(x, y spotify.Track) bool {
-			return x.URI() == y.URI() && (machine || x.UID == y.UID && x.Queued == y.Queued)
-		}) {
-			continue
-		}
-		// A newer play can be in flight when this one arrives.
-		s.queueChanges = slices.Delete(s.queueChanges, 0, i+1)
-		replaced = true
-		a.pl.SetConnectQueueAccount(q.account)
-		if q.account != "" {
-			a.playSource, a.queuedFrom = playSource{}, nil
-		}
-		break
-	}
+	// A later playlist request can have the same head and context.
+	// An addition confirms only itself, never that later replacement.
+	changed := false
 	s.queueChanges = slices.DeleteFunc(s.queueChanges, func(q *queueChange) bool {
 		if !q.add || q.target != target || !q.added(queue, machine) {
 			return false
 		}
 		a.pl.SetConnectQueueAccount(q.account)
+		changed = true
 		return true
 	})
+	if !changed {
+		for i, q := range s.queueChanges {
+			acceptedDay := q.machine != "" && q.machine == s.machine.ID && target == s.client.ID
+			if q.add || q.target != target || !acceptedDay && !q.matches(queue[0]) {
+				continue
+			}
+			if !machine && q.context != "" && q.context != ctx {
+				continue
+			}
+			if (machine || ctx == q.priorContext) && q.oldTail(queue) && !(acceptedDay && machine) {
+				continue
+			}
+			if q.account == "" && (!q.requestedTail(queue) || slices.ContainsFunc(queue, func(tr spotify.Track) bool { return tr.Queued })) {
+				continue
+			}
+			// An earlier menu addition can still be in flight.
+			keep := slices.DeleteFunc(s.queueChanges[:i+1], func(p *queueChange) bool { return !p.add })
+			s.queueChanges = append(keep, s.queueChanges[i+1:]...)
+			changed = true
+			a.pl.SetConnectQueueAccount(q.account)
+			if q.account != "" {
+				a.playSource, a.queuedFrom = playSource{}, nil
+			}
+			break
+		}
+	}
 	a.pl.ConnectQueue(queue)
-	if replaced {
+	if changed {
 		// A second request can restore the very queue that preceded
 		// the first. Compare its reply with the intervening queue.
 		for _, q := range s.queueChanges {
-			q.before, q.priorContext = a.pl.Queue(), ctx
+			if !q.add {
+				q.before, q.priorContext = a.pl.Queue(), ctx
+			}
 		}
 	}
 }
@@ -796,6 +854,9 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 					a.trackCued(tr, false)
 				}
 			}
+			if err == nil {
+				state.acceptDayMachine(command.Machine.ID, tr)
+			}
 			state.machine = command.Machine
 			a.applyConnect(command.Ref, command.Seek)
 		case "set_volume":
@@ -1074,7 +1135,10 @@ func (a *app) connectControl(action string, value any) bool {
 			if req.Private {
 				change.account = a.historyAccount()
 			} else if req.ContextURI == "" {
-				change.requested = trackIDs(req.Tracks)
+				change.requested = req.Tracks[req.Start:]
+				if a.pl.Shuffle() {
+					change.requested, change.shuffle = req.Tracks, true
+				}
 			}
 		}
 	}
