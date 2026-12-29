@@ -171,6 +171,83 @@ func (a *app) settingsPage(c *ui.Context) {
 				}
 				if segmented(c.Key("appearance"), &i, l10n.T("跟随系统"), l10n.T("浅色"), l10n.T("深色")) {
 					s.Appearance = modes[i]
+					s.Theme = ""
+					a.changed()
+				}
+			})
+			row(l10n.T("主题"), l10n.T("选择预设配色主题，或使用默认外观"), func() {
+				labels := make([]string, 0, len(colorThemes)+1)
+				ids := make([]string, 0, len(colorThemes)+1)
+				labels = append(labels, l10n.T("默认"))
+				ids = append(ids, "")
+				chosen := labels[0]
+				for _, th := range colorThemes {
+					labels = append(labels, th.name)
+					ids = append(ids, th.id)
+					if th.id == s.Theme {
+						chosen = th.name
+					}
+				}
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+						for _, col := range []ui.Color{p.bg, p.sidebar, p.accent} {
+							ui.Box(c).Size(12, 12).Radius(999).Background(col).Border(0.5, p.hairline)
+						}
+					})
+					if ui.Select(c.Key("theme"), &chosen, labels).Label(l10n.T("主题")).Width(180).Changed() {
+						for i, label := range labels {
+							if label == chosen {
+								s.Theme = ids[i]
+								a.changed()
+								break
+							}
+						}
+					}
+				})
+			})
+			row(l10n.T("播放页动画"), l10n.T("点击底部正在播放的歌曲时展开或收起的动画效果"), func() {
+				labels := make([]string, len(npAnimOptions))
+				chosen := l10n.T(npAnimOptions[0].label)
+				cur := s.NPAnim
+				if cur == "" {
+					cur = npAnimGenie
+				}
+				for i, opt := range npAnimOptions {
+					labels[i] = l10n.T(opt.label)
+					if opt.id == cur {
+						chosen = labels[i]
+					}
+				}
+				if ui.Select(c.Key("np-anim"), &chosen, labels).Label(l10n.T("播放页动画")).Width(160).Changed() {
+					for i, label := range labels {
+						if label == chosen {
+							id := npAnimOptions[i].id
+							if id == npAnimGenie {
+								id = ""
+							}
+							s.NPAnim = id
+							a.changed()
+							break
+						}
+					}
+				}
+			})
+			row(l10n.T("动画速度"), "", func() {
+				speeds := []string{"fast", "", "slow"}
+				i := 1
+				for k, sp := range speeds {
+					if sp == s.NPAnimSpeed {
+						i = k
+					}
+				}
+				if s.NPAnim == npAnimNone {
+					ui.Row(c).Opacity(0.4).Children(func() {
+						ui.Text(c, l10n.T("关闭")).FontSize(13).TextColor(p.muted)
+					})
+					return
+				}
+				if segmented(c.Key("np-anim-speed"), &i, l10n.T("快"), l10n.T("正常"), l10n.T("慢")) {
+					s.NPAnimSpeed = speeds[i]
 					a.changed()
 				}
 			})

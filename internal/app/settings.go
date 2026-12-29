@@ -52,6 +52,15 @@ type settings struct {
 	DeskStyle string `json:"deskStyle,omitempty"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
+	// Theme is the id of a built-in color theme (colorThemes), empty for
+	// the default palette following Appearance.
+	Theme string `json:"theme,omitempty"`
+	// NPAnim is how Now Playing opens and closes (npAnimStyles): empty or
+	// "genie", "slide", "fade", or "none" to disable animation.
+	NPAnim string `json:"npAnim,omitempty"`
+	// NPAnimSpeed adjusts Now Playing's animation duration: "fast",
+	// empty/"normal", or "slow".
+	NPAnimSpeed string `json:"npAnimSpeed,omitempty"`
 	// Zoom is how many times larger than usual the main window shows, 0 to
 	// follow the system's text size.
 	Zoom float64 `json:"zoom,omitempty"`
@@ -144,6 +153,17 @@ func loadSettings() settings {
 	if !supportedLanguage(s.Language) {
 		s.Language = ""
 	}
+	if s.Theme != "" {
+		if _, ok := lookupTheme(s.Theme); !ok {
+			s.Theme = ""
+		}
+	}
+	if !validNPAnim(s.NPAnim) {
+		s.NPAnim = ""
+	}
+	if !validNPAnimSpeed(s.NPAnimSpeed) {
+		s.NPAnimSpeed = ""
+	}
 	return s
 }
 
@@ -164,14 +184,27 @@ func (s settings) save() error {
 	return os.WriteFile(path, b, 0o600)
 }
 
-// applyAppearance makes the windows light, dark, or follow the system.
+// setThemeSource sets the native window theme polarity; tests swap it out
+// because mygo.Theme.SetSource requires the app event loop.
+var setThemeSource = mygo.Theme.SetSource
+
+// applyAppearance makes the windows light, dark, or follow the system. A
+// custom color theme sets the window polarity to match its palette.
 func (s settings) applyAppearance() {
+	if th, ok := lookupTheme(s.Theme); ok {
+		if th.dark {
+			setThemeSource(mygo.ThemeDark)
+		} else {
+			setThemeSource(mygo.ThemeLight)
+		}
+		return
+	}
 	switch s.Appearance {
 	case "light":
-		mygo.Theme.SetSource(mygo.ThemeLight)
+		setThemeSource(mygo.ThemeLight)
 	case "dark":
-		mygo.Theme.SetSource(mygo.ThemeDark)
+		setThemeSource(mygo.ThemeDark)
 	default:
-		mygo.Theme.SetSource(mygo.ThemeSystem)
+		setThemeSource(mygo.ThemeSystem)
 	}
 }

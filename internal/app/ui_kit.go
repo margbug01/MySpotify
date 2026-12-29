@@ -27,6 +27,8 @@ type palette struct {
 	accent    ui.Color
 	onAccent  ui.Color
 	cardShade ui.Color
+	popFill   ui.Color // optional popover surface override for custom themes
+	popEdge   ui.Color
 }
 
 func paletteFor(t *ui.Theme) palette {

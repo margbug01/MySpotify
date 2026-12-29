@@ -46,8 +46,13 @@ const npSettle = 600 * time.Millisecond
 func (a *app) npState(c *ui.Context) (open, settled bool) {
 	open = a.nowPlaying && a.pl.Current() != nil
 	now := c.Now()
+	settle := a.npSettleDuration()
 	if open != a.npOpen {
-		a.npFrom = a.genieAmount(now)
+		if settle <= 0 {
+			a.npFrom = b2f(!open)
+		} else {
+			a.npFrom = a.genieAmount(now)
+		}
 		a.npOpen, a.npChangedAt = open, now
 		if a.connect != nil {
 			a.connect.open = false
@@ -55,7 +60,9 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 		a.npSongMenuOpen = false
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.
-		c.After(npSettle)
+		if settle > 0 {
+			c.After(settle)
+		}
 		// The window buttons light over its dark backdrop, and as the
 		// theme over the pages (Windows).
 		if a.win != nil {
@@ -66,7 +73,7 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 			a.win.SetWindowButtonsTheme(buttons)
 		}
 	}
-	return open, now.Sub(a.npChangedAt) >= npSettle
+	return open, settle <= 0 || now.Sub(a.npChangedAt) >= settle
 }
 
 // nowPlayingLayer holds Now Playing over the whole window, pouring out of
@@ -79,12 +86,6 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 // nothing.
 func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	layer := ui.Box(c.Key("now-playing-layer")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-	genie := !a.pl.VideoOn()
-	pose := ui.Pose{Y: 60, Fade: 1}
-	if open || genie {
-		pose = ui.Pose{}
-	}
-	layer.AnimatePose(pose, npSpring)
 	if !open && settled || a.pl.Current() == nil {
 		// Closed: nothing to paint or click, and the backdrop's canvases,
 		// a window's worth of pixels each, are let go until it opens again.
@@ -94,11 +95,25 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 		a.backdropCache = backdropCache{}
 		return
 	}
+	style := a.npAnimStyle()
+	pose := ui.Pose{}
+	if !open {
+		switch style {
+		case npAnimSlide:
+			_, h := c.Size()
+			pose = ui.Pose{Y: h}
+		case npAnimFade:
+			pose = ui.Pose{Fade: 1}
+		}
+	}
+	if style != npAnimNone {
+		layer.AnimatePose(pose, a.npAnimation())
+	}
 	if !open {
 		// On its way out, the window under it takes the clicks.
 		layer.PassThrough()
 	}
-	if genie && !settled {
+	if style == npAnimGenie && !settled {
 		layer.Effect(npGenie{a})
 	}
 	layer.Children(func() { a.nowPlayingView(c) })
@@ -667,27 +682,52 @@ func (g *lyricGlide) step(c *ui.Context, s *ui.ScrollState) float32 {
 // queuePane lists the whole queue in play order, the track playing marked
 // among the others: a click plays one there, and the list stays as it is.
 func (a *app) queuePane(c *ui.Context) {
+	a.renderQueueList(c, &a.queueList, &a.queueAt, true, 40)
+}
+
+// renderQueueList renders the queue using list and lastAt to keep its scroll
+// position independent between Now Playing and the main window's queue sidebar.
+// When onDark is true it uses Now Playing's translucent white palette; otherwise
+// it uses the active app theme palette (a.pal).
+func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, onDark bool, bottomPad float32) {
 	pl := a.pl
 	order, at := pl.PlayOrder()
 	// Opened, it shows the track playing at its top; after, it follows it
 	// as little as keeps it in view.
-	if at >= 0 && at != a.queueAt {
-		if a.queueAt < 0 {
-			a.queueList.ScrollTo(at, ui.Start)
+	if at >= 0 && at != *lastAt {
+		if *lastAt < 0 {
+			list.ScrollTo(at, ui.Start)
 		} else {
-			a.queueList.ScrollIntoView(at)
+			list.ScrollIntoView(at)
 		}
-		a.queueAt = at
+		*lastAt = at
 	}
-	a.queueList.Key = func(row int) any { return order[row] }
+	p := a.pal
+	titleColor, playingTitle := white, white
+	artistColor, durColor := white.Alpha(0.55), white.Alpha(0.4)
+	mvFg, mvBorder := white.Alpha(0.6), white.Alpha(0.35)
+	badgeFg, badgeBg := white.Alpha(0.85), white.Alpha(0.14)
+	playingBg, hoverBg := white.Alpha(0.12), white.Alpha(0.08)
+	rowPadX, coverSize, rowHeight, fontSize := float32(10), float32(42), float32(58), float32(14)
+	listKey := "queue"
+	if !onDark {
+		titleColor, playingTitle = p.text, p.accent
+		artistColor, durColor = p.muted, p.faint
+		mvFg, mvBorder = p.muted, p.hairline
+		badgeFg, badgeBg = p.text, p.press
+		playingBg, hoverBg = p.accent.Alpha(0.14), p.hover
+		rowPadX, coverSize, rowHeight, fontSize = 10, 38, 54, 13.5
+		listKey = "side-queue"
+	}
+	list.Key = func(row int) any { return order[row] }
 	// Dragged, rows of what is to come move; the song playing and those
 	// played stay.
-	a.queueList.Reorder = func(rows []int, to int) { pl.MoveInQueue(rows, to) }
-	ui.List(c.Key("queue"), &a.queueList, len(order), func(r int) {
+	list.Reorder = func(rows []int, to int) { pl.MoveInQueue(rows, to) }
+	el := ui.List(c.Key(listKey), list, len(order), func(r int) {
 		i := order[r]
 		tr := &pl.Queue()[i]
 		playing := r == at
-		row := ui.ButtonBase(c.Key(i)).Height(58).PaddingX(10).Gap(14).Radius(12).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
+		row := ui.ButtonBase(c.Key(i)).Height(rowHeight).PaddingX(rowPadX).Gap(12).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
 			ContextMenu(func(m *ui.Menu) {
 				if r > at+1 && m.Item(l10n.T("上移")).Chosen() {
 					pl.MoveInQueue([]int{r}, r-1)
@@ -702,33 +742,42 @@ func (a *app) queuePane(c *ui.Context) {
 			})
 		switch {
 		case playing:
-			row.Background(white.Alpha(0.12))
+			row.Background(playingBg)
 		case row.Hovered():
-			row.Background(white.Alpha(0.08))
+			row.Background(hoverBg)
 		}
 		if !tr.Playable() {
 			row.Opacity(0.4)
 		}
+		nameColor := titleColor
+		if playing {
+			nameColor = playingTitle
+		}
 		row.Children(func() {
-			a.cover(c, tr.Album.PicURL, 96, 42, 7)
+			a.cover(c, tr.Album.PicURL, 96, coverSize, 7)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
+				ui.Text(c, tr.Name).FontSize(fontSize).FontWeight(600).TextColor(nameColor).SingleLine()
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					if tr.Video {
-						ui.Text(c, mvName(tr)).FontSize(9).FontWeight(800).TextColor(white.Alpha(0.6)).Padding(0, 4).Radius(3).Border(1, white.Alpha(0.35))
+						ui.Text(c, mvName(tr)).FontSize(9).FontWeight(800).TextColor(mvFg).Padding(0, 4).Radius(3).Border(1, mvBorder)
 					}
-					ui.Text(c, tr.ArtistNames()).FontSize(12.5).TextColor(white.Alpha(0.55)).SingleLine().Shrink(1)
+					ui.Text(c, tr.ArtistNames()).FontSize(12).TextColor(artistColor).SingleLine().Shrink(1)
 				})
 			})
 			if at >= 0 && r == at+1 {
-				ui.Text(c, l10n.T("接下来")).FontSize(10.5).FontWeight(700).TextColor(white.Alpha(0.85)).Padding(2, 7).Radius(5).Background(white.Alpha(0.14))
+				ui.Text(c, l10n.T("接下来")).FontSize(10.5).FontWeight(700).TextColor(badgeFg).Padding(2, 7).Radius(5).Background(badgeBg)
 			}
-			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(0.4))
+			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(durColor)
 		})
 		if row.Clicked() && tr.Playable() && !playing {
 			pl.Jump(i)
 		}
-	}).Grow(1).Padding(8, 14, 40, 0).Gap(2) // the right, the scrollbar's: it does not cover the rows
+	}).Grow(1).Gap(2)
+	if onDark {
+		el.Padding(8, 14, bottomPad, 0) // the right, the scrollbar's: it does not cover the rows
+	} else {
+		el.Padding(4, 10, bottomPad, 10)
+	}
 }
 
 // qualityBadge is the bitrate of the file playing, as "256k", once known.

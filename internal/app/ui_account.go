@@ -556,7 +556,7 @@ func (a *app) accountRow(c *ui.Context) {
 // accountMenu drops up from the account row, as wide as it, in the colors
 // of the volume popover: the settings, then signing out.
 func (a *app) accountMenu(c *ui.Context, row ui.Element) {
-	pop := popoverColors(a.pal.dark)
+	pop := popoverColorsFor(a.pal)
 	ui.PopoverBase(c.Key("account-menu"), row, &a.accountOpen, func(panel ui.Element) {
 		panel.AttachTo(row, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).Padding(5).Gap(1).
 			Radius(12).Background(pop.fill).Border(0.5, pop.edge).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).

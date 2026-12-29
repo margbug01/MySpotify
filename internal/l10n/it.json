@@ -580,5 +580,15 @@
   "删除预设": "Elimina preset",
   "界面缩放": "Zoom dell’interfaccia",
   "跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "«Sistema» segue la dimensione del testo del sistema. La finestra non cambia dimensione: se lo spazio è poco la barra laterale si nasconde, e se ancora non basta lo zoom è un po’ minore finché non allarghi la finestra. Puoi usare anche %s e %s, e %s per tornare a seguire il sistema.",
-  "侧边栏": "Barra laterale"
+  "侧边栏": "Barra laterale",
+  "主题": "Tema",
+  "默认": "Predefinito",
+  "选择预设配色主题，或使用默认外观": "Scegli un tema colori integrato o usa l’aspetto predefinito",
+  "播放页动画": "Animazione In riproduzione",
+  "点击底部正在播放的歌曲时展开或收起的动画效果": "Transizione usata aprendo o chiudendo In riproduzione dalla barra di riproduzione",
+  "神奇效果": "Genio",
+  "滑动": "Scorrimento",
+  "动画速度": "Velocità animazione",
+  "快": "Veloce",
+  "慢": "Lenta"
 }

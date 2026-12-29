@@ -580,5 +580,15 @@
   "删除预设": "Delete preset",
   "界面缩放": "Interface zoom",
   "跟随系统时，和系统的文本大小一样放大。窗口大小不变：变窄时侧边栏会收起，还放不下时会小一些，把窗口拉大就好。也可以按 %s 和 %s 缩放，按 %s 恢复跟随系统": "System follows the system’s text size. The window keeps its size: the sidebar tucks away where it gets narrow, and the zoom is a little smaller where there is still no room, until you enlarge the window. %s and %s zoom too, and %s goes back to System.",
-  "侧边栏": "Sidebar"
+  "侧边栏": "Sidebar",
+  "主题": "Theme",
+  "默认": "Default",
+  "选择预设配色主题，或使用默认外观": "Choose a built-in color theme, or use the default appearance",
+  "播放页动画": "Now Playing animation",
+  "点击底部正在播放的歌曲时展开或收起的动画效果": "Transition used when opening or closing Now Playing from the player bar",
+  "神奇效果": "Genie",
+  "滑动": "Slide",
+  "动画速度": "Animation speed",
+  "快": "Fast",
+  "慢": "Slow"
 }

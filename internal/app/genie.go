@@ -64,6 +64,92 @@ var genieDraw = func(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Po
 	}}).PaintEffect(p, box, content, inset)
 }
 
+// Now Playing open/close animation styles stored in settings.NPAnim.
+const (
+	npAnimGenie = "genie"
+	npAnimSlide = "slide"
+	npAnimFade  = "fade"
+	npAnimNone  = "none"
+)
+
+type npAnimOption struct {
+	id    string
+	label string
+}
+
+var npAnimOptions = []npAnimOption{
+	{id: npAnimGenie, label: "神奇效果"},
+	{id: npAnimSlide, label: "滑动"},
+	{id: npAnimFade, label: "淡入淡出"},
+	{id: npAnimNone, label: "关闭"},
+}
+
+func validNPAnim(id string) bool {
+	if id == "" {
+		return true
+	}
+	for _, opt := range npAnimOptions {
+		if opt.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+func validNPAnimSpeed(speed string) bool {
+	return speed == "" || speed == "normal" || speed == "fast" || speed == "slow"
+}
+
+func (a *app) npSpeedFactor() float64 {
+	switch a.settings.NPAnimSpeed {
+	case "fast":
+		return 0.6
+	case "slow":
+		return 1.6
+	default:
+		return 1
+	}
+}
+
+// npAnimStyle returns the effective animation style for opening and closing
+// Now Playing. When a video is showing, a shader effect cannot warp the web
+// view, so "genie" falls back to "slide".
+func (a *app) npAnimStyle() string {
+	style := a.settings.NPAnim
+	if style == "" {
+		style = npAnimGenie
+	}
+	if style == npAnimGenie && a.pl.VideoOn() {
+		return npAnimSlide
+	}
+	return style
+}
+
+// npDuration is how long Now Playing's transition takes with the chosen speed.
+func (a *app) npDuration() time.Duration {
+	if a.npAnimStyle() == npAnimNone {
+		return 0
+	}
+	return time.Duration(float64(genieTime) * a.npSpeedFactor())
+}
+
+// npSettleDuration is how long Now Playing waits before settling at rest.
+func (a *app) npSettleDuration() time.Duration {
+	if a.npAnimStyle() == npAnimNone {
+		return 0
+	}
+	return time.Duration(float64(npSettle) * a.npSpeedFactor())
+}
+
+// npAnimation returns the pose animation used by non-genie transitions.
+func (a *app) npAnimation() ui.Animation {
+	if a.npAnimStyle() == npAnimNone {
+		return ui.Animation{}
+	}
+	dur := time.Duration(float64(450*time.Millisecond) * a.npSpeedFactor())
+	return ui.Animation{Spring: ui.SpringOptions{Duration: dur, Bounce: 0.08}}
+}
+
 // genieAmount is how far Now Playing has gone into the cover at now: 0 open,
 // 1 gone. It starts from npFrom, so that a turn halfway goes back from there.
 func (a *app) genieAmount(now time.Time) float32 {
@@ -71,7 +157,11 @@ func (a *app) genieAmount(now time.Time) float32 {
 	if a.npOpen {
 		to = 0
 	}
-	q := min(max(float32(now.Sub(a.npChangedAt))/float32(genieTime), 0), 1)
+	dur := a.npDuration()
+	if dur <= 0 {
+		return to
+	}
+	q := min(max(float32(now.Sub(a.npChangedAt))/float32(dur), 0), 1)
 	return a.npFrom + (to-a.npFrom)*q*q*(3-2*q)
 }
 
@@ -83,7 +173,8 @@ func (g npGenie) EffectMargin() ui.Point { return ui.Point{} }
 
 func (g npGenie) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
 	a := g.a
-	if p.Preferences().ReduceMotion || !p.Accelerated() && !genieOnCPU {
+	dur := a.npDuration()
+	if dur <= 0 || p.Preferences().ReduceMotion || !p.Accelerated() && !genieOnCPU {
 		// No warp: open it shows, and closed it does not.
 		if a.npOpen {
 			p.ImageRegion(content, ui.Rect{}, box, ui.ImageOptions{})
@@ -92,7 +183,7 @@ func (g npGenie) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, ins
 	}
 	now := p.Now()
 	genieDraw(p, box, content, inset, a.genieAmount(now))
-	if now.Sub(a.npChangedAt) < genieTime {
+	if now.Sub(a.npChangedAt) < dur {
 		p.AnimationFrame()
 	}
 }

@@ -41,7 +41,7 @@ type connectSurface struct {
 }
 
 func connectSurfaceForBar(p palette) connectSurface {
-	pop := popoverColors(p.dark)
+	pop := popoverColorsFor(p)
 	activeBg := p.accent.Alpha(0.10)
 	shadow := ui.RGBA(0, 0, 0, 0.22)
 	if p.dark {
