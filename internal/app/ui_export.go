@@ -14,6 +14,13 @@ import (
 var askHistoryExport = mygo.Dialog.Message
 var saveHistoryAs = mygo.Dialog.Save
 
+func (a *app) cancelExport() {
+	if a.exporting != nil {
+		a.exporting.Cancel()
+		a.exporting = nil
+	}
+}
+
 // Keep the account and log paths chosen before opening the save dialog.
 func (a *app) exportHistory() {
 	e := a.playHistory().NewExport(a.historyAccount())

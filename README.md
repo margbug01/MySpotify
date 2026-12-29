@@ -148,6 +148,8 @@ cli="/Applications/MySpotify.app/Contents/Resources/myspotify-cli"
 
 Access is off by default. When enabled, local programs that can run the CLI can read the authorized account’s records, including its ID. Older records with no account ID are always excluded. Turning access off, signing out or switching accounts revokes access and keeps your data. The switch only controls this tool. It leaves file permissions on the original logs unchanged.
 
+If the settings file is read-only, the player saves a separate revocation marker. If it cannot write either file, the previous grant may still work. Restore write access and select **Retry** under **Settings › Account**, even if you have signed out.
+
 ### Read what plays with AppleScript (macOS)
 
 Scripts can read, not change, what plays, much as they read Music:

@@ -64,6 +64,13 @@ func (a *app) settingsPage(c *ui.Context) {
 		}
 
 		group(l10n.T("账号"), func() {
+			if a.cliRevokePending {
+				row(l10n.T("允许 CLI 访问听歌数据"), l10n.T("CLI 仍可能读取之前的账号，请检查文件权限后重试撤权"), func() {
+					if ui.Button(c.Key("cli-retry"), l10n.T("重试")).Clicked() {
+						a.setCLIAccount("")
+					}
+				})
+			}
 			if a.profile == nil {
 				row(l10n.T("未登录"), l10n.T("登录 Spotify 后才能听歌，免费账号也能完整播放"), func() {
 					// In the main window already, which the login
@@ -93,7 +100,7 @@ func (a *app) settingsPage(c *ui.Context) {
 				})
 				allowed := s.CLIAccount == prof.UserID
 				row(l10n.T("允许 CLI 访问听歌数据"), l10n.T("允许本机程序通过命令行读取当前账号的播放和操作记录，关闭播放器后仍可读取"), func() {
-					ui.Switch(c.Key("cli-history"), &allowed).Label(l10n.T("允许 CLI 访问听歌数据")).Disabled(s.path == "").OnClick(func() {
+					ui.Switch(c.Key("cli-history"), &allowed).Label(l10n.T("允许 CLI 访问听歌数据")).Disabled(s.path == "" || a.cliRevokePending).OnClick(func() {
 						if allowed {
 							a.setCLIAccount(prof.UserID)
 						} else {

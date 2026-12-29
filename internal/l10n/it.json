@@ -1,5 +1,6 @@
 {
   "@@locale": "it",
+  "CLI 仍可能读取之前的账号，请检查文件权限后重试撤权": "La CLI potrebbe ancora leggere la cronologia dell’account precedente. Controlla i permessi dei file e riprova a revocare l’accesso.",
   "允许 CLI 访问听歌数据": "Consenti alla CLI di accedere ai dati di ascolto",
   "允许本机程序通过命令行读取当前账号的播放和操作记录，关闭播放器后仍可读取": "I programmi locali possono leggere la cronologia di ascolto e delle attività di questo account dalla riga di comando anche a lettore chiuso",
   "命令行工具路径": "Percorso dello strumento da riga di comando",

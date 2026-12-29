@@ -94,6 +94,38 @@ func TestRangeAndLimit(t *testing.T) {
 	}
 }
 
+// At the spring jump in Santiago, parsing midnight used to select 23:00 on the previous day.
+func TestSkippedMidnight(t *testing.T) {
+	zone, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Local
+	time.Local = zone
+	defer func() { time.Local = old }()
+	dir := t.TempDir()
+	put(t, dir, "settings.json", `{"cliHistoryAccount":"one"}`)
+	put(t, dir, "actions.jsonl", `{"event_id":"before","account_id":"one","at":"2026-09-05T23:30:00-04:00","event":"track_liked","target_id":"a"}
+{"event_id":"after","account_id":"one","at":"2026-09-06T01:00:00-03:00","event":"track_liked","target_id":"b"}`)
+	for flags, want := range map[string]string{
+		"--from 2026-09-06": "after",
+		"--to 2026-09-06":   "before",
+		"--from 2026-09-06T03:30:00Z --to 2026-09-06": "before",
+		"--from 2026-09-06 --to 2026-09-06T04:00:01Z": "after",
+		"--from 2026-09-06 --to 2026-09-06T04:00:00Z": "",
+	} {
+		var out bytes.Buffer
+		err := run(dir, append([]string{"history"}, strings.Fields(flags)...), &out)
+		if want == "" {
+			if err == nil || out.Len() != 0 {
+				t.Errorf("accepted empty range %s", flags)
+			}
+		} else if err != nil || bytes.Count(out.Bytes(), []byte{'\n'}) != 1 || !strings.Contains(out.String(), `"event_id":"`+want+`"`) {
+			t.Errorf("%s: %v, %s", flags, err, out.String())
+		}
+	}
+}
+
 // The old CLI only saw the legacy log, dropping end-only plays without a URI.
 func TestMixedTimeline(t *testing.T) {
 	dir := t.TempDir()

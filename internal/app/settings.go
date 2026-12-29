@@ -149,6 +149,9 @@ func loadSettings() settings {
 				}
 			}
 		}
+		if s.CLIAccount != "" && history.CLIRevoked(filepath.Dir(path)) {
+			s.CLIAccount = ""
+		}
 		s.path = path
 	}
 	if !supportedLanguage(s.Language) {

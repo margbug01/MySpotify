@@ -224,10 +224,11 @@ type app struct {
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
 	undo           undoToast // a toast with an Undo button, to show
 
-	pendingPlay *playRequest // the choice awaiting local playback
-	plays       *historyLog
-	exporting   *history.Export
-	cliPath     string // installed alongside the player or inside the Mac app
+	pendingPlay      *playRequest // the choice awaiting local playback
+	plays            *historyLog
+	exporting        *history.Export
+	cliPath          string // installed alongside the player or inside the Mac app
+	cliRevokePending bool
 
 	hear            hearing // the song playing, and how long it was heard, for the stats
 	fading          hearing // the preceding song until its output falls silent
@@ -568,6 +569,10 @@ func Run() error {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		a.cancelExport()
+		if a.cliRevokePending {
+			a.setCLIAccount("")
+		}
 		a.closeSignin()
 		a.stopConnect()
 		if a.mineTimer != nil {
@@ -578,6 +583,7 @@ func Run() error {
 		a.saveSession()
 		a.finishPlay()
 		if a.plays != nil {
+			a.plays.StopExports()
 			a.plays.local.Wait()
 		}
 		if a.pl != nil {

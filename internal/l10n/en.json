@@ -1,5 +1,6 @@
 {
   "@@locale": "en",
+  "CLI 仍可能读取之前的账号，请检查文件权限后重试撤权": "The CLI may still read the previous account’s history. Check file permissions and retry revoking access.",
   "允许 CLI 访问听歌数据": "Allow CLI access to listening data",
   "允许本机程序通过命令行读取当前账号的播放和操作记录，关闭播放器后仍可读取": "Local programs can read this account’s listening and activity history from the command line, even when the player is closed",
   "命令行工具路径": "Command-line tool path",

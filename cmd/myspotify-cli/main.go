@@ -77,7 +77,7 @@ func run(dir string, args []string, out io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("多余的参数 %q", fs.Arg(0))
 	}
-	if !q.from.IsZero() && !q.to.IsZero() && !q.from.Before(q.to) {
+	if !q.from.IsZero() && !q.to.IsZero() && !q.from.before(q.to) {
 		return errors.New("--from 必须早于 --to")
 	}
 	hasRange := !q.from.IsZero() || !q.to.IsZero()
@@ -127,16 +127,17 @@ func nameFlag(dst *string) func(string) error {
 	}
 }
 
-func dateFlag(dst *time.Time) func(string) error {
+func dateFlag(dst *bound) func(string) error {
 	return func(s string) error {
-		t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
+		t, err := time.Parse(time.DateOnly, s)
+		dateOnly := err == nil
 		if err != nil {
 			t, err = time.Parse(time.RFC3339, s)
 		}
 		if err != nil || t.IsZero() {
 			return errors.New("请使用 YYYY-MM-DD 或 RFC 3339 时间")
 		}
-		*dst = t
+		*dst = bound{Time: t, dateOnly: dateOnly}
 		return nil
 	}
 }

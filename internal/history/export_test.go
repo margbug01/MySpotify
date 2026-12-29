@@ -3,9 +3,11 @@ package history
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -57,6 +59,21 @@ func TestArchiveProvenance(t *testing.T) {
 	}
 }
 
+// Saving a regular file as history/v1 before the first new play used to block all future writes.
+func TestExportBeforeFirstWrite(t *testing.T) {
+	l := Log{Dir: t.TempDir()}
+	v1 := filepath.Dir(Paths(l.Dir).Plays)
+	if err := os.Mkdir(filepath.Dir(v1), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.NewExport("me").Write(v1, []Record{Action{ID: "a"}}); err == nil {
+		t.Fatal("created a regular file in place of v1")
+	}
+	if err := l.Stamp().Write(Play{TrackName: "first"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Neither existing logs nor empty slots for future logs may become an export.
 func TestExportDestination(t *testing.T) {
 	l := Log{Dir: t.TempDir()}
@@ -85,6 +102,65 @@ func TestExportDestination(t *testing.T) {
 	if err := os.Link(f.Plays, alias); err == nil && job.Write(alias, rows) == nil {
 		t.Fatal("accepted another name for a source log")
 	}
+}
+
+// Cancelling used to wait on the UI thread for a complete log snapshot or another rename.
+func TestExportCancelDuringIO(t *testing.T) {
+	l := Log{Dir: t.TempDir()}
+	job := l.NewExport("me")
+	filesMu.Lock()
+	l.publish.Lock()
+	job.Cancel()
+	l.publish.Unlock()
+	filesMu.Unlock()
+	if job.Check() == nil {
+		t.Fatal("cancelled export can still publish")
+	}
+}
+
+// Quit used to return with private data in a temporary file beside the destination.
+func TestExportShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := Log{Dir: t.TempDir()}
+		job, dialog := l.NewExport("one"), l.NewExport("two")
+		dir := t.TempDir()
+		path := filepath.Join(dir, "archive.jsonl")
+		if err := os.WriteFile(path, []byte("previous"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		written, resume := make(chan struct{}), make(chan struct{})
+		var writeErr error
+		go func() {
+			writeErr = job.write(path, func(w io.Writer) error {
+				_, err := io.WriteString(w, "private")
+				close(written)
+				<-resume
+				return err
+			})
+		}()
+		<-written
+		job.Cancel()
+		stopped := false
+		go func() {
+			l.StopExports()
+			stopped = true
+		}()
+		synctest.Wait()
+		if stopped {
+			t.Fatal("quit before the writer cleaned up")
+		}
+		close(resume)
+		synctest.Wait()
+		if !stopped || writeErr == nil || dialog.Write(path, nil) == nil {
+			t.Fatalf("stopped %v, write error %v, or late dialog saved", stopped, writeErr)
+		}
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+			t.Fatalf("temporary data at quit: %v, %v", files, err)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != "previous" {
+			t.Fatalf("previous archive %q, error %v", b, err)
+		}
+	})
 }
 
 // Cancellation, clearing and even a late encoding failure leave an earlier archive intact.

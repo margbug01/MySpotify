@@ -38,6 +38,9 @@ var filesMu sync.Mutex
 type Log struct {
 	Dir     string
 	cleared atomic.Pointer[time.Time]
+	publish sync.Mutex // orders export publication with clear and shutdown
+	closing bool
+	writes  sync.WaitGroup // exports in their file phase, never dialogs
 }
 
 // A Stamp belongs to the start of a play or read, not to the worker
@@ -99,6 +102,8 @@ func appendNote(path string, n any, s Stamp) error {
 }
 
 func (l *Log) ClearPlays() error {
+	l.publish.Lock()
+	defer l.publish.Unlock()
 	filesMu.Lock()
 	defer filesMu.Unlock()
 	l.cleared.Store(new(time.Now()))

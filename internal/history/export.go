@@ -66,9 +66,9 @@ func (w checkedWriter) Write(b []byte) (int, error) {
 // Export captures one account and one generation before the user chooses
 // a file. A clear or account switch may intervene at any dialog or write.
 type Export struct {
-	account   string
-	stamp     Stamp
-	cancelled atomic.Bool
+	account string
+	stamp   Stamp
+	done    atomic.Bool // cancellation or the commit to rename, whichever wins
 }
 
 func (l *Log) NewExport(account string) *Export {
@@ -83,25 +83,46 @@ func (e *Export) Read() (*Timeline, error) {
 	return h, e.Check()
 }
 
+var errHistoryChanged = errors.New("history changed during export")
+
 func (e *Export) Check() error {
-	if e.cancelled.Load() || e.stamp.Expired() {
-		return errors.New("history changed during export")
+	if e.done.Load() || e.stamp.Expired() {
+		return errHistoryChanged
 	}
 	return nil
 }
 
 func (e *Export) Cancel() {
-	filesMu.Lock()
-	defer filesMu.Unlock()
-	e.cancelled.Store(true)
+	e.done.Store(true)
 }
 
-// Encode beside the destination. Only the final rename is serialized
-// against account switches and ClearPlays, never the long write.
+// StopExports drains all file writes, including ones cancelled by earlier
+// account switches. A dialog still waiting on the UI cannot start a write.
+func (l *Log) StopExports() {
+	l.publish.Lock()
+	l.closing = true
+	l.publish.Unlock()
+	l.writes.Wait()
+}
+
 func (e *Export) Write(path string, rows []Record) error {
-	if err := e.Check(); err != nil {
-		return err
+	return e.write(path, func(w io.Writer) error {
+		return WriteJSONL(w, rows, e.Check)
+	})
+}
+
+// Encode beside the destination. Only publication is ordered with a clear.
+// Account changes on the UI thread never wait for file I/O.
+func (e *Export) write(path string, encode func(io.Writer) error) error {
+	l := e.stamp.log
+	l.publish.Lock()
+	if l.closing || e.Check() != nil {
+		l.publish.Unlock()
+		return errHistoryChanged
 	}
+	l.writes.Add(1)
+	l.publish.Unlock()
+	defer l.writes.Done()
 	path = filepath.Clean(path)
 	if err := checkDestination(e.stamp.log.Dir, path); err != nil {
 		return err
@@ -111,7 +132,7 @@ func (e *Export) Write(path string, rows []Record) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = WriteJSONL(f, rows, e.Check)
+	err = encode(f)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -121,10 +142,10 @@ func (e *Export) Write(path string, rows []Record) error {
 	if err != nil {
 		return err
 	}
-	filesMu.Lock()
-	defer filesMu.Unlock()
-	if err := e.Check(); err != nil {
-		return err
+	l.publish.Lock()
+	defer l.publish.Unlock()
+	if l.closing || e.stamp.Expired() || e.done.Swap(true) {
+		return errHistoryChanged
 	}
 	return os.Rename(f.Name(), path)
 }
@@ -152,7 +173,7 @@ func checkDestination(dir, path string) error {
 	}
 	if os.SameFile(info, root) {
 		name := strings.TrimRight(filepath.Base(path), " .")
-		for _, reserved := range []string{filepath.Base(files.LegacyPlays), filepath.Base(files.LegacyActions), "history", "settings.json"} {
+		for _, reserved := range []string{filepath.Base(files.LegacyPlays), filepath.Base(files.LegacyActions), "history", "settings.json", cliVeto} {
 			if strings.EqualFold(name, reserved) {
 				return conflict
 			}
@@ -169,8 +190,20 @@ func checkDestination(dir, path string) error {
 			}
 		}
 	}
-	v1, err := os.Stat(filepath.Dir(files.Plays))
+	v1Path := filepath.Dir(files.Plays)
+	v1, err := os.Stat(v1Path)
 	if os.IsNotExist(err) {
+		// An export named v1 would prevent the first append from
+		// creating the directory, even through an alias of its parent.
+		if strings.EqualFold(strings.TrimRight(filepath.Base(path), " ."), filepath.Base(v1Path)) {
+			storage, err := os.Stat(filepath.Dir(v1Path))
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if storage != nil && os.SameFile(info, storage) {
+				return conflict
+			}
+		}
 		return nil
 	}
 	if err != nil {

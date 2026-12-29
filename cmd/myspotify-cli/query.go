@@ -9,9 +9,35 @@ import (
 )
 
 type query struct {
-	from, to            time.Time
+	from, to            bound
 	kind, artist, track string
 	limit               int
+}
+
+// Store a calendar date as a UTC label. Local midnight can be skipped
+// or repeated, so compare the local year, month and day of each event.
+type bound struct {
+	time.Time
+	dateOnly bool
+}
+
+func (b bound) after(at time.Time) bool {
+	if b.dateOnly {
+		y, m, d := at.Local().Date()
+		at = time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	return at.Before(b.Time)
+}
+
+func (b bound) before(end bound) bool {
+	if b.dateOnly && !end.dateOnly {
+		// The last instant allowed by the exclusive end must reach b's day.
+		return !b.after(end.Add(-time.Nanosecond))
+	}
+	if !b.dateOnly && end.dateOnly {
+		return end.after(b.Time)
+	}
+	return b.Time.Before(end.Time)
 }
 
 func contains(name, part string) bool {
@@ -35,7 +61,7 @@ func (q query) song(name string, artists []spotify.Artist, legacy string) bool {
 
 func (q query) matches(row history.Record) bool {
 	at := row.OccurredAt()
-	if at.Before(q.from) || (!q.to.IsZero() && !at.Before(q.to)) {
+	if q.from.after(at) || (!q.to.IsZero() && !q.to.after(at)) {
 		return false
 	}
 	switch r := row.(type) {
