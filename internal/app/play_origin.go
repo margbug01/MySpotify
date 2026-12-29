@@ -11,9 +11,9 @@ import (
 )
 
 type playRequest struct {
-	TrackID, LinkedFrom string
-	skipUID             string          // Connect queue entry we asked to skip, until the cluster moves
-	tracks              map[string]bool // only for local lists without a Spotify context URI
+	TrackID, LinkedFrom  string
+	skipUID, skipMachine string          // original queue entry and machine when asking to skip
+	tracks               map[string]bool // only for local lists without a Spotify context URI
 	history.Origin
 }
 
@@ -116,9 +116,32 @@ func (a *app) finishPlay() {
 }
 
 func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
-	if a.hear.note.Expired() {
-		a.hear = hearing{}
+	var stamp history.Stamp
+	if h := a.playHistory(); h != nil {
+		stamp = h.Stamp()
 	}
+	cut := stamp.ClearedAt()
+	if now.Before(cut) {
+		// Of the edges queued before clear, only whether sound was
+		// running at the cutoff can affect the next listen.
+		if a.hear.note.At.After(cut) {
+			return
+		}
+		a.hear = hearing{}
+		if !sounding {
+			return
+		}
+		now = cut
+	} else if prev := a.hear; prev.note.ID != "" && prev.note.Stamp != stamp {
+		a.hear = hearing{}
+		if !prev.since.IsZero() && prev.note.Account == a.historyAccount() {
+			a.listenStamped(cut, &prev.note.Track, true, stamp)
+		}
+	}
+	a.listenStamped(now, tr, sounding, stamp)
+}
+
+func (a *app) listenStamped(now time.Time, tr *spotify.Track, sounding bool, stamp history.Stamp) {
 	if n, ok := a.hear.hear(now, tr, sounding); ok {
 		a.notePlay(n)
 	}
@@ -144,9 +167,7 @@ func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {
 		return
 	}
 	n.ID = rand.Text()
-	if h := a.playHistory(); h != nil {
-		n.Stamp = h.Stamp()
-	}
+	n.Stamp = stamp
 	n.Account = a.historyAccount()
 	if o.Selection == "" {
 		o.Selection = "unknown"

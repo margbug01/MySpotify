@@ -36,19 +36,28 @@ func Paths(dir string) Files {
 var filesMu sync.Mutex
 
 type Log struct {
-	Dir        string
-	generation atomic.Uint64
+	Dir     string
+	cleared atomic.Pointer[time.Time]
 }
 
 // A Stamp belongs to the start of a play or read, not to the worker
 // which may finish after the listener has cleared all local plays.
 type Stamp struct {
-	log        *Log
-	generation uint64
+	log     *Log
+	cleared *time.Time
 }
 
-func (l *Log) Stamp() Stamp   { return Stamp{l, l.generation.Load()} }
-func (s Stamp) Expired() bool { return s.log != nil && s.generation != s.log.generation.Load() }
+func (l *Log) Stamp() Stamp   { return Stamp{l, l.cleared.Load()} }
+func (s Stamp) Expired() bool { return s.log != nil && s.cleared != s.log.cleared.Load() }
+
+// ClearedAt shares the generation's identity, so a delayed playback
+// event can never use an old cutoff with the new write permission.
+func (s Stamp) ClearedAt() time.Time {
+	if s.cleared == nil {
+		return time.Time{}
+	}
+	return *s.cleared
+}
 
 func (s Stamp) Write(p Play) error {
 	return appendNote(Paths(s.log.Dir).Plays, p, s)
@@ -92,7 +101,7 @@ func appendNote(path string, n any, s Stamp) error {
 func (l *Log) ClearPlays() error {
 	filesMu.Lock()
 	defer filesMu.Unlock()
-	l.generation.Add(1)
+	l.cleared.Store(new(time.Now()))
 	f := Paths(l.Dir)
 	var errs []error
 	for _, path := range []string{f.LegacyPlays, f.Plays} {

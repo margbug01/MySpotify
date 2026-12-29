@@ -60,6 +60,16 @@ func (p *Player) ShowVideo(view *mygo.WebView) {
 	p.video, p.showsVideo, p.playing = true, true, true
 }
 
+// PlayPageForTest opens the cued song with a local page stand-in.
+// The caller can deliver media events on either side of a real seek.
+func (p *Player) PlayPageForTest() func(string, time.Duration) {
+	p.Web = &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}
+	p.playing = true
+	p.open(p.gen, &spotify.Media{Duration: p.track.Length()}, nil)
+	out := p.out.(*webOut)
+	return func(kind string, pos time.Duration) { out.event(kind, pos, "", 0) }
+}
+
 // SetLyricsFetcherForTest swaps the lyrics lookup function used by Player and
 // returns a restore function.
 func SetLyricsFetcherForTest(fn func(spotify.Track) []lyrics.Line) func() {

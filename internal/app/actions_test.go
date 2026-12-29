@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"vinyl/internal/history"
+	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
 
@@ -52,27 +53,91 @@ func wantActions(t *testing.T, a *app, events ...string) []actionNote {
 
 // Clearing listening stats discards late plays but preserves past and pending library edits.
 func TestClearHistory(t *testing.T) {
-	a := historyApp(t)
-	tr := statsSong("a", "A", "1", "x")
-	at := time.Unix(1000, 0)
-	a.listenAt(at, &tr, true)
-	a.listenAt(at.Add(time.Minute), &tr, false)
-	before := a.hear.note
-	a.newAction("track_liked", tr.ID, tr.Name, tr).record(nil)
-	late := a.newAction("track_unliked", tr.ID, tr.Name)
-	if err := a.playHistory().ClearPlays(); err != nil {
-		t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		a := historyApp(t)
+		tr := statsSong("a", "A", "1", "x")
+		at := time.Now().Add(-time.Minute)
+		a.listenAt(at, &tr, true)
+		a.listenAt(at.Add(time.Minute), &tr, false)
+		before := a.hear.note
+		a.newAction("track_liked", tr.ID, tr.Name, tr).record(nil)
+		late := a.newAction("track_unliked", tr.ID, tr.Name)
+		if err := a.playHistory().ClearPlays(); err != nil {
+			t.Fatal(err)
+		}
+		// A write already queued or flushed by OnBeforeQuit must be discarded.
+		a.notePlay(before)
+		a.listenAt(at.Add(time.Hour), &tr, true)
+		a.listenAt(at.Add(time.Hour+31*time.Second), nil, false)
+		a.plays.local.Wait()
+		late.record(nil)
+		wantActions(t, a, "track_liked", "track_unliked")
+		plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+		if err != nil || len(plays) != 1 || plays[0].Heard() != 31*time.Second || plays[0].MySpotify.ID == before.ID {
+			t.Fatalf("plays after clear: %v, error %v", plays, err)
+		}
+	})
+}
+
+func listeningPage(t *testing.T, a *app) (func(string, time.Duration), func()) {
+	t.Helper()
+	posted := make(chan func(), 16)
+	a.pl = player.New(func(fn func()) { posted <- fn })
+	a.pl.Cue([]spotify.Track{{ID: "one", UID: "old", Duration: 200000}})
+	a.pl.Changed = a.heardNow
+	a.pl.SoundChanged = a.soundChanged
+	a.pl.Cued = a.trackCued
+	a.pl.Finished = a.finishPlay
+	event := a.pl.PlayPageForTest()
+	next := func() {
+		t.Helper()
+		select {
+		case fn := <-posted:
+			fn()
+		case <-time.After(time.Second):
+			t.Fatal("no page callback")
+		}
 	}
-	// A write already queued or flushed by OnBeforeQuit must be discarded.
-	a.notePlay(before)
-	a.listenAt(at.Add(time.Hour), &tr, true)
-	a.listenAt(at.Add(time.Hour+31*time.Second), nil, false)
-	a.plays.local.Wait()
-	late.record(nil)
-	wantActions(t, a, "track_liked", "track_unliked")
-	plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
-	if err != nil || len(plays) != 1 || plays[0].Heard() != 31*time.Second || plays[0].MySpotify.ID == before.ID {
-		t.Fatalf("plays after clear: %v, error %v", plays, err)
+	event("playing", 0)
+	event("time", time.Second)
+	next()
+	return event, next
+}
+
+// A queued resume used to create a fresh write stamp for time heard before clearing.
+func TestClearHistoryQueuedSound(t *testing.T) {
+	for _, duration := range []time.Duration{29500 * time.Millisecond, 30 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			a := historyApp(t)
+			event, next := listeningPage(t, a)
+			first := a.hear.note.ID
+			time.Sleep(time.Minute)
+			event("waiting", time.Minute)
+			next()
+			event("playing", time.Minute) // delivered after clear
+			time.Sleep(time.Second)
+			cut := time.Now()
+			if err := a.playHistory().ClearPlays(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+			next()
+			a.heardNow()
+			time.Sleep(duration - time.Second)
+			a.finishPlay()
+			a.plays.local.Wait()
+			plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if duration < 30*time.Second {
+				if len(plays) != 0 {
+					t.Fatalf("time before clear returned: %+v", plays)
+				}
+			} else if len(plays) != 1 || plays[0].Heard() != duration || !plays[0].MySpotify.StartedAt.Equal(cut) || plays[0].MySpotify.ID == first {
+				t.Fatalf("post-clear listen: %+v", plays)
+			}
+		})
 	}
 }
 
@@ -159,6 +224,54 @@ func TestConnectRepeatHistoryBurst(t *testing.T) {
 			wantActions(t, a, "repeat_one_on", "repeat_one_off")
 		}
 	}
+}
+
+// Rolling a rejected off back to the old UI value must not log another on before a device update.
+func TestConnectRepeatHistoryAfterRollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := testConnectApp(t)
+		a.historyDir = t.TempDir()
+		old, post := connectCommand, connectPost
+		defer func() { connectCommand, connectPost = old, post }()
+		connectPost = func(_ *app, fn func()) { fn() }
+		var calls int
+		connectCommand = func(*spotify.Connect, string, string, map[string]any) error {
+			calls++
+			if calls == 2 {
+				return errors.New("off rejected")
+			}
+			return nil
+		}
+		cluster(a, false, true, false)
+		a.pl.CycleRepeat()
+		a.pl.CycleRepeat()
+		if len(a.connect.jobs) != 2 {
+			t.Fatal("missing repeat commands")
+		}
+		(<-a.connect.jobs)()
+		(<-a.connect.jobs)()
+		if a.pl.Repeat() != player.RepeatAll {
+			t.Fatal("did not reproduce optimistic rollback")
+		}
+		a.pl.CycleRepeat()
+		if len(a.connect.jobs) != 1 {
+			t.Fatal("missing retry")
+		}
+		(<-a.connect.jobs)()
+		if calls != 3 {
+			t.Fatalf("sent %d commands", calls)
+		}
+		wantActions(t, a, "repeat_one_on")
+		// After the hold settles, a fresh device change is a new baseline.
+		cluster(a, false, false, true)
+		cluster(a, false, true, false)
+		a.pl.CycleRepeat()
+		if len(a.connect.jobs) != 1 {
+			t.Fatal("missing request after fresh state")
+		}
+		(<-a.connect.jobs)()
+		wantActions(t, a, "repeat_one_on", "repeat_one_on")
+	})
 }
 
 // A heart records the song as it was clicked and only after Spotify accepts it.
@@ -496,7 +609,7 @@ func TestHearingDelayedCrossfade(t *testing.T) {
 	})
 }
 
-func connectListen(t *testing.T) *app {
+func connectListen(t *testing.T) (*app, func(string, time.Duration), func()) {
 	t.Helper()
 	a := testConnectApp(t)
 	a.historyDir = t.TempDir()
@@ -506,13 +619,9 @@ func connectListen(t *testing.T) *app {
 	a.connect.cluster.Player.Track.UID = "old"
 	a.connect.ref = &spotify.ConnectRef{}
 	a.connect.machine.ID = "m"
-	a.pl.Current().UID = "old"
-	a.pl.ShowVideo(nil)
-	a.pl.Changed = a.heardNow
-	a.pl.SoundChanged = a.soundChanged
-	a.pl.Cued = a.trackCued
-	a.listenAt(time.Now(), a.pl.Current(), true)
-	return a
+	event, next := listeningPage(t, a)
+	a.pl.Control = a.connectControl
+	return a, event, next
 }
 
 func replaceSong(a *app, machine string, paused bool) {
@@ -523,7 +632,7 @@ func replaceSong(a *app, machine string, paused bool) {
 // A pause before Connect rejected a same-song selection used to split a qualifying play in two.
 func TestConnectRejectedSelectionHistory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := connectListen(t)
+		a, event, next := connectListen(t)
 		id := a.hear.note.ID
 		time.Sleep(20 * time.Second)
 		a.expectPlay(a.pl.Queue(), 0, spotify.HomeItem{}, "daily", "track")
@@ -541,8 +650,10 @@ func TestConnectRejectedSelectionHistory(t *testing.T) {
 			t.Fatal("play was not rejected while paused")
 		}
 		time.Sleep(2 * time.Second)
+		next() // the pause reached the output
 		replaceSong(a, "m", false)
-		a.listenAt(time.Now(), a.pl.Current(), true)
+		event("playing", 20*time.Second)
+		next()
 		time.Sleep(15 * time.Second)
 		a.finishPlay()
 		a.plays.local.Wait()
@@ -557,12 +668,14 @@ func TestConnectRejectedSelectionHistory(t *testing.T) {
 func TestConnectSkipHistory(t *testing.T) {
 	for _, queueFirst := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
-			a := connectListen(t)
+			a, event, next := connectListen(t)
 			id := a.hear.note.ID
 			time.Sleep(10 * time.Second)
 			replaceSong(a, "m", false)
 			a.pl.Seek(0)
-			a.listenAt(time.Now(), a.pl.Current(), true)
+			next()
+			event("playing", 0)
+			next()
 			if id == "" || a.hear.note.ID != id {
 				t.Fatal("seek split the first listen")
 			}
@@ -578,7 +691,6 @@ func TestConnectSkipHistory(t *testing.T) {
 			if !queueFirst {
 				queue()
 			}
-			a.listenAt(time.Now(), a.pl.Current(), true)
 			if a.pl.Current().UID != "new" || a.hear.note.ID == id || a.hear.note.ID == "" {
 				t.Fatal("same-song skip did not start a fresh listen")
 			}
@@ -588,6 +700,54 @@ func TestConnectSkipHistory(t *testing.T) {
 			plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
 			if err != nil || len(plays) != 0 {
 				t.Fatalf("combined adjacent copies: %+v, %v", plays, err)
+			}
+		})
+	}
+}
+
+// A delayed queue UID used to add part of the second listen to the first and mislink a like.
+func TestConnectSkipHistoryTimed(t *testing.T) {
+	for _, queueFirst := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			a, event, next := connectListen(t)
+			replaceSong(a, "m", false)
+			first := a.hear.note.ID
+			queue := func() {
+				a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"is_playing":true,"track":{"uri":"spotify:track:one","uid":"new"}}}`)})
+			}
+			time.Sleep(27 * time.Second)
+			a.pl.Next()
+			if queueFirst {
+				queue()
+			}
+			time.Sleep(2 * time.Second)
+			if a.hear.note.ID != first || first == "" {
+				t.Fatal("queue cut off the old output early")
+			}
+			a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","seek_to":0,"state_ref":{"state_index":0},"state_machine":{"state_machine_id":"next","states":[{"state_id":"n","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`)})
+			if a.pl.Sounding() {
+				t.Fatal("still sounding during the seek")
+			}
+			next() // resume the real player after its seek timer
+			time.Sleep(500 * time.Millisecond)
+			start := time.Now()
+			event("playing", 0)
+			next()
+			time.Sleep(time.Second)
+			like := a.newAction("track_liked", "one", "One", *a.pl.Current())
+			like.record(nil)
+			time.Sleep(time.Second)
+			if !queueFirst {
+				queue()
+			}
+			time.Sleep(28 * time.Second)
+			a.finishPlay()
+			a.plays.local.Wait()
+			plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+			n := wantActions(t, a, "track_liked")[0]
+			if err != nil || len(plays) != 1 || plays[0].Heard() != 30*time.Second || !plays[0].MySpotify.StartedAt.Equal(start) ||
+				n.PlayID == "" || n.PlayID == first || n.PlayID != plays[0].MySpotify.ID {
+				t.Fatalf("queue first %v, plays %+v, like %+v, error %v", queueFirst, plays, n, err)
 			}
 		})
 	}
