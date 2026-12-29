@@ -22,6 +22,22 @@ import (
 	"vinyl/internal/spotify"
 )
 
+type connectSkip struct{ machine, uid string }
+
+// A pause or seek of the old state can arrive while a same-song choice
+// is pending. After a skip, a new machine seeking to zero has already
+// replaced the old play, even if it waits to resume or has no UID yet.
+func (p *playRequest) startsReplacement(tr *spotify.Track, old string, cmd *spotify.ConnectCommand) bool {
+	if !p.matches(tr) {
+		return false
+	}
+	restart := cmd.Seek != nil && *cmd.Seek == 0
+	if p.skip != nil {
+		return p.skip.machine != cmd.Machine.ID && restart
+	}
+	return old != cmd.Machine.ID && (!cmd.Ref.Paused || restart)
+}
+
 type connectState struct {
 	user                         string
 	client                       *spotify.Connect
@@ -63,7 +79,7 @@ type connectState struct {
 	repeat  held[player.RepeatMode]
 	// Keep a confirmed mode across rejected commands and UI rollbacks.
 	// Only the serial worker mutates its value. The UI replaces the
-	// pointer when a new device or a fresh, unheld state takes over.
+	// pointer on local changes, device changes and fresh unheld state.
 	confirmedRepeat *player.RepeatMode
 }
 
@@ -670,15 +686,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			tr, err := command.Machine.Track(command.Ref.Index)
 			if cur := a.pl.Current(); err == nil && cur != nil && tr.URI() == cur.URI() && !a.pl.IsRemote() && state.handoff != tr.URI() {
 				moved := state.ref != nil && state.machine.ID == command.Machine.ID && state.ref.Index != command.Ref.Index
-				// A pause or seek of the old state can arrive while a
-				// same-song play request is still pending (or refused).
-				// After an explicit skip, a new machine actually restarting
-				// the output is already a boundary. The queue UID may lag
-				// behind the next sound and the listener's actions.
-				restart := command.Seek != nil && *command.Seek == 0
-				selected := a.pendingPlay.matches(&tr) && (a.pendingPlay.skipUID == "" || restart) &&
-					!command.Ref.Paused && state.machine.ID != command.Machine.ID
-				if moved || selected {
+				if moved || a.pendingPlay.startsReplacement(&tr, state.machine.ID, &command) {
 					a.trackCued(tr, false)
 				}
 			}
@@ -823,9 +831,9 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 	// The cluster and replacement machine can arrive in either order.
 	// Without a restart, wait for both the new machine and the UID.
 	// A queue update alone doesn't stop the output that is still playing.
-	if p := a.pendingPlay; p != nil && p.skipUID != "" && p.skipMachine != state.machine.ID && len(queue) > 0 && !a.isRemote() {
+	if p := a.pendingPlay; p != nil && p.skip != nil && p.skip.machine != state.machine.ID && len(queue) > 0 && !a.isRemote() {
 		tr := queue[0]
-		if cur := a.pl.Current(); cur != nil && cur.URI() == tr.URI() && p.matches(&tr) && tr.UID != "" && tr.UID != p.skipUID {
+		if cur := a.pl.Current(); cur != nil && cur.URI() == tr.URI() && p.matches(&tr) && p.skip.uid != "" && tr.UID != "" && tr.UID != p.skip.uid {
 			a.pendingPlay = nil
 			a.trackCued(tr, false)
 			a.listenAt(time.Now(), &tr, a.pl.Sounding())
@@ -1126,8 +1134,8 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		action, extra = "set_queue", body
 	case "skip_next", "skip_prev":
-		if cur := a.pl.Current(); target == state.client.ID && !a.isRemote() && cur != nil && cur.UID != "" {
-			choice = &playRequest{TrackID: cur.ID, skipUID: cur.UID, skipMachine: state.machine.ID}
+		if cur := a.pl.Current(); target == state.client.ID && !a.isRemote() && cur != nil {
+			choice = &playRequest{TrackID: cur.ID, LinkedFrom: cur.LinkedFrom, skip: &connectSkip{machine: state.machine.ID, uid: cur.UID}}
 			a.pendingPlay = choice
 		}
 	default:

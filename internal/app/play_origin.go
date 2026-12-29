@@ -11,9 +11,9 @@ import (
 )
 
 type playRequest struct {
-	TrackID, LinkedFrom  string
-	skipUID, skipMachine string          // original queue entry and machine when asking to skip
-	tracks               map[string]bool // only for local lists without a Spotify context URI
+	TrackID, LinkedFrom string
+	skip                *connectSkip    // original entry, even before the cluster supplies a UID
+	tracks              map[string]bool // only for local lists without a Spotify context URI
 	history.Origin
 }
 
@@ -96,7 +96,7 @@ func (a *app) trackCued(tr spotify.Track, automatic bool) {
 			o.Selection, o.RepeatOf = "repeat", n.ID
 		}
 		a.pendingPlay = &playRequest{TrackID: tr.ID, LinkedFrom: tr.LinkedFrom, Origin: o}
-	} else if !a.pendingPlay.matches(&tr) || a.pendingPlay.skipUID != "" {
+	} else if !a.pendingPlay.matches(&tr) || a.pendingPlay.skip != nil {
 		a.pendingPlay = nil
 	}
 	if n, ok := a.hear.hear(now, nil, false); ok {
@@ -150,7 +150,7 @@ func (a *app) listenStamped(now time.Time, tr *spotify.Track, sounding bool, sta
 		return
 	}
 	var o history.Origin
-	if p := a.pendingPlay; p.matches(tr) && a.hear.note.ID == "" {
+	if p := a.pendingPlay; p.matches(tr) && p.skip == nil && a.hear.note.ID == "" {
 		// The queue takes over at cue, even if its first song never
 		// sounds. Jumps inside that queue keep the list it came from.
 		if p.tracks != nil {

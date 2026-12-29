@@ -65,6 +65,11 @@ func (a *app) repeatAction(after player.RepeatMode) actionNote {
 }
 
 func (a *app) repeatCycled(before, after player.RepeatMode) {
+	// During a receiver outage this player owns repeat changes. Connect
+	// can accept another press before it sends any fresh options.
+	if state := a.connect; state != nil && !a.isRemote() {
+		state.confirmedRepeat = new(after)
+	}
 	if (before == player.RepeatOne) == (after == player.RepeatOne) {
 		return
 	}

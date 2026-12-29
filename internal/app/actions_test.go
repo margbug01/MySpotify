@@ -274,6 +274,29 @@ func TestConnectRepeatHistoryAfterRollback(t *testing.T) {
 	})
 }
 
+// A local repeat change while disconnected used to leave the next Connect command with a stale mode.
+func TestConnectRepeatHistoryAfterReconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := testConnectApp(t)
+		a.historyDir = t.TempDir()
+		a.pl.RepeatCycled = a.repeatCycled
+		old := connectCommand
+		defer func() { connectCommand = old }()
+		connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return nil }
+		cluster(a, false, true, false)
+		a.connectEvent(spotify.ConnectEvent{Kind: "receiver_offline"})
+		a.pl.CycleRepeat()
+		a.playHistory().local.Wait()
+		wantActions(t, a, "repeat_one_on")
+		a.connectEvent(spotify.ConnectEvent{Kind: "receiver_ready"})
+		a.pl.CycleRepeat()
+		if len(a.connect.jobs) != 1 || (<-a.connect.jobs)() != nil {
+			t.Fatal("missing accepted repeat command after reconnect")
+		}
+		wantActions(t, a, "repeat_one_on", "repeat_one_off")
+	})
+}
+
 // A heart records the song as it was clicked and only after Spotify accepts it.
 func TestHeartHistory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -624,8 +647,13 @@ func connectListen(t *testing.T) (*app, func(string, time.Duration), func()) {
 	return a, event, next
 }
 
-func replaceSong(a *app, machine string, paused bool) {
-	cmd := fmt.Sprintf(`{"type":"replace_state","state_ref":{"state_index":0,"paused":%t},"state_machine":{"state_machine_id":%q,"states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`, paused, machine)
+func replaceSong(a *app, machine string, paused bool, seek ...int64) {
+	var pos *int64
+	if len(seek) > 0 {
+		pos = &seek[0]
+	}
+	at, _ := json.Marshal(pos)
+	cmd := fmt.Sprintf(`{"type":"replace_state","seek_to":%s,"state_ref":{"state_index":0,"paused":%t},"state_machine":{"state_machine_id":%q,"states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`, at, paused, machine)
 	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
 }
 
@@ -707,7 +735,8 @@ func TestConnectSkipHistory(t *testing.T) {
 
 // A delayed queue UID used to add part of the second listen to the first and mislink a like.
 func TestConnectSkipHistoryTimed(t *testing.T) {
-	for _, queueFirst := range []bool{true, false} {
+	for _, tc := range []struct{ queueFirst, paused bool }{{true, false}, {false, false}, {false, true}} {
+		queueFirst := tc.queueFirst
 		synctest.Test(t, func(t *testing.T) {
 			a, event, next := connectListen(t)
 			replaceSong(a, "m", false)
@@ -716,6 +745,11 @@ func TestConnectSkipHistoryTimed(t *testing.T) {
 				a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"is_playing":true,"track":{"uri":"spotify:track:one","uid":"new"}}}`)})
 			}
 			time.Sleep(27 * time.Second)
+			if tc.paused {
+				time.Sleep(2 * time.Second)
+				replaceSong(a, "m", true)
+				next() // let the real pause reach the output
+			}
 			a.pl.Next()
 			if queueFirst {
 				queue()
@@ -724,11 +758,16 @@ func TestConnectSkipHistoryTimed(t *testing.T) {
 			if a.hear.note.ID != first || first == "" {
 				t.Fatal("queue cut off the old output early")
 			}
-			a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","seek_to":0,"state_ref":{"state_index":0},"state_machine":{"state_machine_id":"next","states":[{"state_id":"n","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`)})
+			replaceSong(a, "next", tc.paused, 0)
 			if a.pl.Sounding() {
 				t.Fatal("still sounding during the seek")
 			}
-			next() // resume the real player after its seek timer
+			if tc.paused {
+				time.Sleep(time.Second)
+				replaceSong(a, "next", false)
+			} else {
+				next() // resume the real player after its seek timer
+			}
 			time.Sleep(500 * time.Millisecond)
 			start := time.Now()
 			event("playing", 0)
@@ -751,6 +790,41 @@ func TestConnectSkipHistoryTimed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The machine may arrive before any queue UID. A user skip still restarts a copy, but a seek does not.
+func TestConnectSkipHistoryWithoutUID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, event, next := connectListen(t)
+		a.connect.cluster.Player.Track = spotify.ConnectTrack{}
+		replaceSong(a, "m", false)
+		first := a.hear.note.ID
+		if first == "" || a.pl.Current().UID != "" {
+			t.Fatal("expected a machine-only listen")
+		}
+		time.Sleep(10 * time.Second)
+		a.pl.Seek(0)
+		next()
+		event("playing", 0)
+		next()
+		if a.hear.note.ID != first {
+			t.Fatal("ordinary seek split the first listen")
+		}
+		time.Sleep(10 * time.Second)
+		a.pl.Next()
+		replaceSong(a, "next", false, 0)
+		next()
+		event("playing", 0)
+		next()
+		second := a.hear.note.ID
+		time.Sleep(20 * time.Second)
+		a.finishPlay()
+		a.plays.local.Wait()
+		plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+		if err != nil || first == second || second == "" || len(plays) != 0 {
+			t.Fatalf("merged two copies without UIDs: %+v, %v", plays, err)
+		}
+	})
 }
 
 // A phone taking over the same short song used to leave it open until another track played.
