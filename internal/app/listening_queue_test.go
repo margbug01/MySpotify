@@ -600,6 +600,117 @@ func TestListeningDayConnectAddThenReplay(t *testing.T) {
 	}
 }
 
+// The first snapshot of a new playlist is the baseline for a later
+// addition, even if the old playlist already had the same queued song.
+func TestListeningDayConnectReplaceThenAdd(t *testing.T) {
+	a := listeningConnect(t)
+	next := listeningNext("c", "context", "")
+	listeningSnapshot(a, "phone", "a", "context", next)
+	b := spotify.Track{ID: "b"}
+	a.pl.QueueTrack(b, false, a.historyAccount())
+	listeningSnapshot(a, "phone", "a", "context", listeningNext("b", "queue", "")+","+next)
+	if !a.pl.PrivateQueue() {
+		t.Fatal("missing first addition")
+	}
+	pl := &spotify.Playlist{ID: "spotify:playlist:other", Tracks: []spotify.Track{{ID: "d"}, {ID: "e"}}}
+	a.playPlaylistFrom(pl, pl.Tracks, 0)
+	a.pl.QueueTrack(b, false, a.historyAccount())
+	list := func(extra string) {
+		data := fmt.Sprintf(`{"active_device_id":"phone","player_state":{"context_uri":%q,"track":{"uri":"spotify:track:d","metadata":{"title":"D","artist_name":"One"}},"next_tracks":[%s%s]}}`, pl.ID, extra, listeningNext("e", "context", ""))
+		a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: []byte(data)})
+	}
+	list("")
+	if a.pl.PrivateQueue() {
+		t.Fatal("the ordinary replacement was not confirmed")
+	}
+	list(listeningNext("b", "queue", "") + ",")
+	a.saveSession()
+	a.leaveHistory()
+	if len(a.pl.Queue()) != 0 || otherSession().pl.Current() != nil {
+		t.Fatal("the old B hid the addition to the new playlist")
+	}
+}
+
+// Only the requested replacement may change ownership. An older machine
+// extending its tail, or a replay sharing just the first track, used to do so.
+func TestListeningDayConnectUnrelatedMachine(t *testing.T) {
+	for _, step := range []string{"old report", "ordinary replay"} {
+		t.Run(step, func(t *testing.T) {
+			a := listeningConnect(t)
+			pl := &spotify.Playlist{ID: "spotify:playlist:regular", Tracks: []spotify.Track{{ID: "a"}, {ID: "c"}}}
+			songs := []spotify.Track{{ID: "a"}, {ID: "b"}}
+			cmd, post, report := connectCommand, connectPost, connectReport
+			defer func() { connectCommand, connectPost, connectReport = cmd, post, report }()
+			connectPost = func(_ *app, f func()) { f() }
+			connectReport = func(*spotify.Connect, any, int64, int64, float64) error { return nil }
+			rejected := false
+			connectCommand = func(_ *spotify.Connect, _, action string, body map[string]any) error {
+				if action == "play" && (body["context"].(map[string]any)["uri"] == pl.ID) == (step == "old report") {
+					rejected = true
+					return fmt.Errorf("rejected")
+				}
+				return nil
+			}
+			if step == "old report" {
+				a.playDay(songs, 0)
+				a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: []byte(`{"type":"replace_state","state_ref":{"state_index":0},"state_machine":{"state_machine_id":"day","states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:a","name":"Song"}}]}}`)})
+				if !a.pl.PrivateQueue() {
+					t.Fatal("the day was not accepted")
+				}
+				a.playPlaylistFrom(pl, pl.Tracks, 0)
+				a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: []byte(`{"state_machine":{"state_machine_id":"day","states":[{"state_id":"s","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"t","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:a","name":"Song"}},{"metadata":{"uri":"spotify:track:b","name":"Next"}}]}}`)})
+				if q := a.pl.Queue(); len(q) != 2 || q[1].ID != "b" {
+					t.Fatal("missing day report")
+				}
+			} else {
+				listeningMachine(a, "initial", "c")
+				a.playPlaylistFrom(pl, pl.Tracks, 0)
+				a.playDay(songs, 0)
+				listeningMachine(a, "replay", "c")
+			}
+			drainConnectJobs(a)
+			if !rejected {
+				t.Fatal("expected command rejection")
+			}
+			a.saveSession()
+			a.leaveHistory()
+			for _, app := range []*app{a, otherSession()} {
+				q := app.pl.Queue()
+				if step == "old report" && len(q) != 0 || step == "ordinary replay" && (len(q) != 2 || q[1].ID != "c") {
+					t.Fatalf("unrelated machine changed ownership: %+v", q)
+				}
+			}
+		})
+	}
+}
+
+// The new UIDs prove a playlist restarted at C, even when C and D
+// were also the tail of the previous queue containing a day addition.
+func TestListeningDayConnectReplaySuffix(t *testing.T) {
+	a := listeningConnect(t)
+	pl := &spotify.Playlist{ID: "spotify:playlist:normal", Tracks: []spotify.Track{{ID: "a"}, {ID: "c"}, {ID: "d"}}}
+	snapshot := func(track, uid, next string) {
+		data := fmt.Sprintf(`{"active_device_id":"phone","player_state":{"context_uri":%q,"track":{"uri":"spotify:track:%s","uid":%q,"metadata":{"title":"Song","artist_name":"One"}},"next_tracks":[%s]}}`, pl.ID, track, uid, next)
+		a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: []byte(data)})
+	}
+	tail := listeningNext("c", "context", "old-c") + "," + listeningNext("d", "context", "old-d")
+	snapshot("a", "old-a", tail)
+	a.pl.QueueTrack(spotify.Track{ID: "b"}, false, a.historyAccount())
+	a.playPlaylistFrom(pl, pl.Tracks, 1)
+	snapshot("a", "old-a", listeningNext("b", "queue", "b")+","+tail)
+	if !a.pl.PrivateQueue() {
+		t.Fatal("missing addition")
+	}
+	snapshot("c", "new-c", listeningNext("d", "context", "new-d"))
+	a.saveSession()
+	a.leaveHistory()
+	for _, app := range []*app{a, otherSession()} {
+		if q := app.pl.Queue(); len(q) != 2 || q[0].ID != "c" || q[1].ID != "d" {
+			t.Fatalf("lost the confirmed ordinary tail: %+v", q)
+		}
+	}
+}
+
 // Asking for the very next song must leave the ordinary play order
 // alone even if the same ID also occurs earlier in the queue.
 func TestListeningDayNextAlreadyNext(t *testing.T) {
