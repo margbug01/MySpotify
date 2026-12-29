@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -397,6 +398,101 @@ func otherSession() *app {
 	return b
 }
 
+// Replaying an unchanged queue without UIDs used to retain every request indefinitely.
+func TestListeningDayConnectRepeatedRequest(t *testing.T) {
+	a := listeningConnect(t)
+	sent := captureConnectCommands(t)
+	snapshot := func() { listeningSnapshot(a, "phone", "a", "context", listeningNext("b", "context", "")) }
+	snapshot()
+	day := []spotify.Track{{ID: "a"}, {ID: "b"}}
+	for range 50 {
+		a.playDay(day, 0)
+		drainConnectJobs(a)
+		snapshot()
+	}
+	if len(*sent) != 50 || len(a.connect.queueChanges) != 1 || a.pl.PrivateQueue() {
+		t.Fatalf("sent %d, pending %d, private %v", len(*sent), len(a.connect.queueChanges), a.pl.PrivateQueue())
+	}
+	a.playDay([]spotify.Track{{ID: "a"}, {ID: "c"}}, 0)
+	drainConnectJobs(a)
+	listeningSnapshot(a, "phone", "a", "context", listeningNext("c", "context", ""))
+	if !a.pl.PrivateQueue() || len(a.connect.queueChanges) != 0 {
+		t.Fatal("a different tail did not confirm the new day")
+	}
+}
+
+// Missing queue updates must neither block a fresh play nor expose a late private one.
+func TestListeningDayConnectMissingUpdates(t *testing.T) {
+	a := listeningConnect(t)
+	sent := captureConnectCommands(t)
+	post := connectPost
+	defer func() { connectPost = post }()
+	connectPost = func(_ *app, f func()) { f() }
+	listeningSnapshot(a, "phone", "original", "context", "")
+	a.pl.QueueTrack(spotify.Track{ID: "extra"}, false, a.historyAccount())
+	for i := range maxQueueChanges + 10 {
+		a.playDay([]spotify.Track{{ID: fmt.Sprint(i)}}, 0)
+		drainConnectJobs(a)
+	}
+	listeningSnapshot(a, "phone", "original", "context", "")
+	if a.pl.PrivateQueue() || len(a.connect.queueChanges) > maxQueueChanges {
+		t.Fatal("lost the unchanged public queue or retained every request")
+	}
+	a.plFilter = "filtered"
+	pl := &spotify.Playlist{ID: "spotify:playlist:normal", Tracks: []spotify.Track{{ID: "public"}}}
+	// The first private reply arrives before a matching public request fails.
+	a.playPlaylistFrom(pl, []spotify.Track{{ID: "0"}}, 0)
+	listeningSnapshot(a, "phone", "0", "context", "")
+	accept := connectCommand
+	connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return fmt.Errorf("rejected") }
+	drainConnectJobs(a)
+	connectCommand = accept
+	if !a.pl.PrivateQueue() {
+		t.Fatal("the first private reply was made public")
+	}
+	a.playPlaylistFrom(pl, pl.Tracks, 0)
+	drainConnectJobs(a)
+	listeningSnapshot(a, "phone", "public", "context", "")
+	if len(*sent) != maxQueueChanges+12 || a.pl.PrivateQueue() {
+		t.Fatal("a new ordinary playlist could not replace the old requests")
+	}
+	listeningSnapshot(a, "phone", "public", "context", listeningNext("extra", "queue", "late"))
+	if !a.pl.PrivateQueue() {
+		t.Fatal("an earlier private addition arrived after the playlist")
+	}
+	listeningSnapshot(a, "speaker", "next", "context", "")
+	if a.connect.awaitingQueue() {
+		t.Fatal("old confirmations survived a device switch")
+	}
+}
+
+// A failed replay must only withdraw its own attempt, even if the other reply is late.
+func TestListeningDayConnectRepeatedFailure(t *testing.T) {
+	cmd, post := connectCommand, connectPost
+	defer func() { connectCommand, connectPost = cmd, post }()
+	connectPost = func(_ *app, f func()) { f() }
+	for _, success := range []int{0, 1, 2} {
+		a := listeningConnect(t)
+		listeningSnapshot(a, "phone", "x", "context", "")
+		attempt := 0
+		connectCommand = func(*spotify.Connect, string, string, map[string]any) error {
+			attempt++
+			if attempt != success {
+				return fmt.Errorf("rejected")
+			}
+			return nil
+		}
+		for range 2 {
+			a.playDay([]spotify.Track{{ID: "a"}}, 0)
+		}
+		drainConnectJobs(a)
+		listeningSnapshot(a, "phone", "a", "context", "")
+		if attempt != 2 || a.pl.PrivateQueue() != (success != 0) || len(a.connect.queueChanges) != 0 {
+			t.Errorf("wrong queue ownership after successful attempt %d", success)
+		}
+	}
+}
+
 // A replacement starting with the same song used to make the old day's
 // tail public while the cluster still supplied that tail to the new machine.
 func TestListeningDayConnectOldTail(t *testing.T) {
@@ -595,6 +691,63 @@ func TestListeningDayConnectAddThenReplay(t *testing.T) {
 				if step == "rejected" && len(q) != 0 || step == "replaced" && (len(q) != 2 || q[1].ID != "c") {
 					t.Fatalf("wrong replay result after account switch: %+v", q)
 				}
+			}
+		})
+	}
+}
+
+// A single mirror snapshot may confirm both day playback and a normal
+// queue insertion. Save all entries, with the day owner's restriction.
+func TestListeningDayConnectMergedMirror(t *testing.T) {
+	for _, tc := range []struct {
+		want    string
+		shuffle bool
+	}{{"adb", false}, {"adba", false}, {"adba", true}, {"dab", false}} {
+		t.Run(fmt.Sprintf("%s-shuffle-%v", tc.want, tc.shuffle), func(t *testing.T) {
+			a := listeningConnect(t)
+			listeningSnapshot(a, "phone", "x", "context", "")
+			if tc.shuffle {
+				a.here(func() { a.pl.ToggleShuffle() })
+			}
+			var day []spotify.Track
+			var rows []string
+			for i, id := range tc.want {
+				provider := "context"
+				if id == 'd' {
+					provider = "queue"
+				} else {
+					day = append(day, spotify.Track{ID: string(id)})
+				}
+				if i != 0 {
+					rows = append(rows, listeningNext(string(id), provider, fmt.Sprint(i)))
+				}
+			}
+			a.playDay(day, 0)
+			a.pl.AddToQueue(spotify.Track{ID: "d"})
+			current := "context"
+			if tc.want[0] == 'd' {
+				current = "queue"
+			}
+			listeningSnapshot(a, "phone", tc.want[:1], current, strings.Join(rows, ","))
+			check := func(app *app) {
+				t.Helper()
+				q := app.pl.Queue()
+				if len(q) != len(tc.want) || !app.pl.PrivateQueue() {
+					t.Fatalf("unprotected or incomplete queue: %+v", q)
+				}
+				for i := range q {
+					if q[i].ID != tc.want[i:i+1] {
+						t.Fatalf("changed order: %+v", q)
+					}
+				}
+			}
+			check(a)
+			own := newTestApp()
+			own.restoreSession()
+			check(own)
+			a.leaveHistory()
+			if len(a.pl.Queue()) != 0 || otherSession().pl.Current() != nil {
+				t.Fatal("the merged mirror escaped on sign-out")
 			}
 		})
 	}

@@ -118,6 +118,7 @@ func (a *app) leaveHistory() {
 	a.finishPlay()
 	if a.connect != nil {
 		a.connect.queueChanges = nil
+		a.connect.queueGuard = queueGuard{}
 	}
 	if a.pl != nil && a.pl.ForgetAccountQueue() {
 		a.nowPlaying = false
