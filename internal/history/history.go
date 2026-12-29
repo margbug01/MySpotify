@@ -33,6 +33,7 @@ type Details struct {
 	Account       string           `json:"account_id,omitempty"`
 	RecordSource  string           `json:"record_source"`
 	SourceOrder   int              `json:"source_order,omitempty"`
+	OrderAfter    []string         `json:"order_after,omitempty"`
 	ImportBatchID string           `json:"import_batch_id,omitempty"`
 	OtherBatches  []string         `json:"other_batch_ids,omitempty"`
 	Merged        []Play           `json:"merged_plays,omitempty"`

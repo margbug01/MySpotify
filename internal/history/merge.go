@@ -17,7 +17,6 @@ type collection struct {
 	byPlay     map[playKey]*Play
 	byAction   map[string]int
 	incomplete bool
-	order      map[*Play]*orderNode
 }
 
 func collect(ctx context.Context, dir, account string, actions bool) (*collection, error) {
@@ -29,7 +28,7 @@ func collect(ctx context.Context, dir, account string, actions bool) (*collectio
 }
 
 func readSources(ctx context.Context, dir, account string, actions bool) (*collection, error) {
-	c := &collection{byPlay: make(map[playKey]*Play), byAction: make(map[string]int), order: make(map[*Play]*orderNode)}
+	c := &collection{byPlay: make(map[playKey]*Play), byAction: make(map[string]int)}
 	local := make(sourceOrder)
 	err := readPlays(dir, account, func(p Play) { c.addPlay(&p, local) })
 	if err != nil {
@@ -88,7 +87,7 @@ func (c *collection) addPlay(p *Play, positions sourceOrder) bool {
 	key := playKey{d.Account, d.ID}
 	prior := c.byPlay[key]
 	if positions != nil {
-		positions.note(p, prior)
+		positions.note(p, prior, len(c.plays))
 	}
 	if prior != nil {
 		have := &prior.MySpotify

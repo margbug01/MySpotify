@@ -164,6 +164,59 @@ func TestImportContradictoryOrder(t *testing.T) {
 	})
 }
 
+// A conflict between B and C must not move the matched A behind them on restore and split.
+func TestImportConflictSplitOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := &Log{Dir: t.TempDir()}, &Log{Dir: t.TempDir()}
+		zero, one := strings.Replace(regular, "61346", "0", 1), strings.Replace(regular, "61346", "1", 1)
+		importFile(t, a, fileWith(t, "one.json", "["+regular+","+zero+","+one+"]"))
+		time.Sleep(time.Second)
+		importFile(t, a, fileWith(t, "two.json", "["+one+","+zero+"]"))
+		time.Sleep(time.Second)
+		ext := importFile(t, a, fileWith(t, "three.json", "["+extended+"]"))
+		moved := importFile(t, b, archiveWith(t, readRows(t, a, 3)))
+		for l, id := range map[*Log]string{a: ext.ID, b: moved.ID} {
+			if err := l.SetSeparate(t.Context(), "me", id, true); err != nil {
+				t.Fatal(err)
+			}
+			for i, r := range readRows(t, l, 4) {
+				if *r.(Play).MSPlayed != []int64{61346, 0, 1, 61346}[i] {
+					t.Fatalf("row %d moved after split: %d", i, *r.(Play).MSPlayed)
+				}
+			}
+		}
+	})
+}
+
+// Independent files establish display order only, so adding a complete source must work identically after a move.
+func TestImportIndependentThenComplete(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := &Log{Dir: t.TempDir()}, &Log{Dir: t.TempDir()}
+		x, y := extended, strings.Replace(extended, "61346", "5000", 1)
+		importFile(t, a, fileWith(t, "one.json", "["+y+"]"))
+		time.Sleep(time.Second)
+		importFile(t, a, fileWith(t, "two.json", "["+x+"]"))
+		importFile(t, b, archiveWith(t, readRows(t, a, 2)))
+		time.Sleep(time.Second)
+		full := fileWith(t, "full.json", "["+x+","+y+"]")
+		for _, l := range []*Log{a, b} {
+			check := func(ms int64) {
+				t.Helper()
+				if first := *readRows(t, l, 2)[0].(Play).MSPlayed; first != ms {
+					t.Fatalf("first %d, want %d", first, ms)
+				}
+			}
+			check(5000)
+			added := importFile(t, l, full)
+			check(61346)
+			if err := l.UndoImport(t.Context(), "me", added.ID); err != nil {
+				t.Fatal(err)
+			}
+			check(5000)
+		}
+	})
+}
+
 // A torn manifest used to block management of every batch and hide healthy local plays.
 func TestImportBrokenManifest(t *testing.T) {
 	l := &Log{Dir: t.TempDir()}

@@ -6,121 +6,132 @@ import (
 	"time"
 )
 
-// A batch constrains the order only of plays with the same instant and
-// source. Shared IDs connect these sequences across overlapping downloads.
+// SourceOrder is the last displayed position, useful when a row travels
+// nested in a different minute. Only OrderAfter records actual evidence
+// from an original file. Independent batches never imply an edge.
 type instant struct {
 	account, source string
 	at              time.Time
 }
 
+func orderKey(p *Play) instant {
+	return instant{p.MySpotify.Account, p.MySpotify.RecordSource, p.OccurredAt().UTC()}
+}
+
 type position struct {
-	play *Play
-	rank int
+	play       *Play
+	slot, rank int
+	after      []string
 }
 
 type sourceOrder map[instant][]position
 
-func orderKey(row *Play) instant {
-	return instant{row.MySpotify.Account, row.MySpotify.RecordSource, row.OccurredAt().UTC()}
-}
-
-func (o sourceOrder) note(row, known *Play) {
+func (o sourceOrder) note(row, known *Play, slot int) {
+	if known != nil {
+		slot = -1
+	}
+	d := &row.MySpotify
 	key := orderKey(row)
-	o[key] = append(o[key], position{cmp.Or(known, row), row.MySpotify.SourceOrder})
+	o[key] = append(o[key], position{cmp.Or(known, row), slot, d.SourceOrder, d.OrderAfter})
+	d.OrderAfter = nil
 }
 
-type orderNode struct {
-	next           []*orderNode
-	incoming, rank int
-}
-
+// Restore the order of new rows within their own slots, leaving earlier
+// batches in place. A raw file has no ranks, so its order is evidence.
 func (c *collection) link(o sourceOrder) {
 	for _, group := range o {
 		if len(group) < 2 {
 			continue
 		}
-		// Original shards have no ranks. A restored archive can have
-		// an earlier row nested in a later play from a different source.
-		slices.SortStableFunc(group, func(a, b position) int { return cmp.Compare(a.rank, b.rank) })
-		var prev *orderNode
+		var slots []int
 		for _, pos := range group {
-			n := c.order[pos.play]
-			if n == nil {
-				n = &orderNode{rank: 1}
-				c.order[pos.play] = n
+			if pos.slot >= 0 {
+				slots = append(slots, pos.slot)
 			}
-			if prev != nil && prev != n {
-				prev.next = append(prev.next, n)
-				n.incoming++
+		}
+		slices.SortStableFunc(group, func(a, b position) int { return cmp.Compare(a.rank, b.rank) })
+		for i, pos := range group {
+			if pos.slot >= 0 {
+				c.plays[slots[0]] = pos.play
+				slots = slots[1:]
 			}
-			prev = n
+			d := &pos.play.MySpotify
+			if pos.rank > 0 {
+				d.OrderAfter = append(d.OrderAfter, pos.after...)
+			} else if i > 0 {
+				d.OrderAfter = append(d.OrderAfter, group[i-1].play.MySpotify.ID)
+			}
 		}
 	}
 }
 
-// Propagate the longest known chain in topological order. If two files
-// contradict each other, fall back to input order at that instant only.
+// Rank peers within one account, source and instant. This includes
+// independent singletons and conflict fallbacks, so a later split after
+// restore cannot move a nested row behind its former neighbours.
 func (c *collection) rank() {
-	if len(c.order) == 0 {
-		return
-	}
-	var ready []*orderNode
-	for _, n := range c.order {
-		if n.incoming == 0 {
-			ready = append(ready, n)
-		}
-	}
-	for len(ready) > 0 {
-		n := ready[0]
-		ready = ready[1:]
-		for _, next := range n.next {
-			next.rank = max(next.rank, n.rank+1)
-			next.incoming--
-			if next.incoming == 0 {
-				ready = append(ready, next)
-			}
-		}
-	}
-	conflicts := make(map[instant]bool)
-	for p, n := range c.order {
-		if n.incoming != 0 {
-			conflicts[orderKey(p)] = true
-		}
-	}
-	// Only reorder slots occupied by peers. A global rank sort would
-	// move an assigned play ahead of older, interleaved unassigned rows.
 	slots := make(map[instant][]int)
 	for i, p := range c.plays {
-		n := c.order[p]
-		if n == nil {
-			continue
-		}
 		key := orderKey(p)
-		if conflicts[key] {
-			p.MySpotify.SourceOrder = 0
-			continue
-		}
-		p.MySpotify.SourceOrder = n.rank
 		slots[key] = append(slots[key], i)
 	}
 	for _, indices := range slots {
+		if len(indices) < 2 {
+			continue
+		}
 		peers := make([]*Play, len(indices))
 		for i, idx := range indices {
 			peers[i] = c.plays[idx]
 		}
-		slices.SortStableFunc(peers, func(a, b *Play) int { return cmp.Compare(a.MySpotify.SourceOrder, b.MySpotify.SourceOrder) })
+		orderPeers(peers)
 		for i, idx := range indices {
 			c.plays[idx] = peers[i]
+			peers[i].MySpotify.SourceOrder = i + 1
 		}
 	}
-	// Export the resulting order, including independent rows interleaved
-	// with these chains. Graph depths alone can tie or omit a singleton.
-	ranks := make(map[instant]int, len(slots))
-	for _, p := range c.plays {
-		key := orderKey(p)
-		if len(slots[key]) != 0 {
-			ranks[key]++
-			p.MySpotify.SourceOrder = ranks[key]
+}
+
+// Propagate the longest known chain through shared play IDs. Neither
+// transitive ranks nor arbitrary tie breaks become new evidence.
+func orderPeers(peers []*Play) {
+	type node struct {
+		next           []int
+		incoming, rank int
+	}
+	nodes := make([]node, len(peers))
+	index := make(map[string]int, len(peers))
+	for i, p := range peers {
+		index[p.MySpotify.ID] = i
+	}
+	var ready []int
+	for i, p := range peers {
+		d := &p.MySpotify
+		slices.Sort(d.OrderAfter)
+		d.OrderAfter = slices.Compact(d.OrderAfter)
+		for _, id := range d.OrderAfter {
+			if j, ok := index[id]; ok && j != i {
+				nodes[j].next = append(nodes[j].next, i)
+				nodes[i].incoming++
+			}
+		}
+		if nodes[i].incoming == 0 {
+			ready = append(ready, i)
 		}
 	}
+	for k := 0; k < len(ready); k++ {
+		n := &nodes[ready[k]]
+		for _, j := range n.next {
+			next := &nodes[j]
+			next.rank = max(next.rank, n.rank+1)
+			next.incoming--
+			if next.incoming == 0 {
+				ready = append(ready, j)
+			}
+		}
+	}
+	if len(ready) != len(peers) {
+		return // Contradictory files. Keep this group's stable input order.
+	}
+	slices.SortStableFunc(peers, func(a, b *Play) int {
+		return cmp.Compare(nodes[index[a.MySpotify.ID]].rank, nodes[index[b.MySpotify.ID]].rank)
+	})
 }
