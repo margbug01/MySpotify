@@ -234,32 +234,35 @@ func (c *collection) merge(ctx context.Context, incoming int, preview *Preview) 
 		}
 		// Bound the work for pathological inputs with thousands of
 		// zero-duration rows in one minute. Keep all such evidence.
-		if len(group) > 128 {
-			if preview != nil {
-				for _, i := range group {
-					if i >= incoming {
-						preview.Possible++
-					}
+		large := len(group) > 128
+		if preview != nil {
+			// Count each incoming row once, even when its only candidate
+			// arrived in the same part. No merged rows are needed here.
+			for _, idx := range group {
+				if idx < incoming {
+					continue
+				}
+				if large || slices.ContainsFunc(group, func(other int) bool {
+					suspect, _ := comparePlays(c.plays[idx], c.plays[other])
+					return suspect
+				}) {
+					preview.Possible++
 				}
 			}
 			continue
 		}
+		if large {
+			continue
+		}
 		links := make([][]int, len(group))
-		possible := make([]bool, len(group))
 		for i, idx := range group {
 			links[i] = append(links[i], i)
 			for j := i + 1; j < len(group); j++ {
-				suspect, match := comparePlays(c.plays[idx], c.plays[group[j]])
-				if suspect {
-					possible[i], possible[j] = true, true
-				}
+				_, match := comparePlays(c.plays[idx], c.plays[group[j]])
 				if match {
 					links[i] = append(links[i], j)
 					links[j] = append(links[j], i)
 				}
-			}
-			if preview != nil && idx >= incoming && possible[i] {
-				preview.Possible++
 			}
 		}
 		for i, set := range links {
@@ -289,6 +292,8 @@ func (c *collection) merge(ctx context.Context, incoming int, preview *Preview) 
 			}
 		}
 	}
-	c.plays = slices.DeleteFunc(c.plays, func(p *Play) bool { return p == nil })
+	if preview == nil {
+		c.plays = slices.DeleteFunc(c.plays, func(p *Play) bool { return p == nil })
+	}
 	return ctx.Err()
 }

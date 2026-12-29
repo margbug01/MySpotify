@@ -166,9 +166,14 @@ func TestRestoreCombinedSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := fileWith(t, "data.zip", data.String())
-	first := importFile(t, a, path)
-	if first.Plays != 3 || first.Spotify.Shards != 2 {
-		t.Fatal(first)
+	// The account row has two candidates in the same download. Count each row once.
+	var possible int
+	first, err := a.Import(t.Context(), path, "me", func(p Preview) bool {
+		possible = p.Possible
+		return true
+	})
+	if err != nil || first.ID == "" || first.Plays != 3 || first.Spotify.Shards != 2 || possible != 3 {
+		t.Fatalf("import: %+v, possible %d, err %v", first, possible, err)
 	}
 	end := time.Date(2026, 1, 2, 0, 2, 23, 456000000, time.UTC)
 	local := LocalPlay("linked", "me", end.Add(-5*time.Minute), end, 61346*time.Millisecond, spotify.Track{
