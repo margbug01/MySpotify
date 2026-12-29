@@ -12,6 +12,7 @@ import (
 
 type playRequest struct {
 	TrackID, LinkedFrom string
+	skipUID             string          // Connect queue entry we asked to skip, until the cluster moves
 	tracks              map[string]bool // only for local lists without a Spotify context URI
 	history.Origin
 }
@@ -84,6 +85,7 @@ func (p *playRequest) matches(tr *spotify.Track) bool {
 // A new cue ends the previous play even if the queue repeats a URI.
 // The next clock starts only when the output actually plays.
 func (a *app) trackCued(tr spotify.Track, automatic bool) {
+	a.pl.FlushSound()
 	now := time.Now()
 	if automatic {
 		o := history.Origin{Selection: "auto"}
@@ -94,7 +96,7 @@ func (a *app) trackCued(tr spotify.Track, automatic bool) {
 			o.Selection, o.RepeatOf = "repeat", n.ID
 		}
 		a.pendingPlay = &playRequest{TrackID: tr.ID, LinkedFrom: tr.LinkedFrom, Origin: o}
-	} else if !a.pendingPlay.matches(&tr) {
+	} else if !a.pendingPlay.matches(&tr) || a.pendingPlay.skipUID != "" {
 		a.pendingPlay = nil
 	}
 	if n, ok := a.hear.hear(now, nil, false); ok {
@@ -104,8 +106,13 @@ func (a *app) trackCued(tr spotify.Track, automatic bool) {
 }
 
 func (a *app) finishPlay() {
+	if a.pl != nil {
+		a.pl.FlushSound()
+	}
+	now := time.Now()
+	a.fadeChanged(now, false, true)
 	a.pendingPlay = nil
-	a.listenAt(time.Now(), nil, false)
+	a.listenAt(now, nil, false)
 }
 
 func (a *app) listenAt(now time.Time, tr *spotify.Track, sounding bool) {

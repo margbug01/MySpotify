@@ -229,6 +229,7 @@ async function checkEndings() {
     const outgoing = elements.at(-1);
     player.play(8);
     outgoing.currentTime = 244;
+    const before = events.length;
     player.leave(8);
     player.load(9, null, 6);
     const incoming = elements.at(-1);
@@ -238,6 +239,7 @@ async function checkEndings() {
     tick();
     assert.equal(outgoing.volume, 1, 'the next song is still buffering');
     assert.equal(incoming.volume, 0);
+    assert.ok(!events.slice(before).some(e => e.type === 'faded'));
     if (mode === 'ended') outgoing.handlers.ended();
     if (mode === 'pause') player.pause(9);
     incoming.handlers.playing();
@@ -251,6 +253,7 @@ async function checkEndings() {
     }
     assert.equal(incoming.volume, 1, mode);
     assert.equal(outgoing.removed, true, mode);
+    assert.deepEqual(events.slice(before).filter(e => e.type === 'faded').map(e => e.gen), [8], mode);
     player.unload(9);
     assert.equal(intervals.size, 0);
   }

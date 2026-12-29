@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -123,6 +124,40 @@ func TestConnectRepeatHistory(t *testing.T) {
 	reply(nil)
 	if n := wantActions(t, a, "repeat_one_on")[0]; n.TargetID != "one" {
 		t.Fatalf("wrong song: %+v", n)
+	}
+}
+
+// A rejected request to enter repeat-one used to produce a spurious off on the next press.
+func TestConnectRepeatHistoryBurst(t *testing.T) {
+	old := connectCommand
+	defer func() { connectCommand = old }()
+	for _, refused := range []bool{true, false} {
+		a := testConnectApp(t)
+		a.historyDir = t.TempDir()
+		cluster(a, false, true, false)
+		var calls int
+		connectCommand = func(*spotify.Connect, string, string, map[string]any) error {
+			calls++
+			if calls == 1 && refused {
+				return errors.New("rejected")
+			}
+			return nil
+		}
+		a.pl.CycleRepeat()
+		a.pl.CycleRepeat()
+		if len(a.connect.jobs) != 2 {
+			t.Fatal("missing repeat commands")
+		}
+		(<-a.connect.jobs)()
+		(<-a.connect.jobs)()
+		if calls != 2 {
+			t.Fatalf("sent %d repeat commands", calls)
+		}
+		if refused {
+			wantActions(t, a)
+		} else {
+			wantActions(t, a, "repeat_one_on", "repeat_one_off")
+		}
 	}
 }
 
@@ -257,6 +292,43 @@ func TestPlaylistAddActions(t *testing.T) {
 	})
 }
 
+// A delayed playlist creation used to attach its initial addition to the next repeat.
+func TestPlaylistCreationActionsAcrossRepeat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := historyApp(t)
+		a.route = route{page: pagePlaylist, playlist: pl12}
+		tr := a.playlists[pl10].Tracks[0]
+		a.pl.Cue([]spotify.Track{tr})
+		a.listenAt(time.Now(), &tr, true)
+		requested, play := time.Now(), a.hear.note.ID
+		a.naming = nameDialog{name: "Weekend", add: []spotify.Track{tr, tr}}
+		oldCreate, oldAdd, oldPost := createPlaylist, addToPlaylist, playlistCreatedPost
+		defer func() { createPlaylist, addToPlaylist, playlistCreatedPost = oldCreate, oldAdd, oldPost }()
+		reply := make(chan func(), 1)
+		playlistCreatedPost = func(_ *app, fn func()) { reply <- fn }
+		createPlaylist = func(user, name string) (*spotify.Playlist, error) {
+			return &spotify.Playlist{ID: pl12, Name: name}, nil
+		}
+		addToPlaylist = func(id string, songs ...string) error {
+			if id != pl12 || !slices.Equal(songs, []string{tr.ID}) {
+				t.Errorf("added %v to %s", songs, id)
+			}
+			return nil
+		}
+		a.submitName()
+		resume := <-reply
+		time.Sleep(time.Second)
+		a.trackCued(tr, true)
+		a.listenAt(time.Now(), &tr, true)
+		resume()
+		synctest.Wait()
+		n := wantActions(t, a, "playlist_created", "playlist_tracks_added")[1]
+		if play == "" || a.hear.note.ID == play || n.PlayID != play || !n.At.Equal(requested) || n.TargetID != pl12 || len(n.Tracks) != 1 {
+			t.Fatalf("addition %v for play %s at %v", n, play, requested)
+		}
+	})
+}
+
 // Undo links only the successfully restored batch to the removal and cannot run from a second account.
 func TestPlaylistUndoHistory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -378,13 +450,156 @@ func TestConsecutiveCopies(t *testing.T) {
 	})
 }
 
+// Buffering time must not promote a 29.5-second listen even when both events reach the app late.
+func TestHearingStallBelowThreshold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := historyApp(t)
+		a.pl.Cue([]spotify.Track{{ID: "short", Duration: 60000}})
+		a.soundChanged(time.Now(), true)
+		time.Sleep(29 * time.Second)
+		stall := time.Now()
+		time.Sleep(2 * time.Second)
+		resume := time.Now()
+		time.Sleep(500 * time.Millisecond)
+		a.soundChanged(stall, false)
+		a.soundChanged(resume, true)
+		a.finishPlay()
+		a.plays.local.Wait()
+		plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+		if err != nil || len(plays) != 0 {
+			t.Fatalf("short play: %+v, %v", plays, err)
+		}
+	})
+}
+
+// The old song still sounds while a crossfade waits for the next decoder.
+func TestHearingDelayedCrossfade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := historyApp(t)
+		old, next := spotify.Track{ID: "old", Duration: 60000}, spotify.Track{ID: "next", Duration: 60000}
+		start := time.Now()
+		a.listenAt(start, &old, true)
+		time.Sleep(22 * time.Second)
+		a.beginFade()
+		a.trackCued(next, true)
+		time.Sleep(9 * time.Second)
+		a.listenAt(time.Now(), &next, true)
+		time.Sleep(time.Second)
+		a.fadeChanged(time.Now(), false, true)
+		time.Sleep(5 * time.Second)
+		a.finishPlay()
+		a.plays.local.Wait()
+		plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+		if err != nil || len(plays) != 1 || plays[0].Track().ID != old.ID || plays[0].Heard() != 32*time.Second || !plays[0].TS.Equal(start.Add(32*time.Second)) {
+			t.Fatalf("crossfade: %+v, %v", plays, err)
+		}
+	})
+}
+
+func connectListen(t *testing.T) *app {
+	t.Helper()
+	a := testConnectApp(t)
+	a.historyDir = t.TempDir()
+	a.connect.decorating = true // never fetch track metadata
+	a.connect.cluster.Active = "local"
+	a.connect.cluster.Player.Track.URI = "spotify:track:one"
+	a.connect.cluster.Player.Track.UID = "old"
+	a.connect.ref = &spotify.ConnectRef{}
+	a.connect.machine.ID = "m"
+	a.pl.Current().UID = "old"
+	a.pl.ShowVideo(nil)
+	a.pl.Changed = a.heardNow
+	a.pl.SoundChanged = a.soundChanged
+	a.pl.Cued = a.trackCued
+	a.listenAt(time.Now(), a.pl.Current(), true)
+	return a
+}
+
+func replaceSong(a *app, machine string, paused bool) {
+	cmd := fmt.Sprintf(`{"type":"replace_state","state_ref":{"state_index":0,"paused":%t},"state_machine":{"state_machine_id":%q,"states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`, paused, machine)
+	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
+}
+
+// A pause before Connect rejected a same-song selection used to split a qualifying play in two.
+func TestConnectRejectedSelectionHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := connectListen(t)
+		id := a.hear.note.ID
+		time.Sleep(20 * time.Second)
+		a.expectPlay(a.pl.Queue(), 0, spotify.HomeItem{}, "daily", "track")
+		a.pl.PlayQueue(a.pl.Queue(), 0)
+		if len(a.connect.jobs) != 1 {
+			t.Fatal("missing play command")
+		}
+		job := <-a.connect.jobs
+		replaceSong(a, "m", true)
+		old, post := connectCommand, connectPost
+		defer func() { connectCommand, connectPost = old, post }()
+		connectPost = func(_ *app, fn func()) { fn() }
+		connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return errors.New("rejected") }
+		if job() == nil || a.pendingPlay != nil || a.pl.Playing() {
+			t.Fatal("play was not rejected while paused")
+		}
+		time.Sleep(2 * time.Second)
+		replaceSong(a, "m", false)
+		a.listenAt(time.Now(), a.pl.Current(), true)
+		time.Sleep(15 * time.Second)
+		a.finishPlay()
+		a.plays.local.Wait()
+		plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+		if err != nil || len(plays) != 1 || plays[0].MySpotify.ID != id || plays[0].Heard() != 35*time.Second {
+			t.Fatalf("play after rejection: %+v, %v", plays, err)
+		}
+	})
+}
+
+// A skip to another copy on a fresh machine used to merge two short listens; a seek must not split one.
+func TestConnectSkipHistory(t *testing.T) {
+	for _, queueFirst := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			a := connectListen(t)
+			id := a.hear.note.ID
+			time.Sleep(10 * time.Second)
+			replaceSong(a, "m", false)
+			a.pl.Seek(0)
+			a.listenAt(time.Now(), a.pl.Current(), true)
+			if id == "" || a.hear.note.ID != id {
+				t.Fatal("seek split the first listen")
+			}
+			time.Sleep(10 * time.Second)
+			a.pl.Next()
+			queue := func() {
+				a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"is_playing":true,"track":{"uri":"spotify:track:one","uid":"new"}}}`)})
+			}
+			if queueFirst {
+				queue()
+			}
+			replaceSong(a, "new", false)
+			if !queueFirst {
+				queue()
+			}
+			a.listenAt(time.Now(), a.pl.Current(), true)
+			if a.pl.Current().UID != "new" || a.hear.note.ID == id || a.hear.note.ID == "" {
+				t.Fatal("same-song skip did not start a fresh listen")
+			}
+			time.Sleep(20 * time.Second)
+			a.finishPlay()
+			a.plays.local.Wait()
+			plays, _, err := history.ReadPlays(a.historyDir, a.historyAccount())
+			if err != nil || len(plays) != 0 {
+				t.Fatalf("combined adjacent copies: %+v, %v", plays, err)
+			}
+		})
+	}
+}
+
 // A phone taking over the same short song used to leave it open until another track played.
 func TestLocalPlayEndsOnTransfer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := testConnectApp(t)
 		a.historyDir = t.TempDir()
 		a.pl.Changed = a.heardNow
-		a.pl.SoundChanged = a.heardNow
+		a.pl.SoundChanged = a.soundChanged
 		a.pl.Finished = a.finishPlay
 		a.connect.decorating = true // no catalogue lookups on handoff
 		a.pl.Current().Duration = 40000

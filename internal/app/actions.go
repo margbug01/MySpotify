@@ -52,9 +52,9 @@ func (n actionNote) record(err error) {
 
 // Only a user transition into or out of repeat-one belongs in the history.
 // Incoming device state, restored settings and the repeats themselves do not.
-func (a *app) repeatAction(before, after player.RepeatMode) actionNote {
+func (a *app) repeatAction(after player.RepeatMode) actionNote {
 	tr := a.pl.Current()
-	if tr == nil || tr.Episode || a.isRemote() || (before == player.RepeatOne) == (after == player.RepeatOne) {
+	if tr == nil || tr.Episode || a.isRemote() {
 		return actionNote{}
 	}
 	event := "repeat_one_off"
@@ -65,7 +65,10 @@ func (a *app) repeatAction(before, after player.RepeatMode) actionNote {
 }
 
 func (a *app) repeatCycled(before, after player.RepeatMode) {
-	n := a.repeatAction(before, after)
+	if (before == player.RepeatOne) == (after == player.RepeatOne) {
+		return
+	}
+	n := a.repeatAction(after)
 	if n.dir != "" {
 		a.playHistory().local.Go(func() { n.record(nil) })
 	}

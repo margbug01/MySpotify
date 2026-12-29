@@ -121,11 +121,37 @@ func (a *app) leaveHistory() {
 // heardNow follows only local sound. A mirror must never extend or
 // resume a play, even when the phone takes over the same song.
 func (a *app) heardNow() {
+	a.pl.FlushSound()
+	a.soundChanged(time.Now(), a.pl.Sounding())
+}
+
+func (a *app) soundChanged(at time.Time, sounding bool) {
 	if a.isRemote() || a.historyAccount() == "" {
-		a.listenAt(time.Now(), nil, false)
+		a.fadeChanged(at, false, true)
+		a.listenAt(at, nil, false)
 		return
 	}
-	a.listenAt(time.Now(), a.pl.Current(), a.pl.Sounding())
+	a.listenAt(at, a.pl.Current(), sounding)
+}
+
+func (a *app) beginFade() {
+	a.fading = a.hear
+	a.hear = hearing{list: a.hear.list}
+}
+
+func (a *app) fadeChanged(at time.Time, sounding, done bool) {
+	h := &a.fading
+	if h.note.ID == "" {
+		return
+	}
+	if !done {
+		h.hear(at, &h.note.Track, sounding)
+		return
+	}
+	if n, ok := h.hear(at, nil, false); ok {
+		a.notePlay(n)
+	}
+	*h = hearing{}
 }
 
 // statsSpans are the spans the stats add up: the last four weeks, the last

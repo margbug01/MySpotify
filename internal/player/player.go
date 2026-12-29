@@ -84,9 +84,14 @@ type Player struct {
 	// another pass. Retries and seeks resume the current play instead.
 	// Finished reports that there is no next track to cue.
 	Finished     func()
-	SoundChanged func()
-	Cued         func(track spotify.Track, automatic bool)
-	advancing    bool // inside the automatic transition and any synchronous Connect command
+	SoundChanged func(at time.Time, sounding bool)
+	// Fading moves the current listen out of the way for the next.
+	// The old output can still play or stall until the page lets it go.
+	Fading      func()
+	FadeChanged func(at time.Time, sounding, done bool)
+	leaving     *webOut
+	Cued        func(track spotify.Track, automatic bool)
+	advancing   bool // inside the automatic transition and any synchronous Connect command
 
 	queue   []spotify.Track
 	order   []int // the queue's indices in play order: shuffled or not
@@ -981,6 +986,40 @@ func (p *Player) Loading() bool { return p.loading || p.awaiting }
 // Ready reports whether the current track has loaded, to play.
 func (p *Player) Ready() bool { return p.out != nil }
 
+type soundChange struct {
+	at             time.Time
+	running, faded bool
+}
+
+// FlushSound delivers buffered page events before the player changes
+// tracks, samples the current state or closes the last listen on quit.
+func (p *Player) FlushSound() {
+	if out, ok := p.out.(*webOut); ok {
+		p.flushSound(out)
+	}
+	if p.leaving != nil {
+		p.flushSound(p.leaving)
+	}
+}
+
+func (p *Player) flushSound(out *webOut) {
+	out.mu.Lock()
+	changes := out.changes
+	out.changes = nil
+	out.mu.Unlock()
+	for _, c := range changes {
+		switch {
+		case p.leaving == out:
+			p.FadeChanged(c.at, c.running, c.faded)
+			if c.faded {
+				p.leaving = nil
+			}
+		case p.out == out && p.SoundChanged != nil:
+			p.SoundChanged(c.at, c.running && p.playing && !p.seeking)
+		}
+	}
+}
+
 // Sounding follows the page's playing and waiting events. Playing alone
 // is a request, even while there is no audio yet.
 func (p *Player) Sounding() bool {
@@ -1104,6 +1143,7 @@ func (p *Player) TogglePlay() {
 	}
 	out := p.out
 	if p.playing {
+		p.FlushSound()
 		p.playing = false
 		p.fade.fade(0, fadeOut, func() {
 			p.post(func() {
@@ -1154,6 +1194,7 @@ func (p *Player) Seek(t time.Duration) {
 		p.sync()
 		return
 	}
+	p.FlushSound()
 	p.seekGen++
 	gen := p.seekGen
 	p.seeking, p.seekTo = true, t
@@ -1456,13 +1497,27 @@ func (p *Player) CloseWeb() {
 }
 
 func (p *Player) stop() {
+	p.FlushSound()
 	lead := p.crossing
 	p.crossing, p.overlap = 0, 0
 	if out := p.out; out != nil {
 		if f, ok := out.(interface{ FadeAway() }); ok && lead > 0 {
 			// As the song after starts, this one fades out over it.
 			f.FadeAway()
-			time.AfterFunc(lead+time.Second, out.Close)
+			closeOut := out.Close
+			if old, ok := out.(*webOut); ok && p.Fading != nil && p.FadeChanged != nil {
+				if p.leaving != nil {
+					p.FadeChanged(time.Now(), false, true)
+				}
+				p.leaving = old
+				p.Fading()
+				closeOut = func() {
+					// Also end a fade whose page never reported back.
+					old.event("faded", 0, "", 0)
+					old.Close()
+				}
+			}
+			time.AfterFunc(lead+time.Second, closeOut)
 			p.overlap = lead.Seconds()
 		} else {
 			// Paused first, it fades out over a few milliseconds, rather than
@@ -1474,7 +1529,7 @@ func (p *Player) stop() {
 	hadOutput := p.out != nil
 	p.out = nil
 	if hadOutput && p.SoundChanged != nil {
-		p.SoundChanged()
+		p.SoundChanged(time.Now(), false)
 	}
 	p.showsVideo = false
 	p.seeking = false
@@ -1641,8 +1696,8 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		out.mu.Lock()
 		out.onRunning = func() {
 			p.post(func() {
-				if gen == p.gen && p.out == currentOutput && p.SoundChanged != nil {
-					p.SoundChanged()
+				if gen == p.gen && p.out == currentOutput || p.leaving == out {
+					p.flushSound(out)
 				}
 			})
 		}

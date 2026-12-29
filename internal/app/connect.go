@@ -61,6 +61,9 @@ type connectState struct {
 	options spotify.ConnectOptions
 	shuffle held[bool]
 	repeat  held[player.RepeatMode]
+	// Each burst of presses shares a confirmed mode. Only the serial
+	// command worker reads and updates the value behind the pointer.
+	confirmedRepeat *player.RepeatMode
 }
 
 // setActiveLocked retires controls for the previous device. Until the
@@ -662,7 +665,11 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			tr, err := command.Machine.Track(command.Ref.Index)
 			if cur := a.pl.Current(); err == nil && cur != nil && tr.URI() == cur.URI() && !a.pl.IsRemote() && state.handoff != tr.URI() {
 				moved := state.ref != nil && state.machine.ID == command.Machine.ID && state.ref.Index != command.Ref.Index
-				if moved || a.pendingPlay.matches(&tr) {
+				// A pause or seek of the old state can arrive while a
+				// same-song play request is still pending (or refused).
+				selected := a.pendingPlay.matches(&tr) && a.pendingPlay.skipUID == "" &&
+					!command.Ref.Paused && state.machine.ID != command.Machine.ID
+				if moved || selected {
 					a.trackCued(tr, false)
 				}
 			}
@@ -802,6 +809,17 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 			queue[i] = known
 		} else {
 			missing = true
+		}
+	}
+	// The cluster and replacement machine can arrive in either order.
+	// A new machine has no comparable index, but the queue names both
+	// copies of the same song by UID.
+	if p := a.pendingPlay; p != nil && p.skipUID != "" && len(queue) > 0 && !a.isRemote() {
+		tr := queue[0]
+		if cur := a.pl.Current(); cur != nil && cur.URI() == tr.URI() && p.matches(&tr) && tr.UID != "" && tr.UID != p.skipUID {
+			a.pendingPlay = nil
+			a.trackCued(tr, false)
+			a.listenAt(time.Now(), &tr, a.pl.Sounding())
 		}
 	}
 	a.pl.ConnectQueue(queue)
@@ -988,6 +1006,7 @@ func (a *app) connectControl(action string, value any) bool {
 	case "shuffle", "repeat":
 		// Shown at once, as Spotify is asked.
 		var note actionNote
+		var confirmed *player.RepeatMode
 		answered := func(took bool) {}
 		if action == "shuffle" {
 			v := value.(bool)
@@ -996,7 +1015,11 @@ func (a *app) connectControl(action string, value any) bool {
 			action, extra["value"] = "set_shuffling_context", v
 		} else {
 			mode := value.(player.RepeatMode)
-			note = a.repeatAction(a.pl.Repeat(), mode)
+			note = a.repeatAction(mode)
+			if !state.repeat.on || state.confirmedRepeat == nil {
+				state.confirmedRepeat = new(a.pl.Repeat())
+			}
+			confirmed = state.confirmedRepeat
 			ask := state.repeat.set(mode)
 			answered = func(took bool) { state.repeat.answered(ask, took) }
 			action = "set_options"
@@ -1006,8 +1029,12 @@ func (a *app) connectControl(action string, value any) bool {
 		a.connectOptions(spotify.ConnectOptions{})
 		sent := a.connectJob(func() error {
 			err := state.command(gen, target, action, extra)
-			if state.currentDevice(gen) {
-				note.record(err)
+			if confirmed != nil && err == nil && state.currentDevice(gen) {
+				before, after := *confirmed, value.(player.RepeatMode)
+				*confirmed = after
+				if (before == player.RepeatOne) != (after == player.RepeatOne) {
+					note.record(nil)
+				}
 			}
 			a.post(func() {
 				if a.connect == state && state.currentDevice(gen) {
@@ -1090,6 +1117,10 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		action, extra = "set_queue", body
 	case "skip_next", "skip_prev":
+		if cur := a.pl.Current(); target == state.client.ID && !a.isRemote() && cur != nil && cur.UID != "" {
+			choice = &playRequest{TrackID: cur.ID, skipUID: cur.UID}
+			a.pendingPlay = choice
+		}
 	default:
 		return false
 	}
@@ -1100,7 +1131,7 @@ func (a *app) connectControl(action string, value any) bool {
 			err = state.command(gen, target, "play", connectPlayBody(*fallback))
 		}
 		if err != nil && choice != nil {
-			a.post(func() {
+			connectPost(a, func() {
 				if a.pendingPlay == choice {
 					a.pendingPlay = nil
 				}

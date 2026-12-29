@@ -227,6 +227,7 @@ type app struct {
 	plays       *historyLog
 
 	hear            hearing // the song playing, and how long it was heard, for the stats
+	fading          hearing // the preceding song until its output falls silent
 	historyDir      string  // user data directory, "" to keep no history
 	statsGen        int     // only the latest stats read may update the page
 	statsScope      int     // current account or unassigned local plays
@@ -461,7 +462,9 @@ func Run() error {
 		a.pl.Changed = a.playbackChanged
 		a.pl.Cued = a.trackCued
 		a.pl.Finished = a.finishPlay
-		a.pl.SoundChanged = a.heardNow
+		a.pl.SoundChanged = a.soundChanged
+		a.pl.Fading = a.beginFade
+		a.pl.FadeChanged = a.fadeChanged
 		a.pl.RepeatCycled = a.repeatCycled
 		a.serveScripts()
 		a.applyHotkeys()
@@ -569,7 +572,7 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
-		a.listenAt(time.Now(), nil, false)
+		a.finishPlay()
 		if a.plays != nil {
 			a.plays.local.Wait()
 		}

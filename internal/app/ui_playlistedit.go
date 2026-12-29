@@ -16,13 +16,14 @@ import (
 
 // These edit playlists with Spotify; tests replace them.
 var (
-	createPlaylist     = spotify.CreatePlaylist
-	renamePlaylist     = spotify.RenamePlaylist
-	addToPlaylist      = spotify.AddToPlaylist
-	putInPlaylist      = spotify.PutInPlaylist
-	removeFromPlaylist = spotify.RemoveFromPlaylist
-	moveInPlaylist     = spotify.MoveInPlaylist
-	deletePlaylist     = spotify.DeletePlaylist
+	playlistCreatedPost = (*app).post
+	createPlaylist      = spotify.CreatePlaylist
+	renamePlaylist      = spotify.RenamePlaylist
+	addToPlaylist       = spotify.AddToPlaylist
+	putInPlaylist       = spotify.PutInPlaylist
+	removeFromPlaylist  = spotify.RemoveFromPlaylist
+	moveInPlaylist      = spotify.MoveInPlaylist
+	deletePlaylist      = spotify.DeletePlaylist
 )
 
 // nameDialog asks for a playlist's name: a new one's, or one's new name.
@@ -112,15 +113,18 @@ func (a *app) submitName() {
 		return
 	}
 	d.busy = true
-	add, user := d.add, a.profile.UserID
+	user := a.profile.UserID
 	note := a.newAction("playlist_created", "", name)
+	// Creating the destination can take longer than the song playing.
+	// The initial selection belongs to this submission, not its reply.
+	add := a.prepareAddition("", name, d.add)
 	go func() {
 		pl, err := createPlaylist(user, name)
 		if err == nil {
 			note.TargetID = pl.ID
 			note.record(nil)
 		}
-		a.post(func() {
+		playlistCreatedPost(a, func() {
 			if a.profile == nil || a.profile.UserID != user {
 				return // don't add the initial tracks under another account
 			}
@@ -139,8 +143,8 @@ func (a *app) submitName() {
 			pl.Tracks = nil
 			a.playlists[pl.ID] = pl
 			a.open(route{page: pagePlaylist, playlist: pl.ID})
-			if len(add) > 0 {
-				a.addTo(pl.ID, add)
+			if len(add.ids) > 0 {
+				a.sendAddition(pl.ID, add)
 			}
 		})
 	}()
@@ -214,6 +218,20 @@ func (a *app) playlistName(pid string) string {
 // how it went. Spotify would list a song twice: one there already, or
 // chosen twice, is not added again.
 func (a *app) addTo(pid string, songs []spotify.Track) {
+	add := a.prepareAddition(pid, a.playlistName(pid), songs)
+	if len(add.ids) == 0 {
+		a.toast = l10n.T("歌曲已在歌单中")
+		return
+	}
+	a.sendAddition(pid, add)
+}
+
+type playlistAddition struct {
+	ids  []string
+	note actionNote
+}
+
+func (a *app) prepareAddition(pid, name string, songs []spotify.Track) playlistAddition {
 	var there []spotify.Track
 	if pl := a.playlists[pid]; pl != nil {
 		there = pl.Tracks
@@ -227,13 +245,16 @@ func (a *app) addTo(pid string, songs []spotify.Track) {
 		}
 	}
 	if len(ids) == 0 {
-		a.toast = l10n.T("歌曲已在歌单中")
-		return
+		return playlistAddition{}
 	}
-	note := a.newAction("playlist_tracks_added", pid, a.playlistName(pid), added...)
+	return playlistAddition{ids, a.newAction("playlist_tracks_added", pid, name, added...)}
+}
+
+func (a *app) sendAddition(pid string, add playlistAddition) {
+	add.note.TargetID = pid
 	go func() {
-		err := addToPlaylist(pid, ids...)
-		note.record(err)
+		err := addToPlaylist(pid, add.ids...)
+		add.note.record(err)
 		a.post(func() {
 			if err != nil {
 				a.toast = l10n.T("添加失败，请稍后再试")

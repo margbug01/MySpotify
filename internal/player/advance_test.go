@@ -70,8 +70,8 @@ func TestHearingPageEvents(t *testing.T) {
 		p.Web = &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}
 		p.playing = true
 		var sounding bool
-		p.SoundChanged = func() { sounding = p.Sounding() }
-		p.Changed = p.SoundChanged
+		p.SoundChanged = func(_ time.Time, running bool) { sounding = running }
+		p.Changed = func() { sounding = p.Sounding() }
 		cues := 0
 		p.Cued = func(spotify.Track, bool) { cues++ }
 		p.open(p.gen, &spotify.Media{Duration: time.Minute}, nil)
@@ -112,6 +112,82 @@ func TestHearingPageEvents(t *testing.T) {
 		next(t, posted)
 		if sounding {
 			t.Fatal("heard stale output")
+		}
+	})
+}
+
+// A busy player thread used to count the time between waiting and playing as sound.
+func TestHearingDelayedEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		posted := make(chan func(), 8)
+		p := New(func(fn func()) { posted <- fn })
+		p.Cue([]spotify.Track{{ID: "a", Duration: 60000}})
+		p.Web = &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}
+		p.playing = true
+		var since time.Time
+		var heard time.Duration
+		p.SoundChanged = func(at time.Time, running bool) {
+			if !since.IsZero() {
+				heard += at.Sub(since)
+				since = time.Time{}
+			}
+			if running {
+				since = at
+			}
+		}
+		p.open(p.gen, &spotify.Media{Duration: time.Minute}, nil)
+		out := p.out.(*webOut)
+		out.event("playing", 0, "", 0)
+		next(t, posted)
+		out.event("time", time.Second, "", 0)
+		time.Sleep(29 * time.Second)
+		out.event("waiting", 29*time.Second, "", 0)
+		time.Sleep(2 * time.Second)
+		out.event("playing", 29*time.Second, "", 0)
+		time.Sleep(500 * time.Millisecond)
+		next(t, posted)
+		p.stop()
+		if heard != 29500*time.Millisecond {
+			t.Fatalf("heard %v including a stall", heard)
+		}
+	})
+}
+
+// A cue during crossfade must keep routing sound from the old output through its actual end.
+func TestHearingOverlap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		posted := make(chan func(), 8)
+		p := New(func(fn func()) { posted <- fn })
+		p.Cue([]spotify.Track{{ID: "a", Duration: 60000}})
+		p.Web = &Web{cmds: make(chan string, 256), vol: make(chan float64, 1), outs: map[int]*webOut{}}
+		p.playing = true
+		var fading bool
+		var ends []time.Time
+		p.SoundChanged = func(time.Time, bool) {}
+		p.Fading = func() { fading = true }
+		p.FadeChanged = func(at time.Time, running, done bool) {
+			if !fading || running {
+				t.Fatal("sound routed to the wrong output")
+			}
+			if done {
+				ends = append(ends, at)
+			}
+		}
+		p.open(p.gen, &spotify.Media{Duration: time.Minute}, nil)
+		old := p.out.(*webOut)
+		old.event("playing", 50*time.Second, "", 0)
+		old.event("time", 51*time.Second, "", 0)
+		next(t, posted)
+		p.crossing = 10 * time.Second
+		p.stop()
+		p.gen++
+		time.Sleep(10 * time.Second)
+		end := time.Now()
+		old.event("faded", time.Minute, "", 0)
+		time.Sleep(2 * time.Second) // the close timer also fires, without a second end
+		next(t, posted)
+		if len(ends) != 1 || !ends[0].Equal(end) {
+			t.Fatalf("fade ended %v, want once at %v", ends, end)
 		}
 	})
 }
