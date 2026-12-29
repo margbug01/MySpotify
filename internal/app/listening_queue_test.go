@@ -264,16 +264,11 @@ func TestListeningDayMenuAccount(t *testing.T) {
 // A rejected Connect play used to hide an ordinary playlist, and a confirmed
 // playlist replacing the day was still treated as the private queue.
 func TestListeningDayConnectAccount(t *testing.T) {
-	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	songs := []spotify.Track{{ID: "a", Name: "四季"}, {ID: "b", Name: "宝船"}}
 	pl := &spotify.Playlist{ID: "spotify:playlist:regular", Tracks: []spotify.Track{{ID: "one", Name: "开头"}}}
-	for _, step := range []string{"reconnecting", "pending", "rejected", "accepted", "in flight", "replaced"} {
+	for _, step := range []string{"reconnecting", "pending", "rejected", "accepted", "in flight", "both confirmed", "replaced"} {
 		t.Run(step, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "session.json")
-			defer func(was func() (string, error)) { sessionPath = was }(sessionPath)
-			sessionPath = func() (string, error) { return path, nil }
-			a := testConnectApp(t)
-			a.route = route{page: pageStats, day: day}
+			a := listeningConnect(t)
 			a.here(func() { a.playPlaylistFrom(pl, pl.Tracks, 0) })
 			a.connect.ref = &spotify.ConnectRef{}
 			if step == "reconnecting" {
@@ -293,11 +288,11 @@ func TestListeningDayConnectAccount(t *testing.T) {
 				data := fmt.Sprintf(`{"type":"replace_state","state_ref":{"state_index":0},"state_machine":{"state_machine_id":"m-%s","states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:%s","name":"Song"}}]}}`, id, id)
 				a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: []byte(data)})
 			}
-			if step == "in flight" {
+			if step == "in flight" || step == "both confirmed" {
 				// The day can still arrive before a second, ordinary request.
 				a.playPlaylistFrom(pl, pl.Tracks, 0)
 			}
-			if step == "accepted" || step == "in flight" || step == "replaced" {
+			if step == "accepted" || step == "in flight" || step == "both confirmed" || step == "replaced" {
 				replace("a")
 				if a.pl.Current() == nil || a.pl.Current().ID != "a" {
 					t.Fatal("missing day confirmation")
@@ -305,14 +300,13 @@ func TestListeningDayConnectAccount(t *testing.T) {
 			}
 			if step == "replaced" {
 				a.playPlaylistFrom(pl, pl.Tracks, 0)
+			}
+			if step == "replaced" || step == "both confirmed" {
 				replace("one")
 			}
 			a.saveSession()
 			a.leaveHistory()
-			b := newTestApp()
-			b.profile.UserID = "other"
-			b.restoreSession()
-			for _, app := range []*app{a, b} {
+			for _, app := range []*app{a, otherSession()} {
 				cur := app.pl.Current()
 				if step == "accepted" || step == "in flight" {
 					if cur != nil {
@@ -331,8 +325,7 @@ func TestListeningDayConnectAccount(t *testing.T) {
 func TestListeningDayConnectMirror(t *testing.T) {
 	const list = "spotify:playlist:regular"
 	for _, add := range []bool{false, true} {
-		a := testConnectApp(t)
-		a.route = route{page: pageStats, day: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}
+		a := listeningConnect(t)
 		cluster := func(context, next, provider string) {
 			data := fmt.Sprintf(`{"active_device_id":"phone","player_state":{"is_playing":true,"context_uri":%q,"track":{"uri":"spotify:track:a","metadata":{"title":"A","artist_name":"One"}},"next_tracks":[{"uri":"spotify:track:%s","provider":%q,"metadata":{"title":"Song","artist_name":"Two"}}]}}`, context, next, provider)
 			a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: []byte(data)})
@@ -364,6 +357,159 @@ func TestListeningDayConnectMirror(t *testing.T) {
 		cluster(list, "c", "context")
 		if a.pl.PrivateQueue() || len(a.pl.Queue()) != 2 || a.pl.Queue()[1].ID != "c" {
 			t.Fatal("remote playlist did not replace the day")
+		}
+	}
+}
+
+// listeningConnect uses the real synchronous session save, with the
+// periodic save disabled so an early unprotected snapshot cannot be hidden.
+func listeningConnect(t *testing.T) *app {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "session.json")
+	old, after := sessionPath, sessionAfter
+	t.Cleanup(func() { sessionPath, sessionAfter = old, after })
+	sessionPath = func() (string, error) { return path, nil }
+	sessionAfter = func(time.Duration, func()) {}
+	a := testConnectApp(t)
+	a.pl.Changed = a.playbackChanged
+	a.route = route{page: pageStats, day: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}
+	return a
+}
+
+func listeningSnapshot(a *app, device, current, provider, next string) {
+	data := fmt.Sprintf(`{"active_device_id":%q,"player_state":{"is_playing":true,"track":{"uri":"spotify:track:%s","provider":%q,"metadata":{"title":"Song","artist_name":"One"}},"next_tracks":[%s]}}`, device, current, provider, next)
+	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: []byte(data)})
+}
+
+func listeningNext(id, provider, uid string) string {
+	return fmt.Sprintf(`{"uri":"spotify:track:%s","provider":%q,"uid":%q,"metadata":{"title":"Next","artist_name":"Two"}}`, id, provider, uid)
+}
+
+func listeningMachine(a *app, id, next string) {
+	data := fmt.Sprintf(`{"type":"replace_state","state_ref":{"state_index":0},"state_machine":{"state_machine_id":%q,"states":[{"state_id":"s","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"t","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:a","name":"Song","authors":[{"name":"One"}]}},{"metadata":{"uri":"spotify:track:%s","name":"Next","authors":[{"name":"Two"}]}}]}}`, id, next)
+	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: []byte(data)})
+}
+
+func otherSession() *app {
+	b := newTestApp()
+	b.profile.UserID = "other"
+	b.restoreSession()
+	return b
+}
+
+// A replacement starting with the same song used to make the old day's
+// tail public while the cluster still supplied that tail to the new machine.
+func TestListeningDayConnectOldTail(t *testing.T) {
+	for _, step := range []string{"machine first", "cluster caught up"} {
+		t.Run(step, func(t *testing.T) {
+			a := listeningConnect(t)
+			a.playDay([]spotify.Track{{ID: "a"}, {ID: "b"}}, 0)
+			listeningMachine(a, "day", "b")
+			listeningSnapshot(a, "local", "a", "context", listeningNext("b", "context", "b"))
+			a.plFilter = "filtered"
+			pl := &spotify.Playlist{ID: "spotify:playlist:normal", Tracks: []spotify.Track{{ID: "a"}, {ID: "c"}}}
+			a.playPlaylistFrom(pl, pl.Tracks, 0)
+			listeningMachine(a, "list", "c")
+			if step == "cluster caught up" {
+				listeningSnapshot(a, "local", "a", "context", listeningNext("c", "context", "c"))
+			}
+			a.saveSession()
+			a.leaveHistory()
+			b := otherSession()
+			for _, app := range []*app{a, b} {
+				q := app.pl.Queue()
+				if step == "machine first" && len(q) != 0 || step == "cluster caught up" && (len(q) != 2 || q[1].ID != "c") {
+					t.Fatalf("wrong queue after account switch: %+v", q)
+				}
+			}
+		})
+	}
+}
+
+// The first mirror update can already be playing the addition. Its
+// synchronous save used to precede the account check.
+func TestListeningDayConnectImmediateSave(t *testing.T) {
+	a := listeningConnect(t)
+	listeningSnapshot(a, "phone", "a", "context", "")
+	a.pl.QueueTrack(spotify.Track{ID: "b"}, false, a.historyAccount())
+	listeningSnapshot(a, "phone", "b", "queue", "")
+	a.leaveHistory()
+	own := newTestApp()
+	own.restoreSession()
+	if own.pl.Current() == nil || own.pl.Current().ID != "b" {
+		t.Fatal("the immediate save missed B")
+	}
+	if otherSession().pl.Current() != nil {
+		t.Fatal("B was saved without its account before the timer")
+	}
+}
+
+// A machine can publish a private addition before the cluster lists it.
+func TestListeningDayConnectMachineAddition(t *testing.T) {
+	a := listeningConnect(t)
+	listeningMachine(a, "ordinary", "c")
+	a.pl.QueueTrack(spotify.Track{ID: "b"}, false, a.historyAccount())
+	listeningMachine(a, "addition", "b")
+	if q := a.pl.Queue(); len(q) != 2 || q[1].ID != "b" {
+		t.Fatalf("no machine tail: %+v", q)
+	}
+	a.saveSession()
+	a.leaveHistory()
+	if len(a.pl.Queue()) != 0 || otherSession().pl.Current() != nil {
+		t.Fatal("the machine's unconfirmed day addition escaped")
+	}
+}
+
+// An unchanged snapshot of a previously queued song is not confirmation
+// of a second addition, especially when that command fails.
+func TestListeningDayConnectDuplicateAddition(t *testing.T) {
+	for _, step := range []string{"rejected", "added", "new uid"} {
+		t.Run(step, func(t *testing.T) {
+			a := listeningConnect(t)
+			prev := listeningNext("b", "queue", "old")
+			listeningSnapshot(a, "phone", "a", "context", prev)
+			a.pl.QueueTrack(spotify.Track{ID: "b"}, false, a.historyAccount())
+			listeningSnapshot(a, "phone", "a", "context", prev)
+			if a.pl.PrivateQueue() {
+				t.Error("unchanged queue became private")
+			}
+			switch step {
+			case "rejected":
+				cmd, post := connectCommand, connectPost
+				defer func() { connectCommand, connectPost = cmd, post }()
+				connectPost = func(_ *app, f func()) { f() }
+				connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return fmt.Errorf("rejected") }
+				if len(a.connect.jobs) != 1 || (<-a.connect.jobs)() == nil {
+					t.Fatal("addition did not get rejected")
+				}
+			case "added":
+				listeningSnapshot(a, "phone", "a", "context", prev+","+listeningNext("b", "queue", ""))
+			case "new uid":
+				listeningSnapshot(a, "phone", "a", "context", listeningNext("b", "queue", "new"))
+			}
+			a.saveSession()
+			a.leaveHistory()
+			for _, app := range []*app{a, otherSession()} {
+				q := app.pl.Queue()
+				if step == "rejected" && len(q) != 2 || step != "rejected" && len(q) != 0 {
+					t.Fatalf("wrong queue after sign-out: %+v", q)
+				}
+			}
+		})
+	}
+}
+
+// Asking for the very next song to play next must leave the ordinary queue alone.
+func TestListeningDayNextAlreadyNext(t *testing.T) {
+	a := listeningConnect(t)
+	a.pl.Control = nil
+	a.pl.Cue([]spotify.Track{{ID: "a"}, {ID: "b"}})
+	a.pl.QueueTrack(spotify.Track{ID: "b"}, true, a.historyAccount())
+	a.saveSession()
+	a.leaveHistory()
+	for _, app := range []*app{a, otherSession()} {
+		if q := app.pl.Queue(); len(q) != 2 || q[0].ID != "a" || q[1].ID != "b" || app.pl.PrivateQueue() {
+			t.Fatalf("ordinary queue changed: %+v", q)
 		}
 	}
 }

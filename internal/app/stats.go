@@ -116,6 +116,9 @@ func (a *app) leaveHistory() {
 		a.here(func() { a.pl.SetPlaying(false) })
 	}
 	a.finishPlay()
+	if a.connect != nil {
+		a.connect.queueChanges = nil
+	}
 	if a.pl != nil && a.pl.ForgetAccountQueue() {
 		a.nowPlaying = false
 		a.sessionTrack = ""

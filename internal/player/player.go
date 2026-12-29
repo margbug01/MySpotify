@@ -889,7 +889,7 @@ func (p *Player) QueueTrack(tr spotify.Track, next bool, account string) bool {
 	i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID })
 	if i >= 0 {
 		k := slices.Index(p.order, i)
-		if !next || k == p.at {
+		if !next || k == p.at || k == p.at+1 {
 			return false
 		}
 		p.order = slices.Delete(p.order, k, k+1)

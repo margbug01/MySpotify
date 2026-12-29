@@ -36,6 +36,10 @@ type playbackSession struct {
 
 // saveSession keeps where playback is, if it moved on since last kept.
 func (a *app) saveSession() {
+	if state := a.connect; state != nil && state.applying && len(state.queueChanges) != 0 {
+		state.saveAfterQueue = true
+		return
+	}
 	s, ok := a.pl.Session()
 	if !ok {
 		return

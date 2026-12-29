@@ -24,61 +24,106 @@ import (
 
 type connectSkip struct{ machine, uid string }
 
-// A play request can be refused, or be in flight while the old queue
-// is saved. Only a matching replacement or queued track changes ownership.
+// A command and its queue arrive separately. Connect replaces whole queue
+// slices, so requests sent together can share the previous snapshot.
 type queueChange struct {
 	target, account, context string
 	id, linked               string
 	add                      bool
+	before                   []spotify.Track
+	priorContext             string
+	requested                map[string]bool // ordinary replacement without a Spotify context
 }
 
-// Commands run in order, but the next one can be requested before the
-// previous queue arrives. Keep later requests until their own confirmation.
-func (a *app) confirmQueue(target string, tr spotify.Track, contextURI string, machine bool) {
+func (q *queueChange) matches(tr spotify.Track) bool {
+	return tr.ID == q.id || tr.LinkedFrom == q.id || q.linked != "" && (tr.ID == q.linked || tr.LinkedFrom == q.linked)
+}
+
+// The machine has no provider or entry UID. A new occurrence there
+// must still be protected before the cluster catches up.
+func (q *queueChange) added(queue []spotify.Track, machine bool) bool {
+	before, now := 0, 0
+	for _, tr := range q.before {
+		if q.matches(tr) && (machine || tr.Queued) {
+			before++
+		}
+	}
+	for _, tr := range queue {
+		if !q.matches(tr) || !machine && !tr.Queued {
+			continue
+		}
+		now++
+		if now > before || tr.UID != "" && !slices.ContainsFunc(q.before, func(old spotify.Track) bool { return old.UID == tr.UID }) {
+			return true
+		}
+	}
+	return false
+}
+
+// The cluster can still supply the old day's tail after a new machine
+// has started on the same song. Check what will actually be published.
+func (a *app) publishConnectQueue(queue []spotify.Track, machine bool) {
 	s := a.connect
+	if cur := a.pl.Current(); len(queue) == 0 || cur == nil || cur.URI() != queue[0].URI() {
+		return
+	}
+	target, ctx := s.cluster.Active, s.cluster.Player.ContextURI
+	if machine {
+		target, ctx = s.client.ID, ""
+	}
+	replaced := false
 	for i, q := range s.queueChanges {
-		if q.add || q.target != target || (tr.ID != q.id && tr.LinkedFrom != q.id && (q.linked == "" || tr.ID != q.linked)) {
+		if q.add || q.target != target || !q.matches(queue[0]) {
 			continue
 		}
-		if machine {
-			// connectQueue still uses the old cluster's tail if this
-			// song occurs there. Wait for the playlist before making
-			// that tail available outside the account.
-			if q.account == "" && s.cluster.Active == target && q.context != s.cluster.Player.ContextURI &&
-				slices.ContainsFunc(s.cluster.Queue(), func(t spotify.Track) bool { return t.URI() == tr.URI() }) {
-				continue
-			}
-		} else if q.context != "" && q.context != contextURI {
+		if !machine && q.context != "" && q.context != ctx {
 			continue
 		}
+		if q.requested != nil && slices.ContainsFunc(queue, func(tr spotify.Track) bool {
+			return !q.requested[tr.ID] && !q.requested[tr.LinkedFrom]
+		}) {
+			continue // the tail still contains songs outside the requested list
+		}
+		if (machine || ctx == q.priorContext) && slices.EqualFunc(q.before, queue, func(x, y spotify.Track) bool {
+			return x.URI() == y.URI() && (machine || x.UID == y.UID && x.Queued == y.Queued)
+		}) {
+			continue
+		}
+		// A newer play can be in flight when this one arrives.
 		s.queueChanges = slices.Delete(s.queueChanges, 0, i+1)
+		replaced = true
 		a.pl.SetConnectQueueAccount(q.account)
 		if q.account != "" {
 			a.playSource, a.queuedFrom = playSource{}, nil
 		}
-		return
+		break
+	}
+	s.queueChanges = slices.DeleteFunc(s.queueChanges, func(q *queueChange) bool {
+		if !q.add || q.target != target || !q.added(queue, machine) {
+			return false
+		}
+		a.pl.SetConnectQueueAccount(q.account)
+		return true
+	})
+	a.pl.ConnectQueue(queue)
+	if replaced {
+		// A second request can restore the very queue that preceded
+		// the first. Compare its reply with the intervening queue.
+		for _, q := range s.queueChanges {
+			q.before, q.priorContext = a.pl.Queue(), ctx
+		}
 	}
 }
 
-// A menu addition is private only once the cluster actually lists it
-// among the queued tracks. A playlist entry with the same ID is not enough.
-func (a *app) confirmAdditions(queue []spotify.Track) {
+// MirrorConnect can notify the session saver as soon as the current
+// song changes. Finish its queue and ownership update before writing.
+func (a *app) finishConnectUpdate() {
 	s := a.connect
-	if cur := a.pl.Current(); len(s.queueChanges) == 0 || len(queue) == 0 || cur == nil || cur.URI() != queue[0].URI() {
-		return
+	s.applying = false
+	if s.saveAfterQueue {
+		s.saveAfterQueue = false
+		a.saveSession()
 	}
-	s.queueChanges = slices.DeleteFunc(s.queueChanges, func(q *queueChange) bool {
-		if !q.add || q.target != s.cluster.Active {
-			return false
-		}
-		for _, tr := range queue {
-			if tr.Queued && (tr.ID == q.id || tr.LinkedFrom == q.id) {
-				a.pl.SetConnectQueueAccount(q.account)
-				return true
-			}
-		}
-		return false
-	})
 }
 
 // A pause or seek of the old state can arrive while a same-song choice
@@ -106,7 +151,8 @@ type connectState struct {
 	ref                          *spotify.ConnectRef
 	observer, receiver, applying bool
 	// The UI thread owns these until a matching Connect notification.
-	queueChanges []*queueChange
+	queueChanges   []*queueChange
+	saveAfterQueue bool
 	// lost tells that Spotify turned down the state this device reported and
 	// gave no other: it plays on here, on its own, until Spotify gives one.
 	lost       bool
@@ -588,7 +634,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			state.mu.Unlock()
 			return
 		}
-		oldActive, old := state.cluster.Active, state.cluster.Player
+		oldActive := state.cluster.Active
 		wasPlaying := state.cluster.Player.Playing && !state.cluster.Player.Paused
 		playing := cluster.Player.Playing && !cluster.Player.Paused
 		state.setActiveLocked(cluster.Active)
@@ -600,15 +646,6 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 		state.cluster = cluster
 		gen := state.activeGen
 		state.mu.Unlock()
-		changed := oldActive != cluster.Active || old.Track.URI != cluster.Player.Track.URI ||
-			old.Track.UID != cluster.Player.Track.UID || old.ContextURI != cluster.Player.ContextURI ||
-			old.QueueRevision != cluster.Player.QueueRevision
-		if !changed && len(state.queueChanges) != 0 {
-			// A device may report neither a revision nor track UIDs.
-			changed = !slices.EqualFunc(old.Next, cluster.Player.Next, func(x, y spotify.ConnectTrack) bool {
-				return x.URI == y.URI && x.UID == y.UID && x.Provider == y.Provider
-			})
-		}
 		if cluster.Active != oldActive || wasPlaying != playing {
 			log.Printf("connect: cluster generation=%d active=%t remote=%t playing=%t", gen, cluster.Active != "", state.isRemoteActive(), playing)
 		}
@@ -648,14 +685,11 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				if playing && cluster.Timestamp > cluster.Player.Timestamp && cluster.Player.Timestamp > 0 {
 					position += int64(cluster.Timestamp - cluster.Player.Timestamp)
 				}
-				if changed {
-					a.confirmQueue(cluster.Active, track, cluster.Player.ContextURI, false)
-				}
 				state.applying = true
 				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, playing)
-				state.applying = false
 				a.syncConnectSource(track, cluster.Player.ContextURI)
 				a.showConnectQueue(cluster.Queue())
+				a.finishConnectUpdate()
 			} else {
 				a.pl.StopConnect()
 				a.playSource = playSource{}
@@ -671,9 +705,6 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			}
 			if cluster.Active == state.client.ID && state.ref != nil {
 				if track := a.pl.Current(); track != nil && track.URI() == cluster.Player.Track.URI {
-					if changed {
-						a.confirmQueue(cluster.Active, *track, cluster.Player.ContextURI, false)
-					}
 					a.syncConnectSource(*track, cluster.Player.ContextURI)
 				}
 				a.connectQueue(state.ref.Index)
@@ -765,9 +796,6 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 					a.trackCued(tr, false)
 				}
 			}
-			if err == nil && state.machine.ID != command.Machine.ID {
-				a.confirmQueue(state.client.ID, tr, "", true)
-			}
 			state.machine = command.Machine
 			a.applyConnect(command.Ref, command.Seek)
 		case "set_volume":
@@ -777,7 +805,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				a.volume = v
 				a.syncLocalVolume(v)
 				a.pl.SetVolume(v)
-				state.applying = false
+				a.finishConnectUpdate()
 			}
 		case "log_out":
 			a.pendingPlay = nil
@@ -828,7 +856,7 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 		a.syncConnectSource(track, cluster.Player.ContextURI)
 	}
 	a.connectQueue(ref.Index)
-	state.applying = false
+	a.finishConnectUpdate()
 	if wasRemote {
 		log.Printf("connect: transferred to this computer paused=%t", ref.Paused)
 		a.restoreLocalVolume()
@@ -887,7 +915,7 @@ func (a *app) connectQueue(index int) {
 			return
 		}
 	}
-	a.pl.ConnectQueue(state.machine.Queue(index))
+	a.publishConnectQueue(state.machine.Queue(index), true)
 }
 
 // showConnectQueue shows queue, naming the tracks the cluster gives only
@@ -917,8 +945,7 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 			a.listenAt(time.Now(), &tr, a.pl.Sounding())
 		}
 	}
-	a.confirmAdditions(queue)
-	a.pl.ConnectQueue(queue)
+	a.publishConnectQueue(queue, false)
 	if !missing || state.decorating {
 		return
 	}
@@ -1040,9 +1067,14 @@ func (a *app) connectControl(action string, value any) bool {
 		replacing := !adding && (len(state.queueChanges) != 0 || a.pl.PrivateQueue())
 		if (req.Private || replacing) && req.Start >= 0 && req.Start < len(req.Tracks) {
 			tr := req.Tracks[req.Start]
-			change = &queueChange{target: target, context: req.ContextURI, id: tr.ID, linked: tr.LinkedFrom, add: adding}
+			change = &queueChange{
+				target: target, context: req.ContextURI, id: tr.ID, linked: tr.LinkedFrom, add: adding,
+				before: a.pl.Queue(), priorContext: state.cluster.Player.ContextURI,
+			}
 			if req.Private {
 				change.account = a.historyAccount()
+			} else if req.ContextURI == "" {
+				change.requested = trackIDs(req.Tracks)
 			}
 		}
 	}
