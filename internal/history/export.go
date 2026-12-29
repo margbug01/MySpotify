@@ -11,6 +11,23 @@ import (
 	"sync/atomic"
 )
 
+type archiveDetails struct {
+	Details
+	DateBasis string `json:"date_basis"`
+}
+
+type archivePlay struct {
+	Type string `json:"type"`
+	Play
+	MySpotify archiveDetails `json:"myspotify"`
+}
+
+type archiveAction struct {
+	Type          string `json:"type"`
+	SchemaVersion int    `json:"schema_version"`
+	Action
+}
+
 // The archive and CLI use the log fields verbatim, with a discriminator
 // and the date basis used by stats and range queries. No header lines.
 func WriteJSONL(dst io.Writer, rows []Record, check func() error) error {
@@ -25,21 +42,9 @@ func WriteJSONL(dst io.Writer, rows []Record, check func() error) error {
 		switch r := row.(type) {
 		case Play:
 			_, basis := r.DateBasis()
-			type details struct {
-				Details
-				DateBasis string `json:"date_basis"`
-			}
-			err = enc.Encode(struct {
-				Type string `json:"type"`
-				Play
-				MySpotify details `json:"myspotify"`
-			}{"play", r, details{r.MySpotify, basis}})
+			err = enc.Encode(archivePlay{"play", r, archiveDetails{r.MySpotify, basis}})
 		case Action:
-			err = enc.Encode(struct {
-				Type          string `json:"type"`
-				SchemaVersion int    `json:"schema_version"`
-				Action
-			}{"action", 1, r})
+			err = enc.Encode(archiveAction{"action", 1, r})
 		default:
 			return errors.New("unknown history record")
 		}
@@ -68,11 +73,12 @@ func (w checkedWriter) Write(b []byte) (int, error) {
 type Export struct {
 	account string
 	stamp   Stamp
+	imports uint64
 	done    atomic.Bool // cancellation or the commit to rename, whichever wins
 }
 
 func (l *Log) NewExport(account string) *Export {
-	return &Export{account: account, stamp: l.Stamp()}
+	return &Export{account: account, stamp: l.Stamp(), imports: l.imports.Load()}
 }
 
 func (e *Export) Read() (*Timeline, error) {
@@ -86,7 +92,7 @@ func (e *Export) Read() (*Timeline, error) {
 var errHistoryChanged = errors.New("history changed during export")
 
 func (e *Export) Check() error {
-	if e.done.Load() || e.stamp.Expired() {
+	if e.done.Load() || e.stamp.Expired() || e.imports != e.stamp.log.imports.Load() {
 		return errHistoryChanged
 	}
 	return nil
@@ -144,7 +150,7 @@ func (e *Export) write(path string, encode func(io.Writer) error) error {
 	}
 	l.publish.Lock()
 	defer l.publish.Unlock()
-	if l.closing || e.stamp.Expired() || e.done.Swap(true) {
+	if l.closing || e.Check() != nil || e.done.Swap(true) {
 		return errHistoryChanged
 	}
 	return os.Rename(f.Name(), path)

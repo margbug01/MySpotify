@@ -98,6 +98,7 @@ func (a *app) settingsPage(c *ui.Context) {
 						a.exportHistory()
 					}
 				})
+				a.importRows(c, row)
 				allowed := s.CLIAccount == prof.UserID
 				row(l10n.T("允许 CLI 访问听歌数据"), l10n.T("允许本机程序通过命令行读取当前账号的播放和操作记录，关闭播放器后仍可读取"), func() {
 					ui.Switch(c.Key("cli-history"), &allowed).Label(l10n.T("允许 CLI 访问听歌数据")).Disabled(s.path == "" || a.cliRevokePending).OnClick(func() {
@@ -438,7 +439,7 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.clearCache()
 				}
 			})
-			row(l10n.T("清除听歌统计"), l10n.T("删除本机记下的听歌记录，听歌统计从头算起"), func() {
+			row(l10n.T("清除听歌统计"), l10n.T("删除所有账号的本机播放，保留操作和导入批次"), func() {
 				if ui.Button(c.Key("clear-plays"), l10n.T("清除")).Clicked() {
 					a.forgetPlays()
 				}

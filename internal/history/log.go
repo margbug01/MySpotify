@@ -2,6 +2,7 @@ package history
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -38,9 +39,10 @@ var filesMu sync.Mutex
 type Log struct {
 	Dir     string
 	cleared atomic.Pointer[time.Time]
-	publish sync.Mutex // orders export publication with clear and shutdown
+	imports atomic.Uint64 // batch changes invalidate exports, never active listens
+	publish sync.Mutex    // orders export publication with clear and shutdown
 	closing bool
-	writes  sync.WaitGroup // exports in their file phase, never dialogs
+	writes  sync.WaitGroup // file operations, including cancellable import staging
 }
 
 // A Stamp belongs to the start of a play or read, not to the worker
@@ -185,13 +187,18 @@ func readPlays(dir, account string, visit func(Play)) error {
 // ReadPlays skips the action logs for stats. With no account only the
 // computer's old, unassigned plays are available.
 func ReadPlays(dir, account string) (own, unassigned []Play, err error) {
-	err = readPlays(dir, account, func(p Play) {
+	c, err := collect(context.Background(), dir, account, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	own = make([]Play, 0, len(c.plays))
+	for _, p := range c.plays {
 		if p.MySpotify.Account == "" {
-			unassigned = append(unassigned, p)
+			unassigned = append(unassigned, *p)
 		} else {
-			own = append(own, p)
+			own = append(own, *p)
 		}
-	})
+	}
 	byTime := func(a, b Play) int { return a.OccurredAt().Compare(b.OccurredAt()) }
 	slices.SortStableFunc(own, byTime)
 	slices.SortStableFunc(unassigned, byTime)
@@ -208,14 +215,23 @@ func Read(dir, account string) (*Timeline, error) {
 	if account == "" {
 		return nil, errors.New("history requires an account")
 	}
-	var h Timeline
-	err := readPlays(dir, account, func(p Play) {
-		h.unassigned = h.unassigned || p.MySpotify.Account == ""
-		h.rows = append(h.rows, p)
-	})
+	c, err := collect(context.Background(), dir, account, true)
 	if err != nil {
 		return nil, err
 	}
+	h := Timeline{rows: make([]Record, 0, len(c.plays)+len(c.actions))}
+	for _, p := range c.plays {
+		h.unassigned = h.unassigned || p.MySpotify.Account == ""
+		h.rows = append(h.rows, *p)
+	}
+	for _, a := range c.actions {
+		h.rows = append(h.rows, a)
+	}
+	slices.SortStableFunc(h.rows, func(a, b Record) int { return a.OccurredAt().Compare(b.OccurredAt()) })
+	return &h, nil
+}
+
+func readActions(dir, account string, visit func(Action)) error {
 	f := Paths(dir)
 	for _, path := range []string{f.LegacyActions, f.Actions} {
 		err := readLines(path, func(line []byte) {
@@ -227,15 +243,14 @@ func Read(dir, account string) (*Timeline, error) {
 						a.RecordSource = "legacy"
 					}
 				}
-				h.rows = append(h.rows, a)
+				visit(a)
 			}
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	slices.SortStableFunc(h.rows, func(a, b Record) int { return a.OccurredAt().Compare(b.OccurredAt()) })
-	return &h, nil
+	return nil
 }
 
 func (h *Timeline) HasUnassigned() bool { return h.unassigned }

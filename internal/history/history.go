@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"vinyl/internal/history/spotifyimport"
 	"vinyl/internal/spotify"
 )
 
@@ -22,6 +23,7 @@ type Play struct {
 	Shuffle         *bool     `json:"shuffle,omitempty"`
 	Skipped         *bool     `json:"skipped,omitempty"`
 	Offline         *bool     `json:"offline,omitempty"`
+	Incognito       *bool     `json:"incognito_mode,omitempty"`
 	MySpotify       Details   `json:"myspotify"`
 }
 
@@ -30,7 +32,13 @@ type Details struct {
 	ID            string           `json:"play_id"`
 	Account       string           `json:"account_id,omitempty"`
 	RecordSource  string           `json:"record_source"`
+	SourceOrder   int              `json:"source_order,omitempty"`
 	ImportBatchID string           `json:"import_batch_id,omitempty"`
+	OtherBatches  []string         `json:"other_batch_ids,omitempty"`
+	Merged        []Play           `json:"merged_plays,omitempty"`
+	Separate      bool             `json:"keep_separate,omitempty"`
+	NullFields    []string         `json:"null_fields,omitempty"`
+	EmptyFields   []string         `json:"empty_fields,omitempty"`
 	StartedAt     time.Time        `json:"started_at,omitzero"`
 	LegacyAt      time.Time        `json:"legacy_at,omitzero"`
 	TimePrecision string           `json:"time_precision,omitempty"`
@@ -53,17 +61,19 @@ type Origin struct {
 }
 
 type Action struct {
-	RecordSource string        `json:"record_source,omitempty"`
-	ID           string        `json:"event_id"`
-	Account      string        `json:"account_id"`
-	At           time.Time     `json:"at"`
-	Event        string        `json:"event"`
-	TargetID     string        `json:"target_id"`
-	Name         string        `json:"name,omitempty"`
-	OldName      string        `json:"old_name,omitempty"`
-	Tracks       []ActionTrack `json:"tracks,omitempty"`
-	UndoOf       string        `json:"undo_of,omitempty"`
-	PlayID       string        `json:"play_id,omitempty"`
+	ImportBatchID string        `json:"import_batch_id,omitempty"`
+	OtherBatches  []string      `json:"other_batch_ids,omitempty"`
+	RecordSource  string        `json:"record_source,omitempty"`
+	ID            string        `json:"event_id"`
+	Account       string        `json:"account_id"`
+	At            time.Time     `json:"at"`
+	Event         string        `json:"event"`
+	TargetID      string        `json:"target_id"`
+	Name          string        `json:"name,omitempty"`
+	OldName       string        `json:"old_name,omitempty"`
+	Tracks        []ActionTrack `json:"tracks,omitempty"`
+	UndoOf        string        `json:"undo_of,omitempty"`
+	PlayID        string        `json:"play_id,omitempty"`
 }
 
 type ActionTrack struct {
@@ -99,6 +109,9 @@ func (p *Play) Track() spotify.Track {
 	}
 	if id, ok := strings.CutPrefix(p.TrackURI, "spotify:track:"); ok && !strings.ContainsAny(id, ":/ \t\r\n") {
 		tr.ID = id
+	}
+	if d.RecordSource == spotifyimport.Extended || d.RecordSource == spotifyimport.Account {
+		tr.ID = (spotifyimport.Play{TrackURI: spotifyimport.Field[string]{Value: &p.TrackURI}}).TrackID()
 	}
 	if len(tr.Artists) == 0 && p.AlbumArtistName != "" {
 		tr.Artists = []spotify.Artist{{Name: p.AlbumArtistName}}

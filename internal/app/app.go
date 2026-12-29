@@ -227,6 +227,8 @@ type app struct {
 	pendingPlay      *playRequest // the choice awaiting local playback
 	plays            *historyLog
 	exporting        *history.Export
+	importing        *importJob
+	batches          []history.Batch
 	cliPath          string // installed alongside the player or inside the Mac app
 	cliRevokePending bool
 
@@ -570,6 +572,7 @@ func Run() error {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
 		a.cancelExport()
+		a.cancelImports()
 		if a.cliRevokePending {
 			a.setCLIAccount("")
 		}

@@ -339,6 +339,7 @@ func (a *app) signedIn(prof *spotify.Profile) {
 	same := prof != nil && a.profile != nil && a.profile.UserID == prof.UserID
 	if !same {
 		a.cancelExport()
+		a.cancelImports()
 	}
 	a.checkCLIAccount(prof)
 	if !same {
