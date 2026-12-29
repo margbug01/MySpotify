@@ -31,11 +31,21 @@ func (b bound) after(at time.Time) bool {
 
 func (b bound) before(end bound) bool {
 	if b.dateOnly && !end.dateOnly {
-		// The last instant allowed by the exclusive end must reach b's day.
-		return !b.after(end.Add(-time.Nanosecond))
+		// A rollback can cross midnight. The start day might have
+		// occurred just before the change and then disappeared again.
+		last := end.Add(-time.Nanosecond).Local()
+		if !b.after(last) {
+			return true
+		}
+		start, _ := last.ZoneBounds()
+		return !start.IsZero() && !b.after(start.Add(-time.Nanosecond))
 	}
 	if !b.dateOnly && end.dateOnly {
-		return end.after(b.Time)
+		if end.after(b.Time) {
+			return true
+		}
+		_, next := b.Local().ZoneBounds()
+		return !next.IsZero() && end.after(next)
 	}
 	return b.Time.Before(end.Time)
 }

@@ -42,7 +42,18 @@ func SetCLIRevoked(dir string, revoked bool) error {
 }
 
 func AuthorizedAccount(dir string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	return authorizedAccount(dir, os.ReadFile)
+}
+
+var errCLIDenied = errors.New("未授权读取听歌数据，请在 MySpotify 的「设置 → 账号」中开启 CLI 访问")
+
+func authorizedAccount(dir string, read func(string) ([]byte, error)) (string, error) {
+	// A new grant writes the next account before removing the veto. Never
+	// combine an already revoked snapshot with that later removal.
+	if CLIRevoked(dir) {
+		return "", errCLIDenied
+	}
+	b, err := read(filepath.Join(dir, "settings.json"))
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
@@ -53,7 +64,7 @@ func AuthorizedAccount(dir string) (string, error) {
 		}
 	}
 	if s.CLIAccount == "" || CLIRevoked(dir) {
-		return "", errors.New("未授权读取听歌数据，请在 MySpotify 的「设置 → 账号」中开启 CLI 访问")
+		return "", errCLIDenied
 	}
 	return s.CLIAccount, nil
 }

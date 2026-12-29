@@ -126,6 +126,31 @@ func TestSkippedMidnight(t *testing.T) {
 	}
 }
 
+// A clock rollback across midnight made valid mixed date and timestamp bounds look reversed.
+func TestRepeatedDateBoundary(t *testing.T) {
+	zone, err := time.LoadLocation("America/St_Johns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Local
+	time.Local = zone
+	defer func() { time.Local = old }()
+	dir := t.TempDir()
+	put(t, dir, "settings.json", `{"cliHistoryAccount":"one"}`)
+	put(t, dir, "actions.jsonl", `{"event_id":"nov","account_id":"one","at":"2009-11-01T02:30:30Z","event":"track_liked","target_id":"a"}
+{"event_id":"oct","account_id":"one","at":"2009-11-01T02:40:00Z","event":"track_liked","target_id":"b"}`)
+	for flags, want := range map[string]string{
+		"--from 2009-11-01 --to 2009-11-01T02:45:00Z": "nov",
+		"--from 2009-11-01T02:30:00Z --to 2009-11-01": "oct",
+	} {
+		var out bytes.Buffer
+		err := run(dir, append([]string{"history"}, strings.Fields(flags)...), &out)
+		if err != nil || bytes.Count(out.Bytes(), []byte{'\n'}) != 1 || !strings.Contains(out.String(), `"event_id":"`+want+`"`) {
+			t.Errorf("%s: %v, %s", flags, err, out.String())
+		}
+	}
+}
+
 // The old CLI only saw the legacy log, dropping end-only plays without a URI.
 func TestMixedTimeline(t *testing.T) {
 	dir := t.TempDir()
