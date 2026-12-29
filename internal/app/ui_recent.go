@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -100,14 +101,17 @@ type queued struct {
 	n     int
 }
 
-// playSource is the list, artist or podcast the current queue was played
-// from, together with the playlist filter and sort it started under.
+// playSource records where the queue started, including the playlist's
+// filter and sort or the size of a day's history when it was played.
 type playSource struct {
-	id     string
-	filter string
-	sort   sortKey
-	desc   bool
-	tracks map[string]bool
+	id         string
+	filter     string
+	sort       sortKey
+	desc       bool
+	tracks     map[string]bool
+	day        time.Time
+	dayLen     int
+	unassigned bool
 }
 
 func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, sort sortKey, desc bool) {
@@ -204,6 +208,29 @@ func connectContextURI(id string) string {
 		return id
 	}
 	return ""
+}
+
+// A day's queue is anonymous to Connect. Keep repeats, skipping rows
+// without a playable ID. A negative row means Play All.
+func (a *app) playDay(tracks []spotify.Track, row int) {
+	queue := make([]spotify.Track, 0, len(tracks))
+	start := -1
+	for i, tr := range tracks {
+		if tr.ID == "" || !tr.Playable() {
+			continue
+		}
+		if i == row {
+			start = len(queue)
+		}
+		queue = append(queue, tr)
+	}
+	selection := "track"
+	if row < 0 && len(queue) > 0 {
+		start, selection = a.playStart(queue), "collection"
+	}
+	if start >= 0 {
+		a.playContext("", queue, start, spotify.HomeItem{}, "history", selection)
+	}
 }
 
 // playFrom plays tracks from start, as from, a list, an artist or a

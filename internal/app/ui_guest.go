@@ -24,6 +24,11 @@ func (a *app) playContext(contextURI string, tracks []spotify.Track, start int, 
 		return false
 	}
 	a.playSource = playSource{}
+	if kind == "history" && !a.route.day.IsZero() {
+		// PlayContext can trigger a session save before it returns.
+		a.queuedFrom = nil
+		a.playSource = playSource{day: a.route.day, unassigned: a.route.unassigned, dayLen: len(tracks)}
+	}
 	if kind == "" && from.ID() == "" && selection == "track" {
 		// These pages share the same song rows but have no collection URI.
 		switch a.route.page {

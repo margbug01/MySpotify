@@ -49,6 +49,9 @@ type route struct {
 	category string // its page's URI
 	user     string // their username
 	section  string // a home section's key (sectionKey)
+
+	day        time.Time // local listening date encoded at UTC midnight, zero for the overview
+	unassigned bool      // this day belongs to the separate local history
 }
 
 // app is the state both windows show. Everything in it is read and changed
@@ -241,6 +244,15 @@ type app struct {
 	unassignedStats []stats
 	statsSpan       int     // the span the stats page shows, of statsSpans
 	statsOf         []stats // the stats of each span, nil till added up
+
+	statsYear int // the year of the all-time calendar, zero for this year
+
+	// Keep the visible weeks when returning from a day's songs.
+	weekYear               int
+	weekX                  float32 // last position set by the layout, before scrolling
+	weekBrowsing           bool    // the listener has scrolled away from the latest week
+	weekScroll, halfScroll ui.ScrollState
+	weekPitch, halfPitch   float32
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
