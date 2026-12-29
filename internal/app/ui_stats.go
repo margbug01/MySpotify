@@ -9,37 +9,64 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/history"
 	"vinyl/internal/l10n"
 )
 
-// loadStats adds up the plays kept, for each span the stats page shows.
+func (a *app) resetStats() {
+	a.statsGen++
+	a.statsOf, a.unassignedStats, a.statsScope = nil, nil, 0
+}
+
+// loadStats adds up the two scopes separately, off the UI thread.
 func (a *app) loadStats() {
-	path := a.playsFile
-	if path == "" {
+	h := a.playHistory()
+	if h == nil {
 		a.statsOf = make([]stats, len(statsSpans))
 		return
 	}
-	stamp := a.playHistory().stamp()
+	a.statsGen++
+	gen, account, stamp := a.statsGen, a.historyAccount(), h.Stamp()
 	go func() {
-		plays, err := readPlays(path)
+		own, unassigned, err := history.ReadPlays(h.Dir, account)
 		if err != nil {
 			log.Printf("plays: %v", err)
 		}
 		now := time.Now()
-		of := make([]stats, len(statsSpans))
-		for i, span := range statsSpans {
-			since := time.Time{}
-			if span > 0 {
-				since = now.Add(-span)
-			}
-			of[i] = tally(plays, since)
+		of := statsFor(own, now)
+		var old []stats
+		if len(unassigned) > 0 {
+			old = statsFor(unassigned, now)
 		}
 		a.post(func() {
-			if !stamp.expired() {
-				a.statsOf = of
-			}
+			a.showStats(gen, account, stamp, of, old)
 		})
 	}()
+}
+
+func (a *app) showStats(gen int, account string, stamp history.Stamp, of, old []stats) {
+	if !stamp.Expired() && a.statsGen == gen && a.historyAccount() == account {
+		a.statsOf, a.unassignedStats = of, old
+	}
+}
+
+func statsFor(rows []history.Play, now time.Time) []stats {
+	plays := make([]playNote, 0, len(rows))
+	for i := range rows {
+		p := &rows[i]
+		if p.Counts() {
+			plays = append(plays, playNote{At: p.OccurredAt(), Heard: p.Heard(), Track: p.Track()})
+		}
+	}
+	of := make([]stats, len(statsSpans))
+	for i, span := range statsSpans {
+		since := time.Time{}
+		if span > 0 {
+			since = now.Add(-span)
+		}
+		of[i] = tally(plays, since)
+	}
+	return of
 }
 
 // forgetPlays clears the stats kept, from the settings, once the listener
@@ -60,16 +87,19 @@ func (a *app) forgetPlays() {
 		if err != nil || res.Button != 1 {
 			return
 		}
-		err = h.clear()
+		err = h.ClearPlays()
 		a.post(func() {
-			a.statsOf = nil
+			a.resetStats()
+			a.heardNow()
+			if a.route.page == pageStats {
+				a.loadStats()
+			}
 			if err != nil {
 				log.Printf("plays: %v", err)
 				a.toast = l10n.T("清除失败，请稍后再试")
 				return
 			}
 			a.toast = l10n.T("已清除听歌统计")
-			a.heardNow()
 		})
 	}()
 }
@@ -89,14 +119,25 @@ func listened(d time.Duration) string {
 func (a *app) statsPage(c *ui.Context) {
 	p := a.pal
 	var s stats
-	if a.statsSpan < len(a.statsOf) {
-		s = a.statsOf[a.statsSpan]
+	of := a.statsOf
+	if len(a.unassignedStats) > 0 && (a.statsScope == 1 || a.historyAccount() == "") {
+		of = a.unassignedStats
+	}
+	if a.statsSpan < len(of) {
+		s = of[a.statsSpan]
 	}
 	header := func(c *ui.Context) {
 		a.heading(c, l10n.T("听歌统计"), fmt.Sprintf(l10n.T("在%s里"), appName))
 		ui.Column(c).PaddingX(12).Margin(0, 0, 8, 0).Children(func() {
-			ui.Row(c).Children(func() {
+			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
 				segmented(c.Key("span"), &a.statsSpan, l10n.T("最近 4 周"), l10n.T("最近 6 个月"), l10n.T("全部"))
+				if len(a.unassignedStats) > 0 {
+					if a.historyAccount() == "" {
+						ui.Text(c, l10n.T("本机未归属记录")).TextColor(p.muted)
+					} else if segmented(c.Key("scope"), &a.statsScope, l10n.T("当前账号"), l10n.T("本机未归属记录")) {
+						a.chosen.Clear()
+					}
+				}
 			})
 			if s.plays == 0 {
 				return
@@ -131,7 +172,9 @@ func (a *app) statsPage(c *ui.Context) {
 					}
 				})
 			}
-			a.section(c, l10n.T("最常听的歌曲"))
+			if len(s.songs) > 0 {
+				a.section(c, l10n.T("最常听的歌曲"))
+			}
 		})
 	}
 	if s.plays == 0 {

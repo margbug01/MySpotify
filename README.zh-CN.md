@@ -231,7 +231,7 @@ MV 是 FairPlay 加密的，macOS 不让任何截图、录屏软件拿到加密�
 | 登录态 | `%LOCALAPPDATA%\Vinyl\WebView2` | `~/Library/WebKit/dev.margbug.vinyl` |
 | 续期用的 cookies（加密） | `%LOCALAPPDATA%\Vinyl\account-cookies` | `~/Library/Application Support/Vinyl/account-cookies` |
 
-本机的 `plays.jsonl` 记录达到统计时长的歌曲、播放起止时间、扣除暂停的时长、已知来源和选歌方式。同一首歌连续循环仍合并计时。`actions.jsonl` 记录在这里开启或关闭单曲循环、喜欢、收藏、关注、编辑歌单和撤销等成功操作。记录只保存在本机，不额外保存搜索词。新记录带 Spotify 账号 ID，切换账号或退出登录时仍保留。「设置 › 缓存」里的「清除听歌统计」只删除本机的播放记录，操作记录和 Spotify 音乐库不受影响。
+每首听满 30 秒的歌都会记入本机的 `history/v1/plays.jsonl`，短于一分钟的歌听满一半也算。循环逐遍记录，暂停、等待和回拖不拆分播放。`history/v1/actions.jsonl` 记录切换单曲循环、喜欢、收藏、关注、编辑歌单和撤销等成功操作。两份日志都不保存搜索词，退出登录后仍保留。听歌统计按账号显示，旧日志直接读取，未标明账号的旧播放可在「本机未归属记录」中查看。「设置 › 缓存」里的「清除听歌统计」会删除所有账号及未归属的新旧本机播放，保留操作记录，Spotify 音乐库不受影响。
 
 cookies 加密保存：Windows 用 DPAPI 绑定当前登录用户，macOS 的密钥放在登录钥匙串里，单拷走这个文件解不开，退出登录或登录失效时会删掉。文件夹叫 Vinyl 是这个项目原来的名字，改名时没动，免得大家被登出。
 

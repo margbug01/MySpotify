@@ -430,8 +430,11 @@ func (a *app) moveTracks(pid string, rows []int, to int) {
 	// A new list: the player may be playing the old one.
 	before := pl.Tracks
 	pl.Tracks = tracksAt(before, order)
+	note := a.newAction("playlist_tracks_moved", pid, pl.Name, pl.Tracks[at:at+len(moved)]...)
 	go func() {
-		if err := moveInPlaylist(pid, moved, after); err != nil {
+		err := moveInPlaylist(pid, moved, after)
+		note.record(err)
+		if err != nil {
 			a.post(func() { a.moveRefused(pid, pl, before) })
 		}
 	}()

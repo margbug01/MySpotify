@@ -66,6 +66,9 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	_, remote := p.out.(*remoteOutput)
 	same := p.track != nil && p.track.URI() == track.URI() && !remote
 	if same && (p.out != nil || p.loading) {
+		if p.advancing {
+			p.cued(track)
+		}
 		if position >= 0 {
 			p.Seek(position)
 		}
@@ -87,7 +90,7 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	p.endRadioUnless(track)
 	p.queue = []spotify.Track{track}
 	p.order = []int{0}
-	p.loadSkipping(0, 0, !paused, max(0, position))
+	p.loadSkipping(0, 0, !paused, max(0, position), !same || p.advancing)
 }
 
 func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, playing bool) {
@@ -105,7 +108,12 @@ func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, play
 	p.sync()
 }
 
-func (p *Player) StopConnect() { p.playing = false; p.stop(); p.sync() }
+func (p *Player) StopConnect() {
+	p.playing = false
+	p.stop()
+	p.finishPlay()
+	p.sync()
+}
 
 func (p *Player) IsRemote() bool { _, ok := p.out.(*remoteOutput); return ok }
 

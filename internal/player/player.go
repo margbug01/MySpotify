@@ -80,11 +80,13 @@ type Player struct {
 	// RepeatCycled hears local choices only. Connect handles its own
 	// requests, which the other device may refuse.
 	RepeatCycled func(before, after RepeatMode)
-	// Cued, if set, hears the next track as the previous output stops,
-	// before loading succeeds. Automatic means the previous track ended
-	// or faded into this one, including a transition through Connect.
-	Cued      func(track spotify.Track, automatic bool)
-	advancing bool // inside the automatic transition and any synchronous Connect command
+	// Cued reports a new play, including reusing the same output for
+	// another pass. Retries and seeks resume the current play instead.
+	// Finished reports that there is no next track to cue.
+	Finished     func()
+	SoundChanged func()
+	Cued         func(track spotify.Track, automatic bool)
+	advancing    bool // inside the automatic transition and any synchronous Connect command
 
 	queue   []spotify.Track
 	order   []int // the queue's indices in play order: shuffled or not
@@ -380,15 +382,18 @@ func (p *Player) ended() {
 		return
 	}
 	if p.repeat == RepeatOne {
+		p.cued(*p.track)
 		p.out.Seek(0)
 		p.out.Play()
 		return
 	}
 	if p.at+1 >= len(p.order) && p.feed != nil {
+		p.finishPlay()
 		p.awaitFeed()
 		return
 	}
 	if p.at+1 >= len(p.order) && p.repeat == RepeatOff {
+		p.finishPlay()
 		p.playing = false
 		p.sync()
 		return
@@ -398,6 +403,9 @@ func (p *Player) ended() {
 	// licences Spotify gives a device only so many of in a few hours.
 	if at := (p.at + 1) % len(p.order); p.queue[p.order[at]].ID == p.track.ID {
 		p.at = at
+		next := p.queue[p.order[at]]
+		p.track = &next
+		p.cued(next)
 		p.out.Seek(0)
 		p.out.Play()
 		p.sync()
@@ -415,7 +423,7 @@ func (p *Player) failed(msg string, licence int, wait time.Duration) {
 	if licence == http.StatusForbidden && p.media != nil && p.track != nil && spotify.Downgrade(p.track.URI(), p.media.Bitrate) {
 		from := p.Position()
 		p.stop()
-		p.loadSkipping(p.at, p.skipped, true, from)
+		p.loadSkipping(p.at, p.skipped, true, from, false)
 		return
 	}
 	switch {
@@ -546,7 +554,7 @@ func (p *Player) throttled(wait time.Duration) {
 			}
 			p.waiting = false
 			if p.playing {
-				p.loadSkipping(p.at, p.skipped, true, p.pending)
+				p.loadSkipping(p.at, p.skipped, true, p.pending, false)
 			}
 		})
 	})
@@ -574,7 +582,7 @@ func (p *Player) again(wait time.Duration, msg string) {
 			}
 			p.waiting = false
 			if p.playing {
-				p.loadSkipping(p.at, p.skipped, true, p.pending)
+				p.loadSkipping(p.at, p.skipped, true, p.pending, false)
 			}
 		})
 	})
@@ -595,7 +603,7 @@ func (p *Player) skip(at, skipped int) {
 		p.sync()
 		return
 	}
-	p.loadSkipping((at+1)%len(p.order), skipped+1, p.playing, 0)
+	p.loadSkipping((at+1)%len(p.order), skipped+1, p.playing, 0, true)
 }
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
@@ -973,6 +981,20 @@ func (p *Player) Loading() bool { return p.loading || p.awaiting }
 // Ready reports whether the current track has loaded, to play.
 func (p *Player) Ready() bool { return p.out != nil }
 
+// Sounding follows the page's playing and waiting events. Playing alone
+// is a request, even while there is no audio yet.
+func (p *Player) Sounding() bool {
+	if !p.playing || p.out == nil || p.seeking || p.IsRemote() {
+		return false
+	}
+	if o, ok := p.out.(*webOut); ok {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return o.running && o.playing
+	}
+	return p.out.Playing()
+}
+
 // Err returns why the current track did not play, or "".
 func (p *Player) Err() string { return l10n.T(p.err) }
 
@@ -1000,6 +1022,7 @@ func (p *Player) Next() {
 	if at >= len(p.order) {
 		if p.feed != nil {
 			p.stop()
+			p.finishPlay()
 			p.awaitFeed()
 			return
 		}
@@ -1075,7 +1098,7 @@ func (p *Player) TogglePlay() {
 			p.playing = !p.playing
 			p.sync()
 		case len(p.order) > 0:
-			p.loadSkipping(max(p.at, 0), 0, true, p.pending)
+			p.loadSkipping(max(p.at, 0), 0, true, p.pending, false)
 		}
 		return
 	}
@@ -1448,7 +1471,11 @@ func (p *Player) stop() {
 			time.AfterFunc(100*time.Millisecond, out.Close)
 		}
 	}
+	hadOutput := p.out != nil
 	p.out = nil
+	if hadOutput && p.SoundChanged != nil {
+		p.SoundChanged()
+	}
 	p.showsVideo = false
 	p.seeking = false
 	p.fade.attach(nil, 1)
@@ -1456,13 +1483,28 @@ func (p *Player) stop() {
 
 // load plays the track at order[at], skipping those that cannot play.
 func (p *Player) load(at int) {
-	p.loadSkipping(at, 0, true, 0)
+	p.loadSkipping(at, 0, true, 0, true)
+}
+
+func (p *Player) cued(t spotify.Track) {
+	if p.Cued != nil {
+		p.Cued(t, p.advancing)
+	}
+}
+
+func (p *Player) finishPlay() {
+	if p.Finished != nil {
+		p.Finished()
+	}
 }
 
 // loadSkipping loads the track at order[at], to play or not, from from,
 // skipping those that cannot play: skipped of them so far.
-func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
+func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, fresh bool) {
 	gen, t := p.cue(at, play, from)
+	if fresh {
+		p.cued(t)
+	}
 	p.skipped = skipped
 	// Asked now, the licence would be turned away and the wait begin anew.
 	// An episode's file is its podcast's, no licence of Spotify's.
@@ -1595,6 +1637,17 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		}
 	}
 	currentOutput := p.out
+	if out, ok := p.out.(*webOut); ok && p.SoundChanged != nil {
+		out.mu.Lock()
+		out.onRunning = func() {
+			p.post(func() {
+				if gen == p.gen && p.out == currentOutput && p.SoundChanged != nil {
+					p.SoundChanged()
+				}
+			})
+		}
+		out.mu.Unlock()
+	}
 	if out, ok := p.out.(interface{ OnNear(func()) func() }); ok {
 		out.OnNear(func() {
 			p.post(func() {
@@ -1744,9 +1797,6 @@ func (p *Player) cue(at int, play bool, from time.Duration) (int, spotify.Track)
 	p.lyrics, p.lyricsLoaded = nil, false
 	p.pending = from
 	p.cover = nil
-	if p.Cued != nil {
-		p.Cued(t, p.advancing)
-	}
 	p.announce(&t, nil)
 	p.refill()
 

@@ -3,10 +3,10 @@ package app
 import (
 	"crypto/rand"
 	"log"
-	"path/filepath"
 	"slices"
 	"time"
 
+	"vinyl/internal/history"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
@@ -14,53 +14,38 @@ import (
 // Workers receive a snapshot made at the time of the user's action. They
 // need neither the current account nor a live view to record the result.
 type actionNote struct {
-	ID       string        `json:"event_id"`
-	Account  string        `json:"account_id"`
-	At       time.Time     `json:"at"`
-	Event    string        `json:"event"`
-	TargetID string        `json:"target_id"`
-	Name     string        `json:"name,omitempty"`
-	OldName  string        `json:"old_name,omitempty"`
-	Tracks   []actionTrack `json:"tracks,omitempty"`
-	UndoOf   string        `json:"undo_of,omitempty"`
-
-	path string
-}
-
-type actionTrack struct {
-	ID      string           `json:"id"`
-	Name    string           `json:"name"`
-	Artists []spotify.Artist `json:"artists,omitempty"`
-}
-
-func (a *app) actionsPath() string {
-	if a.playsFile == "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(a.playsFile), "actions.jsonl")
+	history.Action
+	dir string
 }
 
 func (a *app) newAction(event, id, name string, songs ...spotify.Track) actionNote {
-	path := a.actionsPath()
-	if path == "" || a.profile == nil || a.profile.UserID == "" {
+	account := a.historyAccount()
+	if a.historyDir == "" || account == "" {
 		return actionNote{}
 	}
-	n := actionNote{
-		ID: rand.Text(), Account: a.profile.UserID, At: time.Now(), Event: event,
-		TargetID: id, Name: name, path: path,
-	}
+	n := actionNote{dir: a.historyDir, Action: history.Action{
+		ID: rand.Text(), Account: account, At: time.Now().UTC(), Event: event,
+		TargetID: id, Name: name,
+	}}
 	for _, t := range songs {
-		n.Tracks = append(n.Tracks, actionTrack{ID: t.ID, Name: t.Name, Artists: slices.Clone(t.Artists)})
+		n.Tracks = append(n.Tracks, history.ActionTrack{ID: t.ID, Name: t.Name, Artists: slices.Clone(t.Artists)})
+	}
+	// Snapshot the link now. By the time the service answers, a different
+	// pass through the same song (or a different account) may be playing.
+	p := &a.hear.note
+	if len(songs) == 1 && !songs[0].Episode && p.ID != "" && p.Account == account && !p.Expired() && !a.isRemote() &&
+		(songs[0].ID == p.Track.ID || libraryID(&songs[0]) == libraryID(&p.Track)) {
+		n.PlayID = p.ID
 	}
 	return n
 }
 
 // record runs off the app thread, only after the requested change succeeds.
 func (n actionNote) record(err error) {
-	if err != nil || n.path == "" || n.TargetID == "" {
+	if err != nil || n.dir == "" || n.TargetID == "" {
 		return
 	}
-	if err := appendNote(n.path, n, logStamp{}); err != nil {
+	if err := history.AppendAction(n.dir, n.Action); err != nil {
 		log.Printf("actions: %v", err)
 	}
 }
@@ -81,7 +66,7 @@ func (a *app) repeatAction(before, after player.RepeatMode) actionNote {
 
 func (a *app) repeatCycled(before, after player.RepeatMode) {
 	n := a.repeatAction(before, after)
-	if n.path != "" {
+	if n.dir != "" {
 		a.playHistory().local.Go(func() { n.record(nil) })
 	}
 }

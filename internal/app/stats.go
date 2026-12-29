@@ -1,49 +1,25 @@
 package app
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"log"
-	"os"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"vinyl/internal/history"
 	"vinyl/internal/spotify"
 )
 
-// Listening stats, kept on this computer only (#74): Spotify hears nothing
-// of what Vinyl plays, so its history, stats and Wrapped never count it.
-// Each song played long enough is a line of plays.jsonl; the stats page
-// adds them up as it opens.
-
-// A playNote is a song Vinyl played long enough to count: the song, when it
-// began, and how long it was heard, pauses aside.
+// A playNote follows one local listen until it ends. A seek or a retry
+// can stop and restart its clock without changing its identity.
 type playNote struct {
-	ID      string        `json:"play_id,omitempty"`
-	Account string        `json:"account_id,omitempty"`
-	At      time.Time     `json:"at"`
-	EndedAt time.Time     `json:"ended_at,omitzero"`
-	Heard   time.Duration `json:"heard"`
-	Track   spotify.Track `json:"track"`
-	playOrigin
-	logStamp
-}
-
-// counts reports whether a song of length was heard long enough to be
-// played, as Spotify and Last.fm count one: 30 seconds, or half of a song
-// shorter than a minute.
-func counts(heard, length time.Duration) bool {
-	least := 30 * time.Second
-	if length > 0 {
-		least = min(least, length/2)
-	}
-	return heard >= least
+	ID, Account string
+	At, EndedAt time.Time
+	Heard       time.Duration
+	Track       spotify.Track
+	history.Origin
+	history.Stamp
 }
 
 // hearing is the song playing here and how long it was heard, which is
@@ -66,7 +42,7 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	var done playNote
 	ended := false
 	if tr == nil || tr.ID != h.note.Track.ID {
-		done, ended = h.note, h.note.Track.ID != "" && !h.note.Track.Episode && counts(h.note.Heard, h.note.Track.Length())
+		done, ended = h.note, h.note.Track.ID != "" && !h.note.Track.Episode && history.Counts(h.note.Heard.Milliseconds(), h.note.Track.Duration)
 		h.note = playNote{}
 	}
 	if tr != nil {
@@ -76,6 +52,7 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 		h.note.Track = *tr
 		h.note.Track.Duration = cmp.Or(tr.Duration, prev.Duration)
 		h.note.Track.Name = cmp.Or(tr.Name, prev.Name)
+		h.note.Track.LinkedFrom = cmp.Or(tr.LinkedFrom, prev.LinkedFrom)
 		if len(tr.Artists) == 0 {
 			h.note.Track.Artists = prev.Artists
 		}
@@ -93,120 +70,62 @@ func (h *hearing) hear(now time.Time, tr *spotify.Track, sounding bool) (playNot
 	return done, ended
 }
 
-// Clearing listening stats invalidates pending plays and the song still playing.
 type historyLog struct {
-	path       string
-	generation atomic.Uint64
-	local      sync.WaitGroup // pending local writes for plays and repeat changes
+	history.Log
+	local sync.WaitGroup // pending local plays and repeat changes
 }
-
-type logStamp struct {
-	log        *historyLog
-	generation uint64
-}
-
-func (h *historyLog) stamp() logStamp { return logStamp{h, h.generation.Load()} }
-func (s logStamp) expired() bool      { return s.log != nil && s.generation != s.log.generation.Load() }
 
 func (a *app) playHistory() *historyLog {
-	if a.plays == nil && a.playsFile != "" {
-		a.plays = &historyLog{path: a.playsFile}
+	if a.plays == nil && a.historyDir != "" {
+		a.plays = &historyLog{Log: history.Log{Dir: a.historyDir}}
 	}
 	return a.plays
 }
 
-var historyMu sync.Mutex
+func (a *app) historyAccount() string {
+	if a.profile != nil {
+		return a.profile.UserID
+	}
+	return ""
+}
 
-// notePlay adds n to the plays kept in path, and has the stats page, if it
-// shows, count it.
 func (a *app) notePlay(n playNote) {
-	path := a.playsFile
-	if path == "" {
+	if a.plays == nil || n.Account == "" || n.Expired() {
 		return
 	}
-	a.playHistory().local.Go(func() {
-		if err := writePlay(path, n); err != nil {
+	a.plays.local.Go(func() {
+		p := history.LocalPlay(n.ID, n.Account, n.At, n.EndedAt, n.Heard, n.Track, n.Origin)
+		if err := n.Write(p); err != nil {
 			log.Printf("plays: %v", err)
 			return
 		}
 		a.post(func() {
-			if a.route.page == pageStats {
+			if !n.Expired() && a.historyAccount() == n.Account && a.route.page == pageStats {
 				a.loadStats()
 			}
 		})
 	})
 }
 
-func writePlay(path string, n playNote) error {
-	return appendNote(path, n, n.logStamp)
+// A Connect pause can still be in flight at sign-out. A late event from
+// that output must not start a listen for the next account.
+func (a *app) leaveHistory() {
+	if a.profile != nil && a.pl != nil && a.pl.Playing() && !a.isRemote() {
+		a.here(func() { a.pl.SetPlaying(false) })
+	}
+	a.finishPlay()
+	a.resetStats()
+	a.playSource, a.queuedFrom = playSource{}, nil
 }
 
-// appendNote starts a new line even after a crash cut one short.
-func appendNote(path string, n any, s logStamp) error {
-	line, err := json.Marshal(n)
-	if err != nil {
-		return err
-	}
-	historyMu.Lock()
-	defer historyMu.Unlock()
-	if s.expired() {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
-	if st, err := f.Stat(); err == nil && st.Size() > 0 {
-		last := make([]byte, 1)
-		if _, err := f.ReadAt(last, st.Size()-1); err == nil && last[0] != '\n' {
-			line = append([]byte{'\n'}, line...)
-		}
-	}
-	_, err = f.Write(append(line, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
-// heardNow follows what plays here for the stats: playing on another
-// device through Connect, this one hears nothing.
+// heardNow follows only local sound. A mirror must never extend or
+// resume a play, even when the phone takes over the same song.
 func (a *app) heardNow() {
-	a.listenAt(time.Now(), a.pl.Current(), a.pl.Playing() && a.pl.Ready() && !a.isRemote())
-}
-
-// readPlays returns the plays kept in path; a line it cannot read, as one
-// cut short by a crash, is passed over.
-func readPlays(path string) ([]playNote, error) {
-	historyMu.Lock()
-	b, err := os.ReadFile(path)
-	historyMu.Unlock()
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	if a.isRemote() || a.historyAccount() == "" {
+		a.listenAt(time.Now(), nil, false)
+		return
 	}
-	if err != nil {
-		return nil, err
-	}
-	var plays []playNote
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
-		var n playNote
-		if json.Unmarshal(sc.Bytes(), &n) == nil && n.Track.ID != "" {
-			plays = append(plays, n)
-		}
-	}
-	return plays, nil
-}
-
-func (h *historyLog) clear() error {
-	historyMu.Lock()
-	defer historyMu.Unlock()
-	if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	h.generation.Add(1)
-	return nil
+	a.listenAt(time.Now(), a.pl.Current(), a.pl.Sounding())
 }
 
 // statsSpans are the spans the stats add up: the last four weeks, the last

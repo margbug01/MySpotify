@@ -338,8 +338,7 @@ func (a *app) signedIn(prof *spotify.Profile) {
 	// The one restoreHome showed: what showed stays until it loads again.
 	same := prof != nil && a.profile != nil && a.profile.UserID == prof.UserID
 	if !same {
-		a.pendingPlay = nil
-		a.listenAt(time.Now(), nil, false)
+		a.leaveHistory()
 		a.naming, a.deleting, a.undo = nameDialog{}, deleteDialog{}, undoToast{}
 	}
 	if same && prof.Email == "" {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/history"
 	"vinyl/internal/spotify"
 )
 
@@ -18,7 +19,7 @@ func TestPlayInterval(t *testing.T) {
 	start := time.Unix(1000, 0)
 	end := start.Add(80 * time.Second)
 	// Read the new play alongside an untagged row from an existing file.
-	if err := os.WriteFile(a.playsFile, []byte(`{"heard":36000000000,"track":{"id":"old"}}`+"\n"), 0600); err != nil {
+	if err := os.WriteFile(history.Paths(a.historyDir).LegacyPlays, []byte(`{"heard":36000000000,"track":{"id":"old"}}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a.listenAt(start.Add(-time.Hour), &songs[0], false)
@@ -29,13 +30,13 @@ func TestPlayInterval(t *testing.T) {
 	a.listenAt(end, &songs[0], false)
 	a.listenAt(end.Add(time.Hour), nil, false)
 	a.plays.local.Wait()
-	got, err := readPlays(a.playsFile)
-	if err != nil || len(got) != 2 || got[0].Account != "" || got[0].Heard != 36*time.Second {
+	got, old, err := history.ReadPlays(a.historyDir, a.historyAccount())
+	if err != nil || len(got) != 1 || len(old) != 1 || old[0].Heard() != 36*time.Second {
 		t.Fatalf("records %+v, error %v", got, err)
 	}
-	n := got[1]
+	n := got[0].MySpotify
 	if n.ID == "" || n.Account != a.profile.UserID || n.SourceType != "search" || n.Selection != "track" ||
-		!n.At.Equal(start) || !n.EndedAt.Equal(end) || n.Heard != 30*time.Second {
+		!n.StartedAt.Equal(start) || !got[0].TS.Equal(end) || got[0].Heard() != 30*time.Second {
 		t.Fatalf("recorded %+v", n)
 	}
 }
@@ -56,7 +57,7 @@ func TestPlayOriginChanges(t *testing.T) {
 	a.listenAt(at.Add(time.Minute), &tracks[0], true)
 	if n := a.hear.note; n.IsOwnPlaylist == nil || !*n.IsOwnPlaylist || n.SourceID != pl10 ||
 		n.SourceName != name || n.Selection != "collection" || n.ID != id {
-		t.Fatalf("merged play changed: %+v", n)
+		t.Fatalf("unconfirmed request changed the current play: %+v", n)
 	}
 	a.listenAt(at.Add(2*time.Minute), &tracks[0], false)
 	a.pl.Cue(tracks[1:])
@@ -78,7 +79,7 @@ func TestLocalListAfterQueue(t *testing.T) {
 			at := time.Unix(1000, 0)
 			a.listenAt(at, &tr, true)
 			if n := a.hear.note; n.SourceType != source || n.Selection != selection {
-				t.Fatalf("%s, track %s: got %+v, want %s/%s", kind, tr.ID, n.playOrigin, source, selection)
+				t.Fatalf("%s, track %s: got %+v, want %s/%s", kind, tr.ID, n.Origin, source, selection)
 			}
 			a.listenAt(at.Add(time.Second), &tr, false)
 		}
@@ -92,6 +93,7 @@ func TestLocalListAfterQueue(t *testing.T) {
 		// Starting a new source on the same song replaces the old list.
 		a.expectPlay(songs, 1, spotify.HomeItem{}, "search", "track")
 		same := spotify.Track{ID: "other"}
+		a.trackCued(same, false)
 		a.listenAt(time.Unix(1002, 0), &same, true)
 		a.listenAt(time.Unix(1003, 0), &same, false)
 		play(songs[0], "unknown", "auto")
@@ -114,6 +116,7 @@ func TestPlayChoiceCancelled(t *testing.T) {
 		t.Fatal("selection carried past a different cue")
 	}
 	choose()
+	a.connect.decorating = true
 	a.connect.receiver = false
 	a.connect.ref = &spotify.ConnectRef{}
 	a.connectControl("play", nil)

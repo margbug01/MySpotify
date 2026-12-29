@@ -656,6 +656,16 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 			if a.playSource.tracks == nil && (a.pl.IsRemote() || state.machine.ID != command.Machine.ID) {
 				a.playSource = playSource{}
 			}
+			// A same-song selection can reuse the current output just like
+			// a seek. Only a choice or a move to another queue entry is
+			// evidence of a new play. A queue update keeps its position.
+			tr, err := command.Machine.Track(command.Ref.Index)
+			if cur := a.pl.Current(); err == nil && cur != nil && tr.URI() == cur.URI() && !a.pl.IsRemote() && state.handoff != tr.URI() {
+				moved := state.ref != nil && state.machine.ID == command.Machine.ID && state.ref.Index != command.Ref.Index
+				if moved || a.pendingPlay.matches(&tr) {
+					a.trackCued(tr, false)
+				}
+			}
 			state.machine = command.Machine
 			a.applyConnect(command.Ref, command.Seek)
 		case "set_volume":

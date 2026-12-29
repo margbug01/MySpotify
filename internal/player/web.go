@@ -617,14 +617,15 @@ type webOut struct {
 	// and back, and the page asks for a range many times as it starts.
 	wentTo string
 
-	mu      sync.Mutex
-	pos     time.Duration // where it was at at
-	at      time.Time
-	rate    float64 // how fast it plays, its time moving rate seconds a second; 0 is 1
-	running bool    // the page plays it: its time moves
-	playing bool    // it was asked to play, and has not ended
-	asked   int     // how many times Vinyl asked the page to play or pause
-	onEnd   func()
+	mu        sync.Mutex
+	pos       time.Duration // where it was at at
+	at        time.Time
+	rate      float64 // how fast it plays, its time moving rate seconds a second; 0 is 1
+	running   bool    // the page plays it: its time moves
+	playing   bool    // it was asked to play, and has not ended
+	asked     int     // how many times Vinyl asked the page to play or pause
+	onEnd     func()
+	onRunning func() // when the page starts playing or stalls
 	// onNear hears the page say the song nears its end.
 	onNear func()
 	// onLoudness hears how loud the page measured the song, in LUFS.
@@ -867,6 +868,7 @@ func (o *webOut) answered(status int, wait time.Duration) {
 // event takes in what the page reports: an event of its audio at t.
 func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 	o.mu.Lock()
+	wasRunning := o.running
 	var end func()
 	var system string
 	switch kind {
@@ -950,7 +952,11 @@ func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 		o.pos, o.at, o.heard = t, time.Now(), t
 	}
 	fn := o.onSystem
+	changed, running := o.onRunning, o.running
 	o.mu.Unlock()
+	if changed != nil && wasRunning != running && system == "" {
+		changed()
+	}
 	if end != nil {
 		end()
 	}

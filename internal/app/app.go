@@ -226,10 +226,13 @@ type app struct {
 	pendingPlay *playRequest // the choice awaiting local playback
 	plays       *historyLog
 
-	hear      hearing // the song playing, and how long it was heard, for the stats
-	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
-	statsSpan int     // the span the stats page shows, of statsSpans
-	statsOf   []stats // the stats of each span, nil till added up
+	hear            hearing // the song playing, and how long it was heard, for the stats
+	historyDir      string  // user data directory, "" to keep no history
+	statsGen        int     // only the latest stats read may update the page
+	statsScope      int     // current account or unassigned local plays
+	unassignedStats []stats
+	statsSpan       int     // the span the stats page shows, of statsSpans
+	statsOf         []stats // the stats of each span, nil till added up
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
@@ -457,6 +460,8 @@ func Run() error {
 		}
 		a.pl.Changed = a.playbackChanged
 		a.pl.Cued = a.trackCued
+		a.pl.Finished = a.finishPlay
+		a.pl.SoundChanged = a.heardNow
 		a.pl.RepeatCycled = a.repeatCycled
 		a.serveScripts()
 		a.applyHotkeys()
@@ -511,7 +516,7 @@ func Run() error {
 		// scenes show what loads.
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && shotHook == nil {
 			a.homeFile = filepath.Join(dir, "home.json")
-			a.playsFile = filepath.Join(dir, "plays.jsonl")
+			a.historyDir = dir
 			a.restoreHome()
 			a.redraw()
 		}
@@ -564,14 +569,9 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
+		a.listenAt(time.Now(), nil, false)
 		if a.plays != nil {
 			a.plays.local.Wait()
-		}
-		// The song playing counts as far as it was heard.
-		if n, ok := a.hear.hear(time.Now(), nil, false); ok && a.playsFile != "" {
-			if err := writePlay(a.playsFile, n); err != nil {
-				log.Printf("plays: %v", err)
-			}
 		}
 		if a.pl != nil {
 			a.pl.CloseWeb()
