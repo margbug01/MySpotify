@@ -1,7 +1,6 @@
 package history
 
 import (
-	"cmp"
 	"context"
 	"path/filepath"
 	"slices"
@@ -11,10 +10,6 @@ import (
 )
 
 type playKey struct{ account, id string }
-type instant struct {
-	source string
-	at     time.Time
-}
 
 type collection struct {
 	plays      []*Play
@@ -22,6 +17,7 @@ type collection struct {
 	byPlay     map[playKey]*Play
 	byAction   map[string]int
 	incomplete bool
+	order      map[*Play]*orderNode
 }
 
 func collect(ctx context.Context, dir, account string, actions bool) (*collection, error) {
@@ -33,11 +29,13 @@ func collect(ctx context.Context, dir, account string, actions bool) (*collectio
 }
 
 func readSources(ctx context.Context, dir, account string, actions bool) (*collection, error) {
-	c := &collection{byPlay: make(map[playKey]*Play), byAction: make(map[string]int)}
-	err := readPlays(dir, account, func(p Play) { c.addPlay(&p) })
+	c := &collection{byPlay: make(map[playKey]*Play), byAction: make(map[string]int), order: make(map[*Play]*orderNode)}
+	local := make(sourceOrder)
+	err := readPlays(dir, account, func(p Play) { c.addPlay(&p, local) })
 	if err != nil {
 		return nil, err
 	}
+	c.link(local)
 	if actions {
 		if err := readActions(dir, account, func(a Action) { c.addAction(a) }); err != nil {
 			return nil, err
@@ -57,12 +55,13 @@ func readSources(ctx context.Context, dir, account string, actions bool) (*colle
 			c.incomplete = true
 			continue
 		}
-		positions := make(map[instant]int)
-		for i, part := range b.Parts {
-			if err := c.readPart(ctx, filepath.Join(importsDir(dir), b.ID), b, i, part, actions, nil, positions); err != nil {
+		positions := make(sourceOrder)
+		for i := range b.Parts {
+			if err := c.readPart(ctx, filepath.Join(importsDir(dir), b.ID), b, i, actions, nil, positions); err != nil {
 				return nil, err
 			}
 		}
+		c.link(positions)
 	}
 	return c, nil
 }
@@ -84,16 +83,15 @@ func addRefs(first *string, others *[]string, id string, extra ...string) {
 	}
 }
 
-func (c *collection) addPlay(p *Play) bool {
+func (c *collection) addPlay(p *Play, positions sourceOrder) bool {
 	d := &p.MySpotify
 	key := playKey{d.Account, d.ID}
-	if prior := c.byPlay[key]; prior != nil {
+	prior := c.byPlay[key]
+	if positions != nil {
+		positions.note(p, prior)
+	}
+	if prior != nil {
 		have := &prior.MySpotify
-		// Within a shared timestamp, a subsequence can only have a
-		// smaller rank than the corresponding play in the full sequence.
-		if have.ImportBatchID != "" {
-			have.SourceOrder = max(have.SourceOrder, d.SourceOrder)
-		}
 		addRefs(&have.ImportBatchID, &have.OtherBatches, d.ImportBatchID, d.OtherBatches...)
 		have.Separate = have.Separate || d.Separate
 		return false
@@ -117,13 +115,13 @@ func (c *collection) addAction(a Action) bool {
 // Compare each part against the existing history independently. This
 // bounds preview memory even for an archive of many original downloads.
 func (p *Preview) overlap(ctx context.Context, dir, tmp string) error {
-	for i, part := range p.Parts {
+	for i := range p.Parts {
 		c, err := readSources(ctx, dir, p.Account, true)
 		if err != nil {
 			return err
 		}
 		start := len(c.plays)
-		if err := c.readPart(ctx, tmp, p.Batch, i, part, true, p, nil); err != nil {
+		if err := c.readPart(ctx, tmp, p.Batch, i, true, p, nil); err != nil {
 			return err
 		}
 		if err := c.merge(ctx, start, p); err != nil {
@@ -133,22 +131,18 @@ func (p *Preview) overlap(ctx context.Context, dir, tmp string) error {
 	return ctx.Err()
 }
 
-func (c *collection) readPart(ctx context.Context, dir string, b Batch, index int, part batchPart, actions bool, preview *Preview, positions map[instant]int) error {
+func (c *collection) readPart(ctx context.Context, dir string, b Batch, index int, actions bool, preview *Preview, positions sourceOrder) error {
+	part := b.Parts[index]
 	err := readBatchFile(ctx, partPath(dir, "plays.jsonl", index), part.Plays, func(p *Play) error {
 		d := &p.MySpotify
 		if !validPlay(p, b.Account) || len(d.Merged) != 0 {
 			return errInvalidBatch
 		}
-		if positions != nil && d.SourceOrder == 0 {
-			key := instant{d.RecordSource, p.OccurredAt().UTC()}
-			positions[key]++
-			d.SourceOrder = positions[key]
-		}
 		addRefs(&d.ImportBatchID, &d.OtherBatches, b.ID)
 		if b.Override {
 			d.Separate = b.Separate
 		}
-		if !c.addPlay(p) && preview != nil {
+		if !c.addPlay(p, positions) && preview != nil {
 			preview.Duplicates++
 		}
 		return nil
@@ -222,6 +216,9 @@ func comparePlays(a, b *Play) (possible, match bool) {
 // member must have exactly the same set of candidates (including itself)
 // with at most one from each source. An ambiguous minute stays separate.
 func (c *collection) merge(ctx context.Context, incoming int, preview *Preview) error {
+	if preview == nil {
+		c.rank()
+	}
 	minutes := make(map[int64][]int)
 	for i, p := range c.plays {
 		if !p.TS.IsZero() && p.MySpotify.Account != "" {
@@ -294,13 +291,5 @@ func (c *collection) merge(ctx context.Context, incoming int, preview *Preview) 
 		}
 	}
 	c.plays = slices.DeleteFunc(c.plays, func(p *Play) bool { return p == nil })
-	// An archived minute-precision row can be nested in a play from a
-	// different second or day. Restore source order before the stable
-	// chronological sort, so splitting it does not scramble its peers.
-	if preview == nil {
-		slices.SortStableFunc(c.plays, func(a, b *Play) int {
-			return cmp.Compare(a.MySpotify.SourceOrder, b.MySpotify.SourceOrder)
-		})
-	}
 	return ctx.Err()
 }

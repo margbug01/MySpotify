@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -88,6 +89,79 @@ func TestImportOverlappingOrder(t *testing.T) {
 		}
 		readRows(t, l, 0)
 	}
+}
+
+// X's position in [A,B,X] must carry through the shared X in [X,Y], even when the latter file starts earlier.
+func TestImportTransitiveOrder(t *testing.T) {
+	row := func(ms string) string { return strings.Replace(extended, "61346", ms, 1) }
+	first := fileWith(t, "abc.json", "["+row("1")+","+row("2")+","+row("3")+"]")
+	earlier := strings.Replace(row("0"), "00:02:23", "00:01:23", 1)
+	last := fileWith(t, "xy.json", "["+earlier+","+row("3")+","+row("4")+"]")
+	for _, reverse := range []bool{false, true} {
+		for _, undoFirst := range []bool{false, true} {
+			l := &Log{Dir: t.TempDir()}
+			var a, b Batch
+			if reverse {
+				b, a = importFile(t, l, last), importFile(t, l, first)
+			} else {
+				a, b = importFile(t, l, first), importFile(t, l, last)
+			}
+			check := func(l *Log, want string) []Record {
+				t.Helper()
+				rows := readRows(t, l, len(want))
+				var got string
+				for _, r := range rows {
+					got += fmt.Sprint(*r.(Play).MSPlayed)
+				}
+				if got != want {
+					t.Fatalf("got %s, want %s", got, want)
+				}
+				return rows
+			}
+			restored := &Log{Dir: t.TempDir()}
+			importFile(t, restored, archiveWith(t, check(l, "01234")))
+			check(restored, "01234")
+			id, want := b.ID, "123"
+			if undoFirst {
+				id, want = a.ID, "034"
+			}
+			if err := l.UndoImport(t.Context(), "me", id); err != nil {
+				t.Fatal(err)
+			}
+			check(l, want)
+		}
+	}
+}
+
+// A same-time singleton in a different file must retain its place on restore alongside ranked peers.
+func TestImportOrderWithIndependentPlay(t *testing.T) {
+	a, b := &Log{Dir: t.TempDir()}, &Log{Dir: t.TempDir()}
+	row := func(ms string) string { return strings.Replace(extended, "61346", ms, 1) }
+	importFile(t, a, fileWith(t, "first.json", "["+row("1")+","+row("2")+"]"))
+	importFile(t, a, fileWith(t, "third.json", "["+row("3")+"]"))
+	before := readRows(t, a, 3)
+	importFile(t, b, archiveWith(t, before))
+	for i, r := range readRows(t, b, 3) {
+		if r.(Play).MySpotify.ID != before[i].(Play).MySpotify.ID {
+			t.Fatal("independent play moved after restore")
+		}
+	}
+}
+
+// Opposite evidence for two peers must not move the uncontested prefix behind them or discard any play.
+func TestImportContradictoryOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := &Log{Dir: t.TempDir()}
+		row := func(ms string) string { return strings.Replace(extended, "61346", ms, 1) }
+		importFile(t, l, fileWith(t, "first.json", "["+row("1")+","+row("2")+","+row("3")+"]"))
+		time.Sleep(time.Second) // Advance the synthetic import clock.
+		importFile(t, l, fileWith(t, "later.json", "["+row("3")+","+row("2")+"]"))
+		for i, r := range readRows(t, l, 3) {
+			if *r.(Play).MSPlayed != int64(i+1) {
+				t.Fatal("lost original order at a conflict")
+			}
+		}
+	})
 }
 
 // A torn manifest used to block management of every batch and hide healthy local plays.
