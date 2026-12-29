@@ -76,7 +76,7 @@ func TestTallyTops(t *testing.T) {
 	a, b, c := statsSong("a", "一张相片", "1", "x"), statsSong("b", "宝船", "2", "y"), statsSong("c", "晴天", "3", "x")
 	viaConnect := a
 	viaConnect.Artists = []spotify.Artist{{ID: "spotify:artist:1", Name: "歌手1"}}
-	plays := []playNote{
+	plays := []statsPlay{
 		{At: now.AddDate(-1, 0, 0), Heard: time.Hour, Track: c},
 		{At: now.AddDate(0, 0, -1), Heard: 3 * time.Minute, Track: a},
 		{At: now.AddDate(0, 0, -2), Heard: time.Minute, Track: viaConnect},
@@ -122,7 +122,7 @@ func TestStatsDayTop(t *testing.T) {
 	missing := a
 	a.Album.PicURL, b.Album.PicURL = "cover-a", "cover-b"
 	incomplete := spotify.Track{ID: a.ID}
-	spans := calendarStats([]playNote{
+	spans := calendarStats([]statsPlay{
 		{At: history, Heard: time.Minute, Track: a},
 		{At: history.Add(time.Minute), Heard: 10 * time.Minute, Track: b},
 		{At: history.Add(time.Hour), Heard: time.Minute, Track: incomplete},
@@ -193,7 +193,7 @@ func TestPlaysKept(t *testing.T) {
 func TestStatsPage(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.Local)
 	old, recent := statsSong("o", "晴天", "3", "x"), statsSong("r", "一张相片", "1", "y")
-	plays := []playNote{{At: now.AddDate(-2, 0, 0), Heard: time.Hour, Track: old}, {At: now.Add(-time.Hour), Heard: time.Minute, Track: recent}}
+	plays := []statsPlay{{At: now.AddDate(-2, 0, 0), Heard: time.Hour, Track: old}, {At: now.Add(-time.Hour), Heard: time.Minute, Track: recent}}
 	a := listeningApp(now, plays)
 	tt := ui.NewTester(a.view, 1200, 1300)
 	tt.Frame()
@@ -252,8 +252,8 @@ func TestStatsUnassignedQueue(t *testing.T) {
 	a.settings = defaultSettings()
 	a.route = route{page: pageStats}
 	at := time.Unix(60000000, 0)
-	a.statsOf = calendarStats([]playNote{{At: at, Heard: 3 * time.Minute, Track: statsSong("mine", "我的歌", "1", "x")}}, at)
-	a.unassignedStats = calendarStats([]playNote{{At: at, Heard: 2 * time.Minute, Track: statsSong("old", "旧日的歌", "2", "y")}}, at)
+	a.statsOf = calendarStats([]statsPlay{{At: at, Heard: 3 * time.Minute, Track: statsSong("mine", "我的歌", "1", "x")}}, at)
+	a.unassignedStats = calendarStats([]statsPlay{{At: at, Heard: 2 * time.Minute, Track: statsSong("old", "旧日的歌", "2", "y")}}, at)
 	a.pl.Control = func(action string, value any) bool {
 		if action == "play" {
 			a.pl.Cue(value.(player.QueueRequest).Tracks)

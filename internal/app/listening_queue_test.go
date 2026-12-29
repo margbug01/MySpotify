@@ -14,9 +14,9 @@ import (
 
 // listeningDayApp opens a day's songs in the order they were heard.
 func listeningDayApp(day time.Time, tracks ...spotify.Track) *app {
-	plays := make([]playNote, len(tracks))
+	plays := make([]statsPlay, len(tracks))
 	for i, track := range tracks {
-		plays[i] = playNote{At: day.Add(time.Duration(i) * time.Minute), Heard: time.Minute, Track: track}
+		plays[i] = statsPlay{At: day.Add(time.Duration(i) * time.Minute), Heard: time.Minute, Track: track}
 	}
 	a := listeningApp(day.Add(12*time.Hour), plays)
 	a.route.day = day
@@ -75,7 +75,7 @@ func TestListeningDayMixedQueue(t *testing.T) {
 		{ID: "b", Name: "宝船"}, {ID: "a", Name: "重听四季"},
 	} {
 		rows = append(rows, history.LocalPlay(tr.Name, "listener", day, day.Add(time.Minute), time.Minute, tr, history.Origin{}))
-		if i == 1 {
+		if i == 1 || i == 2 {
 			rows[i].MySpotify.StartedAt = time.Time{}
 			rows[i].TS = day
 		}
@@ -108,6 +108,90 @@ func TestListeningDayMixedQueue(t *testing.T) {
 	click(t, tt, "播放全部")
 	if q := a.pl.Queue(); len(q) != 3 || a.playingDayRow(d.songs, "a") != 0 || a.pendingPlay == nil || a.pendingPlay.Selection != "collection" {
 		t.Fatalf("Play All lost the queue or source: %+v, %+v", q, a.pendingPlay)
+	}
+}
+
+// A late insert reused the selected row numbers for different songs,
+// including a song with no URI, when adding the selection to the queue.
+func TestListeningDaySelectionRefresh(t *testing.T) {
+	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	one, two := statsSong("a", "四季", "1", "x"), statsSong("b", "宝船", "2", "y")
+	missing := spotify.Track{Name: "无编号"}
+	a := listeningDayApp(day, one, missing, two)
+	a.pl.Cue([]spotify.Track{{ID: "start", Name: "开头"}})
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if err := tt.ClickWith(ui.Cmd, two.Name); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Frame()
+	if a.chosen.Len() != 2 {
+		t.Fatal("expected both playable rows to be selected")
+	}
+	updated := listeningDayApp(day, one, statsSong("x", "迟到", "1", "x"), missing, two)
+	a.showStats(a.statsGen, a.historyAccount(), history.Stamp{}, updated.statsOf, nil, false)
+	tt.Frame()
+	if err := tt.RightClick(one.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("添加到待播清单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if q := a.pl.Queue(); len(q) != 2 || q[1].ID != "a" || a.chosenFrom != "" {
+		t.Fatalf("stale selection after insert: queue %+v, anchor %q", q, a.chosenFrom)
+	}
+}
+
+// A full day's queue survived sign-out and could also be restored by a different account.
+func TestListeningDayQueueAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	defer func(was func() (string, error)) { sessionPath = was }(sessionPath)
+	sessionPath = func() (string, error) { return path, nil }
+	one, two := statsSong("a", "四季", "1", "x"), statsSong("b", "宝船", "2", "y")
+	tracks := []spotify.Track{one, two, one}
+	a := listeningDayApp(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), tracks...)
+	defer func(after func(time.Duration, func())) { sessionAfter = after }(sessionAfter)
+	sessionAfter = func(time.Duration, func()) {}
+	a.pl.Changed = a.playbackChanged
+	a.playDay(tracks, 2)
+	a.playbackChanged() // The test player drops asynchronous media callbacks.
+	if a.savedSession == "" {
+		t.Fatal("playback did not save the day as it began")
+	}
+	checkOther := func() {
+		t.Helper()
+		b := newTestApp()
+		b.profile.UserID = "other"
+		b.restoreSession()
+		if b.pl.Current() != nil || len(b.pl.Queue()) != 0 {
+			t.Error("another account restored the day's songs")
+		}
+	}
+	checkOther()
+	a.playsCleared()
+	checkOther()
+	a.leaveHistory()
+	a.profile.UserID = "other"
+	a.saveSession()
+	if a.pl.Current() != nil || len(a.pl.Queue()) != 0 {
+		t.Error("another account could still browse the old queue")
+	}
+	checkOther()
+	a.route = route{page: pageStats, day: time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)}
+	a.playDay(tracks, 0)
+	pl := &spotify.Playlist{ID: "spotify:playlist:test", Tracks: tracks}
+	a.playPlaylistFrom(pl, tracks, 1)
+	a.saveSession()
+	a.leaveHistory()
+	if len(a.pl.Queue()) != 3 {
+		t.Fatal("an ordinary queue was discarded")
+	}
+	b := newTestApp()
+	b.restoreSession()
+	if len(b.pl.Queue()) != 3 || b.pl.Current() == nil || b.pl.Current().ID != two.ID || b.activeSourceID() != pl.ID {
+		t.Fatal("an ordinary playlist session no longer restores")
 	}
 }
 

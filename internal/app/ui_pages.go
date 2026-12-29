@@ -647,7 +647,8 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		return tracksAt(tracks, orig)
 	}
 	cur := a.pl.Current()
-	byDay := !a.route.day.IsZero()
+	day := a.dayAt(a.route)
+	byDay := day != nil
 	dayRow := -1
 	if byDay && cur != nil {
 		dayRow = a.playingDayRow(tracks, cur.ID)
@@ -733,7 +734,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 		}
 		tr := &tracks[at]
 		if byDay && tr.ID == "" {
-			a.unavailableListen(c, at, tr)
+			a.unavailableListen(c, at, tr, day)
 			return
 		}
 		playing := cur != nil && cur.ID == tr.ID && (!byDay || at == dayRow)
@@ -793,6 +794,7 @@ func (a *app) trackRows(c *ui.Context, tracks []spotify.Track, covers bool, head
 							a.playMV(a.routeItem(), shown(), i)
 						}
 					}
+					day.dateBasis(c, at, p.muted)
 					a.artistLinks(c.Key("by"), tr.Artists, 12.5, p.muted, p.text)
 				})
 			})

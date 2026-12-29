@@ -369,16 +369,26 @@ func (a *app) listeningDayPage(c *ui.Context, day time.Time, d *listeningDay) {
 	}, nil, nil)
 }
 
+// Only end-dated listens need a qualifier; a legacy cue is not an end.
+func (d *listeningDay) dateBasis(c *ui.Context, at int, muted ui.Color) {
+	if d != nil && at < len(d.byEnd) && d.byEnd[at] {
+		ui.Text(c, l10n.T("按结束时间归日")).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
+	}
+}
+
 // A title from an account export can be read without inventing a track
 // ID for playback, likes, playlist actions or the context menu.
-func (a *app) unavailableListen(c *ui.Context, at int, tr *spotify.Track) {
+func (a *app) unavailableListen(c *ui.Context, at int, tr *spotify.Track, day *listeningDay) {
 	p := a.pal
 	ui.Row(c).Height(54).PaddingX(12).Gap(14).AlignItems(ui.Center).Children(func() {
 		ui.Textf(c, "%d", at+1).Width(26).TextAlign(ui.Center).FontSize(13).FontFeatures("tnum").TextColor(p.faint)
 		a.cover(c, tr.Album.PicURL, 96, 38, 6)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, tr.Name).FontWeight(500).TextColor(p.text).FontSize(14).SingleLine()
-			ui.Text(c, tr.ArtistNames()).FontSize(12.5).TextColor(p.muted).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				day.dateBasis(c, at, p.muted)
+				ui.Text(c, tr.ArtistNames()).FontSize(12.5).TextColor(p.muted).SingleLine()
+			})
 		})
 		ui.Text(c, l10n.T("不可播放")).FontSize(12.5).TextColor(p.muted)
 	})

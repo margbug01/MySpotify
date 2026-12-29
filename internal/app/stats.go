@@ -116,6 +116,10 @@ func (a *app) leaveHistory() {
 		a.here(func() { a.pl.SetPlaying(false) })
 	}
 	a.finishPlay()
+	if a.pl != nil && a.pl.ForgetAccountQueue() {
+		a.nowPlaying = false
+		a.sessionTrack = ""
+	}
 	a.resetStats()
 	a.resetCalendar()
 	a.playSource, a.queuedFrom = playSource{}, nil
@@ -163,9 +167,19 @@ const calendarWeeks = 26
 // statsSpans counts calendar days including today, or zero for all time.
 var statsSpans = [...]int{28, 7 * calendarWeeks, 0}
 
+// A statsPlay projects one qualifying row without retaining the full
+// archive or any live recorder state.
+type statsPlay struct {
+	At    time.Time
+	Heard time.Duration
+	Track spotify.Track
+	byEnd bool
+}
+
 type listeningDay struct {
 	heard time.Duration
 	songs []spotify.Track // in play order, including repeats
+	byEnd []bool          // same row order, true for plays dated by their end
 	top   *spotify.Track  // highest-ranked song, shared by all calendar views
 }
 
@@ -185,7 +199,7 @@ type stats struct {
 // ReadPlays has already merged the sources and ordered ties. Use its
 // date basis even when we only know a song's end or the original legacy cue.
 func statsFor(rows []history.Play, now time.Time) []stats {
-	plays := make([]playNote, 0, len(rows))
+	plays := make([]statsPlay, 0, len(rows))
 	for i := range rows {
 		p := &rows[i]
 		if p.Counts() {
@@ -199,31 +213,35 @@ func statsFor(rows []history.Play, now time.Time) []stats {
 					tr.Album.PicURL = ""
 				}
 			}
-			plays = append(plays, playNote{At: p.OccurredAt(), Heard: p.Heard(), Track: tr})
+			at, basis := p.DateBasis()
+			plays = append(plays, statsPlay{At: at, Heard: p.Heard(), Track: tr, byEnd: basis == "ts"})
 		}
 	}
 	return calendarStats(plays, now)
 }
 
+// The UTC value is a key for the local date, even in zones that skip midnight.
+func calendarDate(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 // calendarStats shares each day's listens across spans.
-func calendarStats(plays []playNote, now time.Time) []stats {
-	// Some zones skip local midnight. Read the local date first, then
-	// keep its fields in UTC so adding days never skips or repeats a date.
+func calendarStats(plays []statsPlay, now time.Time) []stats {
 	dayOf := func(t time.Time) time.Time {
-		y, m, d := t.In(now.Location()).Date()
-		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		return calendarDate(t.In(now.Location()))
 	}
 	today := dayOf(now)
 	// Don't let a missing date extend the calendar back to year one or
 	// count a play for a future day that the calendar cannot show.
-	plays = slices.DeleteFunc(plays, func(n playNote) bool {
+	plays = slices.DeleteFunc(plays, func(n statsPlay) bool {
 		return n.At.IsZero() || dayOf(n.At).After(today)
 	})
 	first := today
 	days := make(map[time.Time]*listeningDay)
 	// A clock change can cross back into yesterday. Group by civil
 	// date first so the two parts of the day don't overwrite each other.
-	byDay := func(a, b playNote) int {
+	byDay := func(a, b statsPlay) int {
 		return cmp.Or(dayOf(a.At).Compare(dayOf(b.At)), a.At.Compare(b.At))
 	}
 	if !slices.IsSortedFunc(plays, byDay) {
@@ -247,7 +265,7 @@ func calendarStats(plays []playNote, now time.Time) []stats {
 		inSpan, spanDays := plays, days
 		if span > 0 {
 			since := today.AddDate(0, 0, 1-span)
-			start, _ := slices.BinarySearchFunc(plays, since, func(n playNote, date time.Time) int {
+			start, _ := slices.BinarySearchFunc(plays, since, func(n statsPlay, date time.Time) int {
 				return dayOf(n.At).Compare(date)
 			})
 			inSpan = plays[start:]
@@ -282,7 +300,7 @@ type playCount struct {
 
 type playCounts map[string]*playCount
 
-func (m playCounts) add(key string, n *playNote, i int) {
+func (m playCounts) add(key string, n *statsPlay, i int) {
 	if key == "" {
 		return
 	}
@@ -304,17 +322,12 @@ func comparePlays(x, y *playCount) int {
 
 // tallyDay reuses the counts across days and needs only the winner,
 // not a sorted list. Keep the songs themselves in playback order.
-func tallyDay(plays []playNote, counts playCounts) *listeningDay {
-	d := &listeningDay{songs: make([]spotify.Track, len(plays))}
-	if len(plays) == 1 && plays[0].Track.ID != "" {
-		d.heard, d.songs[0] = plays[0].Heard, plays[0].Track
-		d.top = &d.songs[0]
-		return d
-	}
+func tallyDay(plays []statsPlay, counts playCounts) *listeningDay {
+	d := &listeningDay{songs: make([]spotify.Track, len(plays)), byEnd: make([]bool, len(plays))}
 	clear(counts)
 	for i := range plays {
 		d.heard += plays[i].Heard
-		d.songs[i] = plays[i].Track
+		d.songs[i], d.byEnd[i] = plays[i].Track, plays[i].byEnd
 		counts.add(d.songs[i].ID, &plays[i], i)
 	}
 	var best *playCount
@@ -350,7 +363,7 @@ func tallyDay(plays []playNote, counts playCounts) *listeningDay {
 // tally adds up a span's plays: each song, each of its artists and
 // its album counted once a play. Those played as often go by how long they
 // were heard, then by which was played last.
-func tally(plays []playNote) stats {
+func tally(plays []statsPlay) stats {
 	var s stats
 	songs, artists, albums := playCounts{}, playCounts{}, playCounts{}
 	for i := range plays {

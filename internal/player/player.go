@@ -93,14 +93,15 @@ type Player struct {
 	Cued        func(track spotify.Track, automatic bool)
 	advancing   bool // inside the automatic transition and any synchronous Connect command
 
-	queue   []spotify.Track
-	order   []int // the queue's indices in play order: shuffled or not
-	at      int   // where in order the current track is, -1 for none
-	shuffle bool
-	repeat  RepeatMode
-	volume  float64
-	eq      []float64 // the gain of each band in dB, nil with the equalizer off
-	norm    float64   // the loudness songs are brought to, in LUFS; 0 for as they are
+	queue        []spotify.Track
+	queueAccount string // private replay queues stay with the listener, even after a source is cleared
+	order        []int  // the queue's indices in play order: shuffled or not
+	at           int    // where in order the current track is, -1 for none
+	shuffle      bool
+	repeat       RepeatMode
+	volume       float64
+	eq           []float64 // the gain of each band in dB, nil with the equalizer off
+	norm         float64   // the loudness songs are brought to, in LUFS; 0 for as they are
 	// crossfade is how many seconds a song overlaps the next, 0 for none;
 	// crossing is set while the song after starts over it, and overlap is how
 	// long it fades in over, taken by the song it opens.
@@ -618,15 +619,52 @@ func (p *Player) PlayQueue(tracks []spotify.Track, start int) {
 
 // PlayContext replaces the queue with tracks, passing contextURI to Connect when non-empty.
 func (p *Player) PlayContext(contextURI string, tracks []spotify.Track, start int) {
+	p.playContext(contextURI, tracks, start, "")
+}
+
+// PlayAccountQueue keeps a private queue local to an account. The account
+// is never sent to Connect as a context or as track metadata.
+func (p *Player) PlayAccountQueue(account string, tracks []spotify.Track, start int) {
+	if account != "" {
+		p.playContext("", tracks, start, account)
+	}
+}
+
+func (p *Player) playContext(contextURI string, tracks []spotify.Track, start int, account string) {
 	if len(tracks) == 0 {
 		return
 	}
 	start = min(max(start, 0), len(tracks)-1)
 	p.endRadio()
+	if account != "" {
+		p.queueAccount = account
+	}
 	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI}) {
 		return
 	}
+	p.queueAccount = account
 	p.playQueue(tracks, start)
+}
+
+// ForgetAccountQueue drops the previous account's queue and pending loads
+// on sign-out. An ordinary queue keeps its usual pause and resume behavior.
+func (p *Player) ForgetAccountQueue() bool {
+	if p.queueAccount == "" {
+		return false
+	}
+	p.gen++
+	p.seekGen++
+	p.endRadio()
+	p.stop()
+	p.queueAccount = ""
+	p.track, p.queue, p.order, p.at = nil, nil, nil, -1
+	p.loading, p.playing, p.waiting, p.video = false, false, false, false
+	p.pending, p.err = 0, ""
+	p.media, p.cover, p.lyrics, p.lyricsLoaded = nil, nil, nil, false
+	p.ahead.id, p.ahead.lines = "", nil
+	p.upNext.id, p.upNext.m = "", nil
+	p.sync()
+	return true
 }
 
 // playQueue makes tracks the queue here and plays the one at start.
@@ -654,6 +692,7 @@ func (p *Player) PlayRadio(name string, tracks []spotify.Track, feed func(got fu
 	shuffle := p.shuffle
 	p.shuffle = false
 	if !p.control("play", QueueRequest{Tracks: tracks, Start: 0}) {
+		p.queueAccount = ""
 		p.endRadio()
 		p.playQueue(tracks, 0)
 	}
@@ -673,6 +712,7 @@ func (p *Player) RadioFrom(name string, tracks []spotify.Track, feed func(got fu
 	next := newTracks(queue, tracks)
 	queue = append(queue, next...)
 	if !p.control("upnext", next) {
+		p.queueAccount = ""
 		p.queue, p.order, p.at = queue, make([]int, len(queue)), 0
 		for i := range p.order {
 			p.order[i] = i
@@ -2000,13 +2040,14 @@ var (
 
 // Session is where playback was left, to pick up again.
 type Session struct {
-	Queue    []spotify.Track `json:"queue"`
-	Order    []int           `json:"order"`
-	At       int             `json:"at"`
-	Shuffle  bool            `json:"shuffle"`
-	Repeat   RepeatMode      `json:"repeat"`
-	Position int64           `json:"position"` // milliseconds
-	Radio    string          `json:"radio,omitempty"`
+	QueueAccount string          `json:"queue_account,omitempty"`
+	Queue        []spotify.Track `json:"queue"`
+	Order        []int           `json:"order"`
+	At           int             `json:"at"`
+	Shuffle      bool            `json:"shuffle"`
+	Repeat       RepeatMode      `json:"repeat"`
+	Position     int64           `json:"position"` // milliseconds
+	Radio        string          `json:"radio,omitempty"`
 }
 
 // Session returns where playback is, or false with nothing queued.
@@ -2015,13 +2056,14 @@ func (p *Player) Session() (Session, bool) {
 		return Session{}, false
 	}
 	return Session{
-		Queue:    p.queue,
-		Order:    p.order,
-		At:       p.at,
-		Shuffle:  p.shuffle,
-		Repeat:   p.repeat,
-		Position: p.SongPosition().Milliseconds(),
-		Radio:    p.radio,
+		QueueAccount: p.queueAccount,
+		Queue:        p.queue,
+		Order:        p.order,
+		At:           p.at,
+		Shuffle:      p.shuffle,
+		Repeat:       p.repeat,
+		Position:     p.SongPosition().Milliseconds(),
+		Radio:        p.radio,
 	}, true
 }
 
@@ -2040,7 +2082,7 @@ func (p *Player) Restore(s Session) {
 		}
 		seen[i] = true
 	}
-	p.queue, p.order = s.Queue, s.Order
+	p.queueAccount, p.queue, p.order = s.QueueAccount, s.Queue, s.Order
 	p.shuffle, p.repeat = s.Shuffle, s.Repeat%3
 	p.cue(s.At, false, time.Duration(s.Position)*time.Millisecond)
 }

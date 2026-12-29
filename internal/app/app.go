@@ -235,12 +235,13 @@ type app struct {
 	cliPath          string // installed alongside the player or inside the Mac app
 	cliRevokePending bool
 
-	hear            hearing // the song playing, and how long it was heard, for the stats
-	fading          hearing // the preceding song until its output falls silent
-	historyDir      string  // user data directory, "" to keep no history
-	statsGen        int     // only the latest stats read may update the page
-	statsIncomplete bool    // a local log or import could not be read
-	statsScope      int     // current account or unassigned local plays
+	hear            hearing   // the song playing, and how long it was heard, for the stats
+	fading          hearing   // the preceding song until its output falls silent
+	historyDir      string    // user data directory, "" to keep no history
+	statsGen        int       // only the latest stats read may update the page
+	statsDate       time.Time // date of the most recent request, including an in-flight read
+	statsIncomplete bool      // a local log or import could not be read
+	statsScope      int       // current account or unassigned local plays
 	unassignedStats []stats
 	statsSpan       int     // the span the stats page shows, of statsSpans
 	statsOf         []stats // the stats of each span, nil till added up

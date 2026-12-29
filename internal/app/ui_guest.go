@@ -47,7 +47,11 @@ func (a *app) playContext(contextURI string, tracks []spotify.Track, start int, 
 		}
 	}
 	a.expectPlay(tracks, start, from, kind, selection)
-	a.pl.PlayContext(contextURI, tracks, start)
+	if a.playSource.dayLen > 0 {
+		a.pl.PlayAccountQueue(a.historyAccount(), tracks, start)
+	} else {
+		a.pl.PlayContext(contextURI, tracks, start)
+	}
 	return true
 }
 

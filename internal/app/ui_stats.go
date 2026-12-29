@@ -22,10 +22,12 @@ func init() { statsPost = (*app).post }
 
 func (a *app) resetStats() {
 	a.statsGen++
+	a.statsDate = time.Time{}
 	a.statsIncomplete = false
 	a.statsOf, a.unassignedStats = nil, nil
 	if a.route.page == pageStats {
 		a.chosen.Clear()
+		a.chosenFrom = ""
 	}
 }
 
@@ -33,6 +35,7 @@ func (a *app) resetStats() {
 func (a *app) loadStats() {
 	h := a.playHistory()
 	now := statsNow()
+	a.statsDate = calendarDate(now)
 	a.statsGen++
 	if h == nil {
 		a.statsOf = statsFor(nil, now)
@@ -62,6 +65,12 @@ func (a *app) loadStats() {
 func (a *app) showStats(gen int, account string, stamp history.Stamp, of, old []stats, incomplete bool) {
 	if stamp.Expired() || a.statsGen != gen || a.historyAccount() != account {
 		return
+	}
+	// Selection keys on this page are row numbers. A late local write
+	// can insert a song between two previously selected rows.
+	if a.route.page == pageStats {
+		a.chosen.Clear()
+		a.chosenFrom = ""
 	}
 	a.statsOf, a.unassignedStats, a.statsIncomplete = of, old, incomplete
 	if len(old) == 0 {
@@ -210,9 +219,29 @@ func statsWidth(w float32) float32 {
 	return min(w-sideWidth(w)-2*pagePad-2, calendarMaxWidth)
 }
 
+// Wake at local midnight or an earlier offset change. A zone can skip
+// midnight or even cross back into yesterday. Recompute on every wake.
+func (a *app) refreshCalendar(c *ui.Context) {
+	if a.statsDate.IsZero() {
+		return
+	}
+	now := statsNow()
+	date := calendarDate(now)
+	if date != a.statsDate {
+		a.loadStats()
+	}
+	_, offset := now.Zone()
+	next := date.AddDate(0, 0, 1).Add(-time.Duration(offset) * time.Second)
+	if _, end := now.ZoneBounds(); !end.IsZero() && end.Before(next) {
+		next = end
+	}
+	c.After(next.Sub(now))
+}
+
 // The selected span determines totals and rankings. Browsing years
 // only changes the days shown on the all-time calendar.
 func (a *app) statsPage(c *ui.Context) {
+	a.refreshCalendar(c)
 	p := a.pal
 	if len(a.statsOf) == 0 {
 		if a.statsIncomplete {

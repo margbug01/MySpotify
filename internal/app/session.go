@@ -109,6 +109,11 @@ func (a *app) restoreSession() {
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
+	// Earlier calendar builds kept just the length. There is no safe
+	// account to restore those unidentified queues to.
+	if s.QueueAccount != "" && s.QueueAccount != a.historyAccount() || s.DayLen > 0 && s.QueueAccount == "" {
+		return
+	}
 	a.savedSession = string(b)
 	if s.Source == "" && s.Radio == "" && s.DayLen > 0 && s.DayLen <= len(s.Queue) {
 		// Restore can notify the session saver as it cues the track.

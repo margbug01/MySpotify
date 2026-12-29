@@ -26,7 +26,7 @@ func TestListeningCalendarReadFailure(t *testing.T) {
 		t.Fatal("a read error removed a visit to the day")
 	}
 	song := statsSong("a", "四季", "1", "x")
-	plays := []playNote{{At: day, Track: song, Heard: time.Minute}}
+	plays := []statsPlay{{At: day, Track: song, Heard: time.Minute}}
 	a.statsGen++
 	a.showStats(a.statsGen, a.historyAccount(), history.Stamp{}, calendarStats(plays, day), nil, false)
 	a.showStats(a.statsGen-1, a.historyAccount(), history.Stamp{}, statsFor(nil, day), nil, false)
@@ -43,8 +43,8 @@ func TestListeningCalendarReadFailure(t *testing.T) {
 // leaving an account must discard its open day and saved visits.
 func TestListeningCalendarScopes(t *testing.T) {
 	day := time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC)
-	a := listeningApp(day, []playNote{{At: day, Heard: time.Minute, Track: statsSong("mine", "我的歌", "1", "x")}})
-	a.unassignedStats = calendarStats([]playNote{{At: day, Heard: time.Minute, Track: statsSong("old", "旧日的歌", "2", "y")}}, day)
+	a := listeningApp(day, []statsPlay{{At: day, Heard: time.Minute, Track: statsSong("mine", "我的歌", "1", "x")}})
+	a.unassignedStats = calendarStats([]statsPlay{{At: day, Heard: time.Minute, Track: statsSong("old", "旧日的歌", "2", "y")}}, day)
 	tt := ui.NewTester(a.view, 880, 780)
 	tt.Frame()
 	click(t, tt, "本机未归属记录")
@@ -64,7 +64,7 @@ func TestListeningCalendarScopes(t *testing.T) {
 		t.Fatalf("account day played the wrong queue: %+v", q)
 	}
 	a.leaveHistory()
-	if !a.route.day.IsZero() || a.playSource.dayLen != 0 || a.statsOf != nil || a.unassignedStats != nil {
+	if !a.route.day.IsZero() || a.playSource.dayLen != 0 || a.statsOf != nil || a.unassignedStats != nil || a.pl.Current() != nil || len(a.pl.Queue()) != 0 {
 		t.Fatal("day, source or songs survived the account change")
 	}
 	for r := range a.spots {
@@ -124,6 +124,48 @@ func TestListeningCalendarUndo(t *testing.T) {
 	tt.Frame()
 	if !a.route.day.IsZero() || len(allDays(a.statsOf)) != 0 || a.statsOf[2].plays != 0 || len(a.batches) != 0 {
 		t.Fatalf("undone day returned: %+v, %+v", a.route, a.statsOf)
+	}
+}
+
+// Remaining on a day's songs across midnight used to leave yesterday
+// and the expired first day on the four-week calendar after Back.
+func TestListeningCalendarRollover(t *testing.T) {
+	a := historyApp(t)
+	a.route = route{page: pageStats}
+	post, clock := statsPost, statsNow
+	defer func() { statsPost, statsNow = post, clock }()
+	now := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
+	statsNow = func() time.Time { return now }
+	ready := make(chan func(), 4)
+	statsPost = func(_ *app, apply func()) { ready <- apply }
+	h := a.playHistory()
+	for _, i := range []int{-27, 0} {
+		at := now.AddDate(0, 0, i).Add(-time.Hour)
+		p := history.LocalPlay(fmt.Sprint(i), a.historyAccount(), at, at.Add(time.Minute), time.Minute, statsSong("s", "四季", "1", "x"), history.Origin{})
+		if err := h.Stamp().Write(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.loadStats()
+	(<-ready)()
+	tt := ui.NewTester(a.view, 1200, 820)
+	tt.Frame()
+	click(t, tt, shortDate(now, true))
+	gen := a.statsGen
+	now = now.Add(2 * time.Minute)
+	tt.Advance(2 * time.Minute)
+	tt.Frame()
+	click(t, tt, "返回")
+	if a.statsGen != gen+1 {
+		t.Fatalf("expected exactly one read at midnight, got %d", a.statsGen-gen)
+	}
+	(<-ready)()
+	tt.Frame()
+	if s := a.statsOf[0]; s.plays != 1 || s.today.Year() != 2027 || len(s.days) != 1 || a.statsOf[2].plays != 2 {
+		t.Fatalf("stale four-week window: %+v", s)
+	}
+	if _, ok := tt.Find(shortDate(now.AddDate(0, 0, -28), true)); ok {
+		t.Fatal("the expired day is still in the calendar")
 	}
 }
 
@@ -206,7 +248,7 @@ func TestListeningCalendarClear(t *testing.T) {
 		t.Fatal("clear changed the song or kept its old listening day")
 	}
 	a.back()
-	a.statsOf = calendarStats([]playNote{{At: day, Heard: time.Minute, Track: song}}, day.Add(time.Hour))
+	a.statsOf = calendarStats([]statsPlay{{At: day, Heard: time.Minute, Track: song}}, day.Add(time.Hour))
 	tt := ui.NewTester(a.view, 880, 780)
 	for _, span := range []int{1, 2} {
 		a.statsSpan = span

@@ -16,7 +16,7 @@ import (
 	"vinyl/internal/spotify"
 )
 
-func listeningApp(now time.Time, plays []playNote) *app {
+func listeningApp(now time.Time, plays []statsPlay) *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.route = route{page: pageStats}
@@ -65,7 +65,7 @@ func TestListeningDays(t *testing.T) {
 	today := time.Date(2024, 3, 1, 0, 0, 0, 0, zone)
 	first := today.AddDate(0, 0, -27)
 	song := statsSong("a", "宝船", "1", "x")
-	plays := []playNote{
+	plays := []statsPlay{
 		{Heard: time.Hour, Track: song},
 		{At: today.AddDate(0, 0, 1), Heard: time.Hour, Track: song},
 		{At: first.Add(-time.Second), Heard: time.Minute, Track: song},
@@ -112,7 +112,9 @@ func TestListeningDayDateBasis(t *testing.T) {
 	before, after := s.days[day.AddDate(0, 0, -1)], s.days[day]
 	if s.plays != 4 || len(s.songs) != 2 || before == nil || after == nil ||
 		before.heard != 108*time.Second || after.heard != 82346*time.Millisecond ||
-		len(before.songs) != 2 || len(after.songs) != 2 || after.songs[0].Name != "普通包" || after.songs[1].ID != "s" {
+		len(before.songs) != 2 || len(after.songs) != 2 ||
+		!slices.Equal(before.byEnd, []bool{false, false}) || !slices.Equal(after.byEnd, []bool{true, true}) ||
+		after.songs[0].Name != "普通包" || after.songs[1].ID != "s" {
 		t.Fatalf("local days: %+v, %+v, totals: %+v", before, after, s)
 	}
 }
@@ -167,11 +169,11 @@ func TestListeningCalendarSkippedMidnight(t *testing.T) {
 	}
 	now := time.Date(2024, 9, 8, 23, 0, 0, 0, zone)
 	today := time.Date(2024, 9, 8, 0, 0, 0, 0, time.UTC)
-	var plays []playNote
+	var plays []statsPlay
 	for i := -1; i <= 28; i++ {
 		// Each play at 23:00 local time has the following date in UTC.
 		at := now.AddDate(0, 0, -i).UTC()
-		plays = append(plays, playNote{At: at, Heard: time.Minute, Track: statsSong("a", "四季", "1", "x")})
+		plays = append(plays, statsPlay{At: at, Heard: time.Minute, Track: statsSong("a", "四季", "1", "x")})
 	}
 	a := listeningApp(now, plays)
 	s := a.statsOf[0]
@@ -197,7 +199,7 @@ func TestListeningCalendarReplay(t *testing.T) {
 	today := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 	day := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)
 	one, two := statsSong("a", "一张相片", "1", "x"), statsSong("b", "宝船", "2", "y")
-	a := listeningApp(today.Add(time.Hour), []playNote{
+	a := listeningApp(today.Add(time.Hour), []statsPlay{
 		{At: day, Track: one, Heard: time.Minute},
 		{At: day.Add(2 * time.Hour), Track: one, Heard: 30 * time.Second},
 		{At: day.Add(time.Hour), Track: two, Heard: time.Minute},
@@ -258,7 +260,7 @@ func TestListeningCalendarReplay(t *testing.T) {
 func TestListeningCalendarHover(t *testing.T) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.Local)
 	song := statsSong("a", "宝船", "1", "x")
-	a := listeningApp(today.Add(2*time.Hour), []playNote{
+	a := listeningApp(today.Add(2*time.Hour), []statsPlay{
 		// A real play in a padding cell used to leak into the next year.
 		{At: time.Date(2025, 12, 29, 0, 0, 0, 0, time.Local), Track: song, Heard: time.Minute},
 		{At: today.AddDate(0, 0, -2), Track: song, Heard: 30 * time.Second},
@@ -325,14 +327,14 @@ func TestListeningCalendarPreview(t *testing.T) {
 	two := statsSong("two", "宝船", "2", "b")
 	one.Artists = append(one.Artists, spotify.Artist{ID: "3", Name: "歌手3"})
 	a := newTestApp()
-	var plays []playNote
+	var plays []statsPlay
 	for _, ago := range []int{0, 75} {
 		day := today.AddDate(0, 0, -ago)
 		plays = append(plays,
-			playNote{At: day, Heard: time.Minute, Track: one},
-			playNote{At: day.Add(time.Hour), Heard: time.Minute, Track: one},
-			playNote{At: day.Add(2 * time.Hour), Heard: 9 * time.Minute, Track: two},
-			playNote{At: day.AddDate(0, 0, -1), Heard: time.Minute, Track: two})
+			statsPlay{At: day, Heard: time.Minute, Track: one},
+			statsPlay{At: day.Add(time.Hour), Heard: time.Minute, Track: one},
+			statsPlay{At: day.Add(2 * time.Hour), Heard: 9 * time.Minute, Track: two},
+			statsPlay{At: day.AddDate(0, 0, -1), Heard: time.Minute, Track: two})
 	}
 	spans := calendarStats(plays, today.Add(3*time.Hour))
 	for i, s := range spans {
@@ -366,12 +368,12 @@ func TestListeningCalendarSpans(t *testing.T) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	song := statsSong("a", "宝船", "1", "x")
 	song.Album.PicURL = "cover"
-	var plays []playNote
+	var plays []statsPlay
 	ages := []int{27, 181, 240}
 	for i, ago := range ages {
 		day := today.AddDate(0, 0, -ago)
 		for j := range maxTopSongs + 1 + i {
-			plays = append(plays, playNote{At: day.Add(time.Duration(j) * time.Minute), Heard: time.Minute, Track: song})
+			plays = append(plays, statsPlay{At: day.Add(time.Duration(j) * time.Minute), Heard: time.Minute, Track: song})
 		}
 	}
 	a := listeningApp(today, plays)
@@ -427,7 +429,7 @@ func TestListeningCalendarFrames(t *testing.T) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	one, two := statsSong("a", "四季", "1", "x"), statsSong("b", "宝船", "2", "y")
 	one.Album.PicURL = "cover"
-	var plays []playNote
+	var plays []statsPlay
 	for i := range 320 {
 		day := today.AddDate(0, 0, -i)
 		for j := range (i*11 + 6) % 45 {
@@ -435,7 +437,7 @@ func TestListeningCalendarFrames(t *testing.T) {
 			if j%3 == 1 {
 				song = two
 			}
-			plays = append(plays, playNote{At: day.Add(time.Duration(j) * 3 * time.Minute), Heard: 3 * time.Minute, Track: song})
+			plays = append(plays, statsPlay{At: day.Add(time.Duration(j) * 3 * time.Minute), Heard: 3 * time.Minute, Track: song})
 		}
 	}
 	a := listeningApp(today.Add(12*time.Hour), plays)

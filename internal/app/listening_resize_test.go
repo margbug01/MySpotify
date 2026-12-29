@@ -13,7 +13,7 @@ import (
 func TestListeningCalendarFollowWeek(t *testing.T) {
 	january := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	today := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
-	plays := []playNote{
+	plays := []statsPlay{
 		{At: january, Track: statsSong("a", "四季", "1", "x"), Heard: time.Minute},
 		{At: today, Track: statsSong("b", "宝船", "2", "y"), Heard: time.Minute},
 	}
@@ -52,7 +52,7 @@ func TestListeningCalendarFollowWeek(t *testing.T) {
 func TestListeningCalendarResize(t *testing.T) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	first := today.AddDate(0, 0, -181)
-	a := listeningApp(today.Add(time.Hour), []playNote{
+	a := listeningApp(today.Add(time.Hour), []statsPlay{
 		{At: first, Track: statsSong("a", "宝船", "1", "x"), Heard: 2 * time.Minute},
 		{At: today, Track: statsSong("b", "四季", "2", "y"), Heard: 5 * time.Minute},
 	})

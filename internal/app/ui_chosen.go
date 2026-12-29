@@ -76,7 +76,7 @@ func (a *app) chooseKeys(c *ui.Context, keys func() []string) {
 func (a *app) chosenSongs(tracks []spotify.Track) []spotify.Track {
 	var songs []spotify.Track
 	for i := range tracks {
-		if a.chosen.Has(chosenKey(&tracks[i], i)) {
+		if tracks[i].ID != "" && a.chosen.Has(chosenKey(&tracks[i], i)) {
 			songs = append(songs, tracks[i])
 		}
 	}
