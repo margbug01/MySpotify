@@ -154,20 +154,28 @@ func RetryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-var (
-	idMu     sync.Mutex
-	current  Identity
+// Retries belong to the login that sent the first request. Renewing a
+// token keeps that login, but signing in or out replaces it.
+type login struct {
 	renewing chan struct{} // closed once the renewal under way ends
 	renewErr error
-	// Renew, set by the app, gets a fresh identity from the web player,
-	// blocking until it has one.
-	Renew func() (Identity, error)
 	// held is a token a renewal handed back with no more than renewAhead
 	// of it left. /api/token answers with the token it gave until that one
 	// runs out, so asking again sooner gets the same one again: it is used
 	// until just before it ends instead, where every request would renew it
 	// (thirty renewals, ninety requests, in the last two minutes of one).
 	held string
+}
+
+var (
+	idMu        sync.Mutex
+	current     Identity
+	activeLogin = new(login)
+	// Unlike ErrSignedOut, this must not fall back to a guest request.
+	errLoginChanged = errors.New("spotify: login changed")
+	// Renew, set by the app, gets a fresh identity from the web player,
+	// blocking until it has one.
+	Renew func() (Identity, error)
 
 	// guest is the identity of nobody: what browsing goes as while nobody
 	// is signed in. It is kept apart from current, so that signing in
@@ -230,9 +238,7 @@ func guestIdentity() (Identity, error) {
 
 // SignOut forgets who was signed in and what browsing went as.
 func SignOut() {
-	idMu.Lock()
-	current, held = Identity{}, ""
-	idMu.Unlock()
+	SetIdentity(Identity{})
 	guestMu.Lock()
 	guest = Identity{}
 	guestMu.Unlock()
@@ -242,17 +248,23 @@ func SignOut() {
 func SetIdentity(id Identity) {
 	id = withClientToken(id)
 	idMu.Lock()
-	current = id
+	current, activeLogin = id, new(login)
 	idMu.Unlock()
+}
+
+func currentLogin() *login {
+	idMu.Lock()
+	defer idMu.Unlock()
+	return activeLogin
 }
 
 // CurrentIdentity returns the identity requests go as, renewed first if it
 // is about to run out.
-func CurrentIdentity() (Identity, error) { return identity(false) }
+func CurrentIdentity() (Identity, error) { return currentLogin().identity(false) }
 
-// RenewedIdentity renews the identity now, as the service turned the
-// current one down, and returns it.
-func RenewedIdentity() (Identity, error) { return identity(true) }
+// IdentityForRequest ties a request and its retries to this login.
+// Pass true after a 401 to renew the token, or get an error if the login changed.
+func IdentityForRequest() func(stale bool) (Identity, error) { return currentLogin().identity }
 
 // renewAhead is how long before its end an identity is renewed; heldUntil
 // how long before it a token renewal handed back again is (see held).
@@ -263,11 +275,15 @@ const (
 
 // identity returns a usable identity: the current one, unless it runs out
 // within renewAhead or stale says the service turned it down.
-func identity(stale bool) (Identity, error) {
+func (l *login) identity(stale bool) (Identity, error) {
 	idMu.Lock()
+	if l != activeLogin {
+		idMu.Unlock()
+		return Identity{}, errLoginChanged
+	}
 	id := current
 	left := time.Until(id.Expires)
-	fresh := id.Token != "" && !id.Anonymous && (left > renewAhead || id.Token == held && left > heldUntil)
+	fresh := id.Token != "" && !id.Anonymous && (left > renewAhead || id.Token == l.held && left > heldUntil)
 	if fresh && !stale {
 		idMu.Unlock()
 		return id, nil
@@ -280,21 +296,21 @@ func identity(stale bool) (Identity, error) {
 		return id, nil
 	}
 	// One renewal at a time; whoever else asks waits for it.
-	wait := renewing
+	wait := l.renewing
 	if wait == nil {
 		wait = make(chan struct{})
-		renewing = wait
+		l.renewing = wait
 		go func() {
 			next, err := Renew()
 			next = withClientToken(next)
 			idMu.Lock()
-			if err == nil {
+			if err == nil && l == activeLogin {
 				current = next
 				if time.Until(next.Expires) <= renewAhead {
-					held = next.Token
+					l.held = next.Token
 				}
 			}
-			renewErr, renewing = err, nil
+			l.renewErr, l.renewing = err, nil
 			idMu.Unlock()
 			close(wait)
 		}()
@@ -303,8 +319,11 @@ func identity(stale bool) (Identity, error) {
 	<-wait
 	idMu.Lock()
 	defer idMu.Unlock()
-	if renewErr != nil {
-		return current, renewErr
+	if l != activeLogin {
+		return Identity{}, errLoginChanged
+	}
+	if l.renewErr != nil {
+		return current, l.renewErr
 	}
 	if current.Anonymous || current.Token == "" {
 		return current, ErrSignedOut
@@ -315,8 +334,12 @@ func identity(stale bool) (Identity, error) {
 // do sends the request build makes as the web player, renewing the
 // identity once if the service turns it down, and returns the body of a 200.
 func do(build func() (*http.Request, error)) ([]byte, error) {
+	return currentLogin().do(build)
+}
+
+func (l *login) do(build func() (*http.Request, error)) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
-		id, err := identity(attempt > 0)
+		id, err := l.identity(attempt > 0)
 		asGuest := false
 		if errors.Is(err, ErrSignedOut) {
 			// Nobody is signed in: browse as nobody, which is what the web
@@ -422,16 +445,17 @@ var ops = map[string]string{
 // data into out: again, once, if the service no longer knew the query, and
 // the web player's scripts say another hash.
 func query(op string, vars map[string]any, out any) error {
+	l := currentLogin()
 	h := opHash(op)
-	err := queryAs(op, h, vars, out)
+	err := l.queryAs(op, h, vars, out)
 	if errors.Is(err, errStaleQuery) && refreshOps(op, h) {
-		err = queryAs(op, opHash(op), vars, out)
+		err = l.queryAs(op, opHash(op), vars, out)
 	}
 	return err
 }
 
 // queryAs runs op, its hash h.
-func queryAs(op, h string, vars map[string]any, out any) error {
+func (l *login) queryAs(op, h string, vars map[string]any, out any) error {
 	body, err := json.Marshal(map[string]any{
 		"variables":     vars,
 		"operationName": op,
@@ -440,7 +464,7 @@ func queryAs(op, h string, vars map[string]any, out any) error {
 	if err != nil {
 		return err
 	}
-	raw, err := do(func() (*http.Request, error) {
+	raw, err := l.do(func() (*http.Request, error) {
 		req, err := http.NewRequest(http.MethodPost, pathfinderURL, bytes.NewReader(body))
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json;charset=UTF-8")

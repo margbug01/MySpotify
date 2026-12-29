@@ -30,6 +30,7 @@ var castHeartbeatTimeout = 20 * time.Second
 // CastWakeupClient performs CastV2 receiver launch, Spotify auth handshakes, and heartbeat maintenance.
 type CastWakeupClient struct {
 	mu         sync.Mutex
+	login      *login
 	dial       func(addr string) (net.Conn, error)
 	httpClient *http.Client
 	now        func() time.Time
@@ -72,9 +73,10 @@ func defaultCastDial(addr string) (net.Conn, error) {
 	return tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
 }
 
-// NewCastWakeupClient constructs a CastWakeupClient with default TLS dialing and lifecycle tracking.
+// NewCastWakeupClient authorizes speakers only for the current login.
 func NewCastWakeupClient(opts ...CastWakeupOption) *CastWakeupClient {
 	c := &CastWakeupClient{
+		login:      currentLogin(),
 		dial:       defaultCastDial,
 		now:        time.Now,
 		heartbeats: make(map[net.Conn]context.CancelFunc),
@@ -460,7 +462,7 @@ func (c *CastWakeupClient) startHeartbeat(conn net.Conn, transportID string) {
 }
 
 func (c *CastWakeupClient) fetchDeviceAuthToken(ctx context.Context, clientID, deviceID string, renew bool) (string, error) {
-	id, err := CurrentIdentity()
+	id, err := c.login.identity(false)
 	if err != nil {
 		log.Printf("cast: device-auth identity: %v", err)
 		return "", &castError{msg: l10n.T("Cast: 请重新登录"), cause: err}
@@ -516,7 +518,7 @@ func (c *CastWakeupClient) fetchDeviceAuthToken(ctx context.Context, clientID, d
 		return "", &castError{msg: l10n.T("读取 Cast 授权响应失败"), cause: err}
 	}
 	if res.StatusCode == http.StatusUnauthorized && renew {
-		if _, err := RenewedIdentity(); err != nil {
+		if _, err := c.login.identity(true); err != nil {
 			log.Printf("cast: device-auth renew identity: %v", err)
 			return "", &castError{msg: l10n.T("Cast 身份刷新失败，请重新登录"), cause: err}
 		}

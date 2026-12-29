@@ -29,6 +29,7 @@ type ConnectEvent struct {
 type Connect struct {
 	ID               string
 	Name             string
+	login            *login
 	ctx              context.Context
 	cancel           context.CancelFunc
 	emit             func(ConnectEvent)
@@ -47,9 +48,13 @@ func (c *Connect) SetInitialVolume(v int) {
 	c.hasInitialVolume = true
 }
 
+// NewConnect keeps even reconnects and device removal with the login that owns the device.
 func NewConnect(id, name string, emit func(ConnectEvent)) *Connect {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Connect{ID: id, Name: name, ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com"}
+	return &Connect{
+		ID: id, Name: name, login: currentLogin(),
+		ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com",
+	}
 }
 
 func (c *Connect) Start() {
@@ -74,7 +79,7 @@ func (c *Connect) requestOnce(ctx context.Context, method, path, connection stri
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	id, err := CurrentIdentity()
+	id, err := c.login.identity(false)
 	if err != nil {
 		return nil, errors.New(l10n.T("Connect: 请重新登录"))
 	}
@@ -108,7 +113,7 @@ func (c *Connect) requestOnce(ctx context.Context, method, path, connection stri
 		return nil, err
 	}
 	if res.StatusCode == http.StatusUnauthorized && renew {
-		if _, err := RenewedIdentity(); err != nil {
+		if _, err := c.login.identity(true); err != nil {
 			return nil, errors.New(l10n.T("Connect: 身份刷新失败，请重新登录"))
 		}
 		return c.requestOnce(ctx, method, path, connection, body, false)
@@ -148,7 +153,7 @@ func (c *Connect) loop(receiver bool) {
 }
 
 func (c *Connect) session(receiver bool) error {
-	id, err := CurrentIdentity()
+	id, err := c.login.identity(false)
 	if err != nil {
 		return errors.New(l10n.T("Connect: 登录身份不可用"))
 	}
