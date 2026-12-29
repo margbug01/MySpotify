@@ -222,6 +222,7 @@ func (a *app) publishConnectQueue(queue []spotify.Track, machine bool) {
 	}
 	// A later playlist request can have the same head and context.
 	// An addition confirms only itself, never that later replacement.
+	wasPrivate := a.pl.PrivateQueue()
 	changed := false
 	s.queueChanges = slices.DeleteFunc(s.queueChanges, func(q *queueChange) bool {
 		if !q.add || q.target != target || !q.added(queue, machine) {
@@ -266,6 +267,11 @@ func (a *app) publishConnectQueue(queue []spotify.Track, machine bool) {
 		for _, q := range s.queueChanges {
 			q.before, q.priorContext = a.pl.Queue(), ctx
 		}
+	}
+	// A confirmed queue or a late private addition can keep the current
+	// song, so playbackChanged may not have scheduled a session save.
+	if (changed || wasPrivate != a.pl.PrivateQueue()) && !s.saveAfterQueue {
+		a.saveSession()
 	}
 }
 

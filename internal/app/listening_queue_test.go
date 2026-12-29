@@ -460,6 +460,11 @@ func TestListeningDayConnectMissingUpdates(t *testing.T) {
 	if !a.pl.PrivateQueue() {
 		t.Fatal("an earlier private addition arrived after the playlist")
 	}
+	own := newTestApp()
+	own.restoreSession()
+	if q := own.pl.Queue(); len(q) != 2 || q[1].ID != "extra" || otherSession().pl.Current() != nil {
+		t.Fatal("the late addition wasn't saved for its owner alone")
+	}
 	listeningSnapshot(a, "speaker", "next", "context", "")
 	if a.connect.awaitingQueue() {
 		t.Fatal("old confirmations survived a device switch")
@@ -700,9 +705,14 @@ func TestListeningDayConnectAddThenReplay(t *testing.T) {
 // queue insertion. Save all entries, with the day owner's restriction.
 func TestListeningDayConnectMergedMirror(t *testing.T) {
 	for _, tc := range []struct {
-		want    string
-		shuffle bool
-	}{{"adb", false}, {"adba", false}, {"adba", true}, {"dab", false}} {
+		day, want string
+		shuffle   bool
+	}{
+		{"ab", "adb", false},
+		{"aba", "adba", false},
+		{"abac", "adacb", true},
+		{"ab", "dab", false},
+	} {
 		t.Run(fmt.Sprintf("%s-shuffle-%v", tc.want, tc.shuffle), func(t *testing.T) {
 			a := listeningConnect(t)
 			listeningSnapshot(a, "phone", "x", "context", "")
@@ -710,19 +720,26 @@ func TestListeningDayConnectMergedMirror(t *testing.T) {
 				a.here(func() { a.pl.ToggleShuffle() })
 			}
 			var day []spotify.Track
+			for _, id := range tc.day {
+				day = append(day, spotify.Track{ID: string(id)})
+			}
 			var rows []string
-			for i, id := range tc.want {
+			for i, id := range tc.want[1:] {
 				provider := "context"
 				if id == 'd' {
 					provider = "queue"
-				} else {
-					day = append(day, spotify.Track{ID: string(id)})
 				}
-				if i != 0 {
-					rows = append(rows, listeningNext(string(id), provider, fmt.Sprint(i)))
-				}
+				rows = append(rows, listeningNext(string(id), provider, fmt.Sprint(i+1)))
 			}
 			a.playDay(day, 0)
+			if tc.shuffle {
+				// AAAB has the right length but one more A than the requested ABAC.
+				extra := listeningNext("a", "context", "1") + "," + listeningNext("a", "context", "2") + "," + listeningNext("b", "context", "3")
+				listeningSnapshot(a, "phone", "a", "context", extra)
+				if a.pl.PrivateQueue() {
+					t.Fatal("shuffle accepted more copies than requested")
+				}
+			}
 			a.pl.AddToQueue(spotify.Track{ID: "d"})
 			current := "context"
 			if tc.want[0] == 'd' {
