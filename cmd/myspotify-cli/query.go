@@ -76,6 +76,9 @@ func (q query) matches(row history.Record) bool {
 	}
 	switch r := row.(type) {
 	case history.Play:
+		if q.artist == "" {
+			return q.kind != "action" && contains(r.TrackName, q.track)
+		}
 		return q.kind != "action" && q.song(r.TrackName, r.Track().Artists, "")
 	case history.Action:
 		if q.kind == "play" {

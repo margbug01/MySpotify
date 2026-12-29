@@ -178,6 +178,7 @@ func TestMixedTimeline(t *testing.T) {
 		want  string
 	}{
 		{"--all", "before Legacy zero heard"},
+		{"--track uRi", "before zero heard"},
 		{"--to 2026-01-10T16:02:00Z", "before Legacy"},
 		{"--from 2026-01-11T00:02:00+08:00 --artist sin --track URI", "zero heard"},
 	} {
