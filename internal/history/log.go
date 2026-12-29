@@ -216,6 +216,12 @@ func Read(dir, account string) (*Timeline, error) {
 		err := readLines(path, func(line []byte) {
 			var a Action
 			if json.Unmarshal(line, &a) == nil && a.Account == account && a.ID != "" && a.Event != "" && a.TargetID != "" && !a.At.IsZero() {
+				if a.RecordSource == "" {
+					a.RecordSource = "local"
+					if path == f.LegacyActions {
+						a.RecordSource = "legacy"
+					}
+				}
 				h.rows = append(h.rows, a)
 			}
 		})

@@ -162,6 +162,7 @@ func (a *app) restoreHome() {
 		return
 	}
 	a.profile = s.Profile
+	a.checkCLIAccount(a.profile)
 	a.mine, a.saved, a.followed = s.Mine, s.Saved, s.Followed
 	// Older snapshots were always Chinese. Keep account data across languages,
 	// but wait for fresh localized headings rather than showing the old ones.

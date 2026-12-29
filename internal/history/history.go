@@ -53,16 +53,17 @@ type Origin struct {
 }
 
 type Action struct {
-	ID       string        `json:"event_id"`
-	Account  string        `json:"account_id"`
-	At       time.Time     `json:"at"`
-	Event    string        `json:"event"`
-	TargetID string        `json:"target_id"`
-	Name     string        `json:"name,omitempty"`
-	OldName  string        `json:"old_name,omitempty"`
-	Tracks   []ActionTrack `json:"tracks,omitempty"`
-	UndoOf   string        `json:"undo_of,omitempty"`
-	PlayID   string        `json:"play_id,omitempty"`
+	RecordSource string        `json:"record_source,omitempty"`
+	ID           string        `json:"event_id"`
+	Account      string        `json:"account_id"`
+	At           time.Time     `json:"at"`
+	Event        string        `json:"event"`
+	TargetID     string        `json:"target_id"`
+	Name         string        `json:"name,omitempty"`
+	OldName      string        `json:"old_name,omitempty"`
+	Tracks       []ActionTrack `json:"tracks,omitempty"`
+	UndoOf       string        `json:"undo_of,omitempty"`
+	PlayID       string        `json:"play_id,omitempty"`
 }
 
 type ActionTrack struct {

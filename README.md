@@ -117,6 +117,37 @@ On both: click 登录 Spotify (Sign in) and sign in on the Spotify page that ope
 
 Under 设置 › 全局快捷键 (Settings › Global shortcuts) you can also give play/pause, next and previous a key combination each that works from any app.
 
+### Query listening history from the command line
+
+In **Settings › Account**, turn on **Allow CLI access to listening data** and select **Copy path**. The bundled `myspotify-cli` reads saved records even when the player is closed. It leaves your system `PATH` unchanged.
+
+In Windows PowerShell, replace the quoted path with the one you copied. This example returns plays on December 23.
+
+```powershell
+& "D:\Apps\MySpotify\myspotify-cli.exe" history --from 2026-12-23 --to 2026-12-24 --type play
+```
+
+On macOS or Linux, set `cli` to the copied path.
+
+```sh
+cli="/Applications/MySpotify.app/Contents/Resources/myspotify-cli"
+"$cli" history --artist "Jay Chou" --limit 10
+"$cli" history --type action --all
+"$cli" --help
+```
+
+| Option | What it selects |
+| --- | --- |
+| `--from`, `--to` | Start inclusive, end exclusive. Either bound can be omitted. Use local dates or timestamps with a time zone such as `2026-12-23T20:00:00+08:00` |
+| `--type` | `play`, `action`, or both if omitted |
+| `--artist`, `--track` | Case-insensitive partial names. Both filters must match the same song. A matching playlist edit is returned in full |
+| `--limit N` | The latest N matches. Defaults to 100 unless a time range is specified, in which case all matches are returned |
+| `--all` | All matches across all dates. Can be combined with type and name filters but excludes date and limit options |
+
+`history --all` returns the same JSONL as a full export without unassigned plays, oldest first. Date filters use the same times as the export. No matches produce empty output. Access and argument errors go to stderr with a nonzero exit code.
+
+Access is off by default. When enabled, local programs that can run the CLI can read the authorized account’s records, including its ID. Older records with no account ID are always excluded. Turning access off, signing out or switching accounts revokes access and keeps your data. The switch only controls this tool. It leaves file permissions on the original logs unchanged.
+
 ### Read what plays with AppleScript (macOS)
 
 Scripts can read, not change, what plays, much as they read Music:
@@ -233,6 +264,10 @@ Closing the window only sends it to the tray, and the music plays on. Click the 
 | Cookies for renewing the session (encrypted) | `%LOCALAPPDATA%\Vinyl\account-cookies` | `~/Library/Application Support/Vinyl/account-cookies` |
 
 Each song you hear for 30 seconds (or half of a song under a minute) is saved in `history/v1/plays.jsonl`. Repeats count separately. Pauses, buffering and seeking keep the same play. `history/v1/actions.jsonl` records successful changes to repeat-one, likes, saves, follows and playlists, including undo. Both logs stay on this computer after sign-out and omit search terms. Listening stats show the current account. Older logs are read in place, with a separate view for plays without an account. Clearing listening stats under **Settings › Cache** deletes old and new local plays for all accounts, including unassigned plays. It keeps actions and leaves your Spotify library intact.
+
+Under **Settings › Account**, select **Export** next to **Export listening data** to save all plays and activity recorded on this computer for the current account. If there are older plays without an account ID, you can opt in to including them. They may belong to someone else. Consider the account ID and listening habits in the file before sharing it.
+
+Each JSONL line is a play (`type=play`) or an action (`type=action`). Plays store listening time in milliseconds (`ms_played`) and the UTC end time (`ts`) when known. The `myspotify` object carries `schema_version` (1), `record_source`, `play_id` and any `repeat_of` link. Its `date_basis` identifies the field used for sorting. Plays use `started_at` when available, then the original `legacy_at`, then `ts`. Actions sort by request time (`at`) and keep the version, source, `event_id` and any `play_id` or `undo_of` links at the top level. Missing details stay absent.
 
 The cookies are encrypted: with DPAPI tied to the current user on Windows, with a key in the login keychain on macOS, so copying the file alone won't open it. They're deleted when you sign out or the sign-in expires. The folders are called Vinyl after the project's original name, left alone in the rename so nobody got signed out.
 

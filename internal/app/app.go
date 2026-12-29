@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/history"
 	"vinyl/internal/player"
 	"vinyl/internal/qtweb"
 	"vinyl/internal/spotify"
@@ -225,6 +226,8 @@ type app struct {
 
 	pendingPlay *playRequest // the choice awaiting local playback
 	plays       *historyLog
+	exporting   *history.Export
+	cliPath     string // installed alongside the player or inside the Mac app
 
 	hear            hearing // the song playing, and how long it was heard, for the stats
 	fading          hearing // the preceding song until its output falls silent
@@ -520,6 +523,7 @@ func Run() error {
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && shotHook == nil {
 			a.homeFile = filepath.Join(dir, "home.json")
 			a.historyDir = dir
+			a.cliPath = bundledCLI()
 			a.restoreHome()
 			a.redraw()
 		}

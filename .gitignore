@@ -5,5 +5,6 @@ mygo_windows_*.syso
 /node_modules/
 outputs/
 *.exe
+/resources/*-*/myspotify-cli
 .alma-snapshots/
 进度.md

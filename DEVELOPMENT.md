@@ -33,12 +33,15 @@ MySpotify 的实现细节、构建、发版和调试。普通使用看 [README](
 ```
 go test ./...
 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o outputs/MySpotify.exe .
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o outputs/myspotify-cli.exe ./cmd/myspotify-cli
 ```
 
-macOS 的 app 和 dmg 用 MyGo 自带的打包命令（在 Mac 上跑，产物在 `build.noindex/darwin-arm64/`，加 `-skip-dmg` 只出 app）：
+在仓库根目录运行打包脚本。脚本按目标平台编译 `myspotify-cli`，再把参数传给 `go tool mygo build`，让 CLI 随播放器打包和更新。Windows 和 Linux 把 CLI 放在主程序旁，macOS 放在 `.app/Contents/Resources/`。
+
+Windows 包可用 Git Bash 构建。Linux 包请在 Linux 或 Mac 上构建，以保留可执行权限。macOS 的 app 和 dmg 在 Mac 上构建（例如 `build.noindex/darwin-arm64/`，加 `-skip-dmg` 只出 app）。
 
 ```
-go tool mygo build
+sh scripts/build.sh
 ```
 
 图标都由 `tools/icons.py` 画（Windows，要 Pillow，用 Edge 无头模式渲染 SVG）：`resources/icon.svg`/`icon.png` 是程序图标，`icon-small.svg` 是 16–24 像素用的简化版（两道纹、更粗），`icon.ico` 把两者按尺寸合在一起；`internal/app/tray.png` 是托盘和 Mac 菜单栏的模板图标（只有黑色和透明，Windows 深色任务栏上自动画成白色，macOS 自己染色）；`AppIcon.icon` 是 Mac Dock 用的 Icon Composer 文档（浅色/深色两种底，`mygo.json` 的 `macos.icon`，要在装了 Xcode 26 的 Mac 上 `mygo build` 才会编进去，否则退回 `icon.png` 生成的 `.icns`）。改了图标或版本号，先跑 `python tools/icons.py`，再重新生成图标、版本信息和 manifest 所在的 `rsrc_windows_amd64.syso`（版本号同时改 `mygo.json`）：
@@ -58,7 +61,7 @@ macOS arm64 / amd64、Windows amd64 和 Linux amd64 在 Mac 上一次打出来�
 
    ```sh
    MYGO_UPDATER_PRIVATE_KEY="$(cat "$HOME/Library/Application Support/mygo/update-keys/MySpotify/mygo-update.key")" \
-     go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
+     sh scripts/build.sh -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
    ```
 
 5. 在 GitHub 上建 `v<版本>` 的 Release，先存成草稿，把附件都传上去，确认后再发布并设为 Latest。应用读的是最新 Release 里的清单，草稿对它不可见，不会出现清单已经能读到、压缩包还没传完的情况。

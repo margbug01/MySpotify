@@ -335,9 +335,14 @@ func (a *app) openLogin() {
 
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *spotify.Profile) {
+	a.checkCLIAccount(prof)
 	// The one restoreHome showed: what showed stays until it loads again.
 	same := prof != nil && a.profile != nil && a.profile.UserID == prof.UserID
 	if !same {
+		if a.exporting != nil {
+			a.exporting.Cancel()
+			a.exporting = nil
+		}
 		a.leaveHistory()
 		a.naming, a.deleting, a.undo = nameDialog{}, deleteDialog{}, undoToast{}
 	}
