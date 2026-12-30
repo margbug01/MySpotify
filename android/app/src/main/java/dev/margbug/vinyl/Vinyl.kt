@@ -128,9 +128,10 @@ object Vinyl : Host {
         }
     }
 
-    private suspend fun signedIn(profileJson: String) {
+    private fun signedIn(profileJson: String) {
         profile = if (profileJson.isEmpty()) null else json.decodeFromString<Profile>(profileJson)
-        if (profile != null) loadLiked()
+        val user = profile?.userId ?: return
+        scope.launch { loadLiked(user) }
     }
 
     suspend fun signIn(cookies: String) = signedIn(readRemote { io { Mobile.signIn(cookies) } })
@@ -139,14 +140,21 @@ object Vinyl : Host {
         Mobile.signOut()
         profile = null
         liked = emptySet()
+        saved = emptySet()
+        playback = Playback()
+        queue = Queue()
+        lyrics = Lyrics()
+        changed()
     }
 
-    private suspend fun loadLiked() {
-        liked = try {
+    private suspend fun loadLiked(user: String) {
+        val ids = try {
             json.decodeFromString(ListSerializer(String.serializer()), readRemote { io { Mobile.likedIDs() } }).toSet()
         } catch (e: Exception) {
-            emptySet()
+            e.userMessage()
+            return
         }
+        if (user == profile?.userId) liked = ids
     }
 
     // like hearts t, or not, at once on the screen: Spotify's answer puts
@@ -310,6 +318,7 @@ object Vinyl : Host {
     fun reread() = took(json.decodeFromString<Playback>(Mobile.state()))
 
     private fun took(p: Playback) {
+        if (profile == null && !restoring) return
         val before = playback
         playback = when {
             p.error.isEmpty() -> p

@@ -8,6 +8,10 @@ import (
 	"vinyl/internal/spotify"
 )
 
+// NetworkChanged retires idle tunnels when Android changes its network or
+// proxy. Requests already playing a song can finish on their connection.
+func NetworkChanged() { spotify.Client.CloseIdleConnections() }
+
 // CoverBytes fetches artwork for Android's image cache through the same
 // transport as songs, including HTTPS and authenticated SOCKS proxies.
 func CoverBytes(url string) ([]byte, error) {

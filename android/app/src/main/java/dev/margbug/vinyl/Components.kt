@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.cancellation.CancellationException
+import dev.margbug.vinyl.mobile.Mobile
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 
@@ -75,6 +76,7 @@ object Pages {
         private set
 
     fun networkChanged() {
+        Mobile.networkChanged()
         network++
         loaded.clear()
     }
