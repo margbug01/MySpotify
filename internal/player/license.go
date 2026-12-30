@@ -44,7 +44,7 @@ const licenseBudget = 15 * time.Second
 var defaultLicenseHost = licDefaultOtherHost
 
 func init() {
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
 		defaultLicenseHost = licDefaultDarwinHost
 	}
 }

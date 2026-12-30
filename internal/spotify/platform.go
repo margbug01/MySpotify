@@ -99,7 +99,7 @@ func platformIdentifierForUA(ua string) string {
 // manifestFormatsForOS is device capabilities.manifest_formats as Harmony's
 // descriptor builds it for the platform's key system.
 func manifestFormatsForOS(goos string) []string {
-	if goos == "darwin" {
+	if goos == "darwin" || goos == "ios" {
 		// FairPlay: cbcs first, then the mp4 renditions Harmony appends.
 		return []string{"file_ids_mp4_cbcs", "file_ids_mp4", "file_ids_mp4_dual"}
 	}

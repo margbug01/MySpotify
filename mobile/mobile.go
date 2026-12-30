@@ -38,6 +38,9 @@ var (
 	me   string // the username of who is signed in, "" for nobody
 )
 
+// nativeAudio, if set, has the player play without a page (ios.go).
+var nativeAudio func(*player.Player)
+
 // Start sets up the app's Go side: dataDir is where it keeps the listener's
 // sign-in and what it learns of Spotify, cache where it keeps the parts of
 // tracks played, which the system may clear. It is called once, first.
@@ -57,6 +60,9 @@ func Start(dataDir, cache string, h Host) {
 				w.Cache = pl.Cache
 			}
 			return w, err
+		}
+		if nativeAudio != nil {
+			nativeAudio(pl)
 		}
 		pl.Changed = func() {
 			keepSession()
@@ -92,6 +98,9 @@ func SetCache(mb int) {
 		pl.Cache = c
 		if pl.Web != nil {
 			pl.Web.Cache = c
+		}
+		if b, ok := pl.Backend.(interface{ SetCache(*player.Cache) }); ok {
+			b.SetCache(c)
 		}
 	})
 }

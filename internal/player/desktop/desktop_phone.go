@@ -1,6 +1,9 @@
-// On Android none of this runs: the page plays in the playback service's web
-// view (player.NewPageWeb), and the media session there is the system's
-// controls. These stand in so that the player compiles without MyGo.
+//go:build android || ios
+
+// On a phone none of this runs: on Android the page plays in the playback
+// service's web view (player.NewPageWeb), on iOS AVPlayer does
+// (player.NewAVPlayerBackend), and the app shows the system what plays itself.
+// These stand in so that the player compiles without MyGo.
 package desktop
 
 import (
@@ -36,7 +39,7 @@ type Page struct{}
 
 func (*Page) EvalContext(context.Context, string) (any, error) { return nil, errNoView }
 
-var errNoView = errors.New("no MyGo web view on Android")
+var errNoView = errors.New("no MyGo web view on a phone")
 
 type MediaCommand uint32
 
