@@ -593,7 +593,7 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target st
 		// the log shows how many went before a 429.
 		log.Printf("player: track %d: licence granted", gen)
 		if o != nil && !o.video {
-			spotify.ConfirmDowngrade(o.uri, o.bitrate)
+			spotify.LicenceGranted(o.uri, o.bitrate)
 		}
 	}
 	o.answered(res.StatusCode, wait)

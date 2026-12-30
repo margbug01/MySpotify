@@ -94,6 +94,7 @@ const (
 	hqNormal     hqMode = iota // try highest bitrate unless track is in refusedTracks
 	hqProbing                  // 256k refused for hqProbeURI; awaiting its 128k licence
 	hqDowngraded               // 128k licence confirmed; stay at 128k for this session
+	hqLicensed                 // 256k licence granted once: Premium, so a refusal is that track's alone
 )
 
 // highQuality has ResolveMedia take the highest bitrate offered, 256k, whose
@@ -101,9 +102,11 @@ const (
 // is refused for a track, hqState moves to hqProbing so later tracks stay at
 // 128k instead of burning a 403 licence request on every song and tripping
 // Spotify's per-device rate limit. If the probing track's 128k licence is
-// granted, ConfirmDowngrade locks hqDowngraded for the session; if its 128k
+// granted, LicenceGranted locks hqDowngraded for the session; if its 128k
 // licence is also refused (or the player skips away before it completes),
-// UndoDowngrade / CancelDowngradeProbe restores 256k for later tracks.
+// UndoDowngrade / CancelDowngradeProbe restores 256k for later tracks. An
+// account granted 256k once is Premium: tracks it is refused for play at 128k
+// one by one, and the others stay at 256k.
 var (
 	hqMu          sync.Mutex
 	hqEnabled     bool
@@ -172,15 +175,23 @@ func Downgrade(uri string, bitrate int) bool {
 	return true
 }
 
-// ConfirmDowngrade locks the session-wide downgrade once the probing track's
-// lowest-bitrate audio licence is granted, so a later 403 on that track (or
-// an unrelated track's or video's licence) will not undo or falsely confirm it.
-func ConfirmDowngrade(uri string, bitrate int) bool {
-	if uri == "" || bitrate <= 0 || bitrate > lowestBitrate {
+// LicenceGranted notes that uri's audio was licensed at bitrate. Above the
+// lowest, the account is Premium, and later refusals are their tracks' alone.
+// At the lowest, it locks the session-wide downgrade if uri is the probing
+// track, so a later 403 on that track (or an unrelated track's or video's
+// licence) will not undo or falsely confirm it. It reports whether it locked.
+func LicenceGranted(uri string, bitrate int) bool {
+	if uri == "" || bitrate <= 0 {
 		return false
 	}
 	hqMu.Lock()
 	defer hqMu.Unlock()
+	if bitrate > lowestBitrate {
+		if hqEnabled && hqState == hqNormal {
+			hqState = hqLicensed
+		}
+		return false
+	}
 	if hqState == hqProbing && hqProbeURI == uri {
 		hqState = hqDowngraded
 		hqProbeURI = ""
@@ -218,7 +229,7 @@ func CancelDowngradeProbe(nextURI string) bool {
 func useHighQuality(uri string) bool {
 	hqMu.Lock()
 	defer hqMu.Unlock()
-	return hqEnabled && hqState == hqNormal && !refusedTracks[uri]
+	return hqEnabled && (hqState == hqNormal || hqState == hqLicensed) && !refusedTracks[uri]
 }
 
 // lowestBitrate is the bitrate a free account plays at.

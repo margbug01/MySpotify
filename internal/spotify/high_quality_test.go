@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// ConfirmDowngrade locks the session downgrade only for the probing track's
+// LicenceGranted locks the session downgrade only for the probing track's
 // lowest-bitrate audio licence; unrelated tracks, 256k licences, or empty URIs
 // do not lock it, so a double-403 on the probing track still restores 256k.
 func TestHighQualityDowngradeStateMachine(t *testing.T) {
@@ -32,14 +32,14 @@ func TestHighQualityDowngradeStateMachine(t *testing.T) {
 	}
 
 	// Unrelated track, 256k bitrate, or empty URI must not confirm the probe.
-	if ConfirmDowngrade(trackB, 128000) {
-		t.Fatal("ConfirmDowngrade accepted unrelated track")
+	if LicenceGranted(trackB, 128000) {
+		t.Fatal("LicenceGranted accepted unrelated track")
 	}
-	if ConfirmDowngrade(trackA, 256000) {
-		t.Fatal("ConfirmDowngrade accepted 256k bitrate")
+	if LicenceGranted(trackA, 256000) {
+		t.Fatal("LicenceGranted accepted 256k bitrate")
 	}
-	if ConfirmDowngrade("", 128000) {
-		t.Fatal("ConfirmDowngrade accepted empty URI")
+	if LicenceGranted("", 128000) {
+		t.Fatal("LicenceGranted accepted empty URI")
 	}
 
 	// Double-403 on trackA restores 256k for other tracks while keeping trackA denied.
@@ -61,14 +61,14 @@ func TestHighQualityDowngradeStateMachine(t *testing.T) {
 	if !Downgrade(trackB, 256000) {
 		t.Fatal("Downgrade(trackB, 256000) = false, want true")
 	}
-	if !ConfirmDowngrade(trackB, 128000) {
-		t.Fatal("ConfirmDowngrade(trackB, 128000) = false, want true")
+	if !LicenceGranted(trackB, 128000) {
+		t.Fatal("LicenceGranted(trackB, 128000) = false, want true")
 	}
 	if UndoDowngrade(trackB) {
-		t.Fatal("UndoDowngrade succeeded after ConfirmDowngrade")
+		t.Fatal("UndoDowngrade succeeded after LicenceGranted")
 	}
 	if CancelDowngradeProbe("spotify:track:c") {
-		t.Fatal("CancelDowngradeProbe succeeded after ConfirmDowngrade")
+		t.Fatal("CancelDowngradeProbe succeeded after LicenceGranted")
 	}
 
 	// A late 256k refusal once already downgraded must not bump the epoch and
@@ -86,13 +86,32 @@ func TestHighQualityDowngradeStateMachine(t *testing.T) {
 	if !useHighQuality(trackA) || !useHighQuality(trackB) {
 		t.Fatal("SignOut did not reset high quality refusals")
 	}
-	if !Downgrade(trackA, 256000) || !ConfirmDowngrade(trackA, 128000) {
+	if !Downgrade(trackA, 256000) || !LicenceGranted(trackA, 128000) {
 		t.Fatal("failed to re-confirm downgrade")
 	}
 	SetIdentity(Identity{Token: "next"})
 	t.Cleanup(func() { SetIdentity(Identity{}) })
 	if !useHighQuality(trackA) || !useHighQuality(trackB) {
 		t.Fatal("SetIdentity did not reset high quality refusals")
+	}
+}
+
+// An account granted 256k once is Premium: a track refused it later plays at
+// 128k alone, rather than taking the rest of the session down with it.
+func TestHighQualityPremiumRefusalIsTheTracksAlone(t *testing.T) {
+	SetHighQuality(true)
+	t.Cleanup(func() { SetHighQuality(false) })
+
+	LicenceGranted("spotify:track:a", 256000)
+	if !Downgrade("spotify:track:b", 256000) {
+		t.Fatal("the refused track is not asked for again at 128k")
+	}
+	LicenceGranted("spotify:track:b", 128000)
+	if useHighQuality("spotify:track:b") {
+		t.Error("the refused track is asked for at 256k again")
+	}
+	if !useHighQuality("spotify:track:c") {
+		t.Error("one refusal keeps a Premium account at 128k")
 	}
 }
 
@@ -141,7 +160,7 @@ func TestHighQualityConcurrentAccess(t *testing.T) {
 				_ = HighQualityEpoch()
 				_ = useHighQuality(uri)
 				Downgrade(uri, 256000)
-				ConfirmDowngrade(uri, 128000)
+				LicenceGranted(uri, 128000)
 				UndoDowngrade(uri)
 				CancelDowngradeProbe("spotify:track:other")
 				if id == 0 {
