@@ -72,6 +72,10 @@ type Player struct {
 	NewVideo func() (*Web, error)
 	idle     *time.Timer
 	idleGen  int
+	// videoWait is how long Video's page is to stay, unused as it is now, 0
+	// while it is in use; videoGen counts those waits.
+	videoWait time.Duration
+	videoGen  int
 	// Leads, if set, returns how far the listener has the music video of
 	// a song run ahead of it, where they set it (VideoLead).
 	Leads func(id string) (time.Duration, bool)
@@ -1377,7 +1381,61 @@ func (p *Player) Levels() ([Bands]float32, bool) {
 	return lv, true
 }
 
+// videoSpare is how long the music videos' page stays once it shows none:
+// long enough for the video of the song after the next, not for the rest of
+// the time Vinyl runs, as it did, a browser of its own kept for one video.
+const videoSpare = time.Minute
+
+// updateVideo lets go of the music videos' page once it is not used for a
+// while: showing none, or one paused for as long as a song's page is kept.
+func (p *Player) updateVideo() {
+	wait := time.Duration(0)
+	switch {
+	case p.Video == nil || p.loading:
+	case !p.showsVideo:
+		wait = videoSpare
+	case !p.playing:
+		wait = 5 * time.Minute
+	}
+	if wait == p.videoWait {
+		return
+	}
+	p.videoWait = wait
+	p.videoGen++
+	if wait == 0 {
+		return
+	}
+	gen := p.videoGen
+	afterFunc(wait, func() {
+		p.post(func() { p.releaseVideo(gen) })
+	})
+}
+
+// releaseVideo closes the music videos' page, unless it has been used since
+// the wait gen began. A video paused in it goes on from there once played.
+func (p *Player) releaseVideo(gen int) {
+	if gen != p.videoGen || p.Video == nil {
+		return
+	}
+	if p.showsVideo {
+		p.pending = p.Position()
+		p.stop()
+		p.idleNative = true
+	}
+	p.closeVideo()
+	log.Print("player: released the music videos' page")
+	p.sync()
+}
+
+func (p *Player) closeVideo() {
+	if p.Video != nil {
+		p.Video.Close()
+		p.Video = nil
+	}
+}
+
 func (p *Player) updateIdle() {
+	p.updateVideo()
 	if p.isNativeAudio() && p.audioBackend() != nil {
 		// A native audio backend holds no WebView and its key session stays
 		// warm: keep it across a long pause rather than tearing it down.
@@ -1452,6 +1510,7 @@ func (p *Player) CloseWeb() {
 	p.loading = false // or play would wait on the load just dropped
 	p.stop()
 	p.closeAudioBackend()
+	p.closeVideo()
 }
 
 func (p *Player) stop() {

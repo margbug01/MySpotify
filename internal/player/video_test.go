@@ -260,3 +260,60 @@ func TestVideoNextLeavesTheTrackPlaying(t *testing.T) {
 		t.Fatalf("the next track: video %v, videos loaded %q", p.ShowsVideo(), videos())
 	}
 }
+
+// The music videos' page is let go a while after it last showed one, and made
+// again for the next: it stayed until Vinyl quit. Paused in it, a video goes
+// on from where it was.
+func TestVideoPageIsLetGo(t *testing.T) {
+	type wait struct {
+		after time.Duration
+		over  func()
+	}
+	old := afterFunc
+	var waits []wait
+	afterFunc = func(d time.Duration, fn func()) { waits = append(waits, wait{d, fn}) }
+	defer func() { afterFunc = old }()
+	ch, p, _ := videoPlayer(t, func(http.ResponseWriter, *http.Request) {})
+	over := func(after time.Duration) {
+		t.Helper()
+		if len(waits) == 0 || waits[len(waits)-1].after != after {
+			t.Fatalf("waits %v, want the last of %v", waits, after)
+		}
+		waits[len(waits)-1].over()
+		next(t, ch)
+	}
+
+	p.SetVideo(true)
+	until(t, ch, p.ShowsVideo)
+	page := p.Video
+	p.SetVideo(false)
+	p.SetVideo(true) // back to it before the wait is over
+	until(t, ch, p.ShowsVideo)
+	for _, w := range waits {
+		w.over()
+		next(t, ch)
+	}
+	if p.Video != page || !p.ShowsVideo() {
+		t.Fatal("a wait from before took the page of the video playing")
+	}
+
+	p.out.Seek(42 * time.Second)
+	p.out.Pause()
+	p.playing = false
+	p.sync()
+	over(5 * time.Minute)
+	if p.Video != nil || p.ShowsVideo() || p.Position() != 42*time.Second {
+		t.Fatalf("paused long: page kept %v, at %v", p.Video != nil, p.Position())
+	}
+	p.TogglePlay()
+	until(t, ch, p.ShowsVideo)
+	if p.Position() != 42*time.Second || !p.Playing() {
+		t.Fatalf("played on at %v, playing %v", p.Position(), p.Playing())
+	}
+
+	p.SetVideo(false)
+	over(videoSpare)
+	if p.Video != nil || !p.Playing() || p.out == nil {
+		t.Fatalf("song on: page kept %v, playing %v", p.Video != nil, p.Playing())
+	}
+}
