@@ -42,6 +42,10 @@ func Wake() {
 	})
 }
 
+// Clear stops what plays and empties the queue. The app calls it after
+// SignOut.
+func Clear() { loop.do(func() { pl.Clear() }) }
+
 // PrevTrack plays the track before this one, however far this one has
 // played, as flinging the cover back asks for.
 func PrevTrack() { loop.do(func() { pl.PrevTrack() }) }

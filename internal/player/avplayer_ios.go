@@ -16,3 +16,16 @@ func (b *AVPlayerBackend) Reachable() bool {
 	res.Body.Close()
 	return true
 }
+
+// Clear stops what plays and empties the queue, as the listener signs out:
+// the next one starts with nothing of theirs.
+func (p *Player) Clear() {
+	p.endRadio()
+	p.CloseWeb()
+	p.gen++
+	p.lyricsGen++
+	p.queue, p.order, p.at, p.track, p.media = nil, nil, -1, nil, nil
+	p.lyrics, p.lyricsLoaded, p.cover, p.err = nil, false, nil, ""
+	p.playing, p.waiting, p.pending = false, false, 0
+	p.sync()
+}
