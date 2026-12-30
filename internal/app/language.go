@@ -45,6 +45,7 @@ func (a *app) chooseLanguage(tag string) {
 // languageChanged rebuilds native menus and refreshes Spotify's headings.
 func (a *app) languageChanged() {
 	a.setMenu()
+	a.setJumpList()
 	a.dockSig = ""
 	a.traySig = ""
 	a.syncDockMenu()

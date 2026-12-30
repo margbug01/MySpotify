@@ -161,6 +161,7 @@ type app struct {
 	searching bool
 	searchErr string
 	searchBox ui.Handle
+	nextFocus bool // the search field takes the focus once the frame is built
 	sideOpen  bool // the sidebar shows over the page, too narrow for both
 
 	plFilter       string    // the playlist filter as typed in its field
@@ -243,6 +244,7 @@ type app struct {
 	upd         updates         // a newer version, looked for and installed
 
 	restored     bool   // playback picked up where it was left
+	playRestored bool   // it plays once picked up, as the jump list asked
 	accountGen   int    // signed in or out how many times: a sign-in asked before is no one's
 	savedSession string // the session as last kept
 	sessionDue   bool   // a save of the session is due
@@ -515,8 +517,10 @@ func Run() error {
 		a.tickProgress()
 		a.upd = myGoUpdates(a.post)
 		a.setMenu()
+		a.setJumpList()
 		mygo.App.OnLocaleChanged(func(string) { a.languageChanged() })
 		a.boot()
+		a.startTask()
 		if shotHook == nil {
 			a.watchUpdates()
 		}
@@ -571,7 +575,7 @@ func Run() error {
 	})
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnActivate(func(bool) { a.showMain() })
-	mygo.App.OnSecondInstance(func([]string, string) { a.showMain() })
+	mygo.App.OnSecondInstance(func(args []string, _ string) { a.runTask(args) })
 	defer qtweb.Shutdown()
 	return mygo.App.Run()
 }

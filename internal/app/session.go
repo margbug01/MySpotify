@@ -89,6 +89,8 @@ func (a *app) restoreSession() {
 		return
 	}
 	a.restored = true
+	play := a.playRestored
+	a.playRestored = false
 	// Something plays already: the listener chose it while the app could
 	// not sign in, and it stays.
 	if a.pl.Current() != nil {
@@ -113,6 +115,9 @@ func (a *app) restoreSession() {
 	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed())
+	}
+	if play && a.pl.Current() != nil {
+		a.pl.TogglePlay()
 	}
 }
 
