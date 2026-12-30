@@ -335,7 +335,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
                         Column(Modifier.weight(0.9f).fillMaxHeight()) {
                             BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
-                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = t }
+                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                             error()
                             Spacer(Modifier.height(12.dp))
                             AppleSeeker(p)
@@ -369,7 +369,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                             accent = vc.accentOnDarkBackdrop,
                             onTapCover = { view = NowPlayingView.Cover },
                             onTapArtist = openArtist,
-                            onMenu = { app.menu = t },
+                            onMenu = { app.menu = TrackActions(t) },
                             animatedVisibilityScope = animatedVisibilityScope,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -379,7 +379,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     when (view) {
                         NowPlayingView.Cover -> {
                             BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
-                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = t }
+                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                         }
 
                         NowPlayingView.Lyrics -> {

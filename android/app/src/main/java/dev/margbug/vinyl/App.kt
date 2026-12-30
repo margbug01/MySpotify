@@ -109,7 +109,8 @@ class AppState {
     var signingIn by mutableStateOf(false)
     var nowPlaying by mutableStateOf(false)
     var settings by mutableStateOf(false)
-    var menu by mutableStateOf<Track?>(null)
+    var menu by mutableStateOf<TrackActions?>(null)
+    var edit by mutableStateOf<PlaylistEdit?>(null)
     var addTo by mutableStateOf<Track?>(null)
 
     // The page on screen, null for a tab's own.
@@ -133,6 +134,12 @@ class AppState {
         if (current == p) return
         forward.clear()
         stacks.getValue(tab).add(p)
+    }
+
+    fun forgetPlaylist(uri: String) {
+        val page = Page.Tracks(uri)
+        stacks.values.forEach { it.removeAll { it == page } }
+        forward.removeAll { it == page }
     }
 
     fun goForward() {
@@ -345,6 +352,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                 if (app.signingIn) SignIn()
                 app.menu?.let { TrackMenu(it) }
                 app.addTo?.let { AddToPlaylist(it) }
+                app.edit?.let { PlaylistDialog(it) }
             }
         }
     }

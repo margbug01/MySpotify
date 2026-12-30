@@ -214,6 +214,29 @@ object Vinyl : Host {
         Pages.drop(libraryKey())
     }
 
+    // A menu is dismissed as soon as the listener chooses an action. Its
+    // coroutine scope would be cancelled before the answer could be shown.
+    fun runAction(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: Exception) {
+                Toast.makeText(app, e.userMessage(), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun playlistChanged(uri: String) {
+        Pages.drop("tracks:$uri")
+        Pages.drop(libraryKey())
+    }
+
+    suspend fun addSong(list: Playlist, t: Track) {
+        io { Mobile.addToPlaylist(list.uri, t.id) }
+        playlistChanged(list.uri)
+        Toast.makeText(app, "已添加到「${list.name}」", Toast.LENGTH_SHORT).show()
+    }
+
     fun libraryKey() = "library:${profile?.userId}"
 
     fun playNext(t: Track) {

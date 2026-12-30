@@ -276,6 +276,7 @@ fun TrackRow(
     number: Int? = null,
     showCover: Boolean = true,
     showDivider: Boolean = true,
+    playlist: String? = null,
     onPlay: () -> Unit,
 ) {
     val app = LocalApp.current
@@ -293,7 +294,7 @@ fun TrackRow(
                     onClick = onPlay,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        app.menu = t
+                        app.menu = TrackActions(t, playlist)
                     },
                 )
                 .padding(start = VinylDimens.ScreenHorizontal, end = 8.dp, top = 9.dp, bottom = 9.dp),
@@ -349,7 +350,7 @@ fun TrackRow(
                 )
             }
             IconButton(
-                onClick = { app.menu = t },
+                onClick = { app.menu = TrackActions(t, playlist) },
                 modifier = Modifier.size(38.dp),
             ) {
                 Icon(Icons.Rounded.MoreHoriz, "更多", tint = vc.textSecondary, modifier = Modifier.size(20.dp))

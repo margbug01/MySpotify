@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
@@ -142,7 +143,7 @@ fun Sidebar(modifier: Modifier = Modifier) {
             item {
                 NavRow(Icons.Rounded.Home, "为你推荐", atHome) { if (!atHome) app.open(Page.Home) else app.drawer = false }
             }
-            item {
+            if (daily.isNotEmpty() || Vinyl.profile == null) item {
                 val page = Page.Tracks(daily)
                 NavRow(Icons.Rounded.CalendarToday, "每日推荐", daily.isNotEmpty() && current == page) {
                     if (daily.isNotEmpty()) app.open(page) else if (Vinyl.profile == null) app.signingIn = true
@@ -151,6 +152,10 @@ fun Sidebar(modifier: Modifier = Modifier) {
             item { NavRow(Icons.Rounded.BarChart, "排行榜", current == Page.Charts) { app.open(Page.Charts) } }
             item { NavRow(Icons.Rounded.GridView, "浏览", current == Page.Browse) { app.open(Page.Browse) } }
             item { NavRow(Icons.Rounded.History, "最近播放", current == Page.Recent) { app.open(Page.Recent) } }
+            if (Vinyl.profile != null) {
+                item { NavRow(Icons.Rounded.LibraryMusic, "音乐库", app.tab == Tab.Library && current == null) { app.select(Tab.Library) } }
+                item { NewPlaylistButton() }
+            }
             if (lib != null) {
                 covers("我的歌单", lib.made.distinctBy { it.uri })
                 covers("我的收藏", lib.saved.distinctBy { it.uri })

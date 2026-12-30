@@ -54,6 +54,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
@@ -519,6 +521,7 @@ fun LibraryPage() {
                     // Apple-Music-style category navigation rows
                     item(key = "categories") {
                         Column(Modifier.fillMaxWidth()) {
+                            NewPlaylistButton()
                             LibraryEntryRow(Icons.AutoMirrored.Rounded.QueueMusic, "歌单", "$playlistCount") {
                                 app.open(Page.LibraryCategory(LibraryKind.Playlists))
                             }
@@ -679,6 +682,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
                         }
                     }
                     if (kind == LibraryKind.Playlists) {
+                        item(key = "create") { NewPlaylistButton() }
                         item(key = LIKED) {
                             ListRow("喜欢的歌曲", "歌单 · ${Vinyl.liked.size} 首", "", liked = true) { app.open(Page.Tracks(LIKED)) }
                         }
@@ -773,6 +777,7 @@ fun TracksPage(uri: String) {
     val p = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
+    val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
     val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
     val beside = isTwoPane()
     val desk = LocalShell.current != Shell.Phone
@@ -795,6 +800,7 @@ fun TracksPage(uri: String) {
                         number = i + 1,
                         showCover = !album,
                         showDivider = i < list.tracks.lastIndex,
+                        playlist = if (mine) uri else null,
                     ) { app.play(list.tracks, i) }
                 }
             }
@@ -864,7 +870,12 @@ fun TracksPage(uri: String) {
             actions = {
                 val list = p
                 val savable = list != null && uri != LIKED && Vinyl.profile != null && list.owner != Vinyl.profile?.userId
-                if (savable) {
+                if (mine && list != null) {
+                    CircleChromeButton(icon = Icons.Rounded.Edit, description = "重命名歌单",
+                        onClick = { app.edit = PlaylistEdit.Rename(list) })
+                    CircleChromeButton(icon = Icons.Rounded.DeleteOutline, description = "删除歌单",
+                        onClick = { app.edit = PlaylistEdit.Delete(list) })
+                } else if (savable) {
                     val on = uri in Vinyl.saved
                     CircleChromeButton(
                         icon = if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
