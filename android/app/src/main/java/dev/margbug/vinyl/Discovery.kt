@@ -363,6 +363,15 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
                         Text(title, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
                     }
                 }
+                if (cat.shelves.all { it.lists.isEmpty() && it.tiles.isEmpty() }) {
+                    item(key = "empty") {
+                        if (uri == MADE_FOR_YOU_URI && Vinyl.profile == null) {
+                            SignInPrompt("看到为你打造的推荐")
+                        } else {
+                            Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                        }
+                    }
+                }
                 cat.shelves.forEachIndexed { idx, shelf ->
                     if (shelf.lists.isNotEmpty()) {
                         if (shelf.title.isNotEmpty()) {
@@ -448,6 +457,11 @@ fun HomeSectionPage(uri: String, title: String) {
                             .padding(top = 60.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 10.dp),
                     ) {
                         Text(title, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
+                    }
+                }
+                if (itemsList.isEmpty()) {
+                    item(key = "empty") {
+                        Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
                     }
                 }
                 val rows = itemsList.chunked(across)
