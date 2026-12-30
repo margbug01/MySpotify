@@ -1,4 +1,4 @@
-// Package mobile is what the Android app calls, through gomobile: Spotify's
+// Package mobile is what the phone apps call, through gomobile: Spotify's
 // catalogue, the listener's sign-in and playback, as the desktop app has
 // them, with the app's own views instead of MyGo's. What crosses over is
 // strings: JSON for what has a shape. The calls that ask Spotify block on
@@ -58,7 +58,10 @@ func Start(dataDir, cache string, h Host) {
 			}
 			return w, err
 		}
-		pl.Changed = func() { h.Changed(state()) }
+		pl.Changed = func() {
+			keepSession()
+			h.Changed(state())
+		}
 	})
 }
 
@@ -191,7 +194,11 @@ func SignOut() {
 	os.Remove(profileFile())
 	setMe("")
 	spotify.SignOut()
-	loop.do(func() { pl.CloseWeb() })
+	loop.do(func() {
+		pl.CloseWeb()
+		os.Remove(sessionFile())
+		sessionTrack = ""
+	})
 }
 
 // asJSON is v as JSON, or err.

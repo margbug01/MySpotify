@@ -129,6 +129,7 @@ type playback struct {
 	Err      string         `json:"error"`
 	Shuffle  bool           `json:"shuffle"`
 	Repeat   int            `json:"repeat"` // 0 off, 1 the queue, 2 the track
+	Rate     float64        `json:"rate"`   // the speed a podcast plays at
 	Radio    string         `json:"radio"`  // the name of the radio playing, "" for none
 	At       int            `json:"at"`     // where in the play order the track is
 	Count    int            `json:"count"`
@@ -156,6 +157,7 @@ func state() string {
 		Err:      pl.Err(),
 		Shuffle:  pl.Shuffle(),
 		Repeat:   int(pl.Repeat()),
+		Rate:     pl.Rate(),
 		Radio:    radio,
 		At:       at,
 		Count:    len(order),
