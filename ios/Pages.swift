@@ -315,8 +315,13 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
     override func fetch() async throws -> [Block] {
         let query = query
         guard !query.isEmpty else {
-            let all: [Category] = try await Vinyl.shared.page("categories") { try await ask(MobileCategories) }
-            return [.categories("浏览全部", [Category(uri: chartsURI, name: "排行榜", color: "#8D67AB")] + all)]
+            var all: [Category] = try await Vinyl.shared.page("categories") { try await ask(MobileCategories) }
+            // Spotify's own tile for the charts leads to the app's page of them.
+            guard let i = all.firstIndex(where: { $0.name == "排行榜" }) else {
+                return [.categories("浏览全部", [Category(uri: chartsURI, name: "排行榜", color: "#8D67AB")] + all)]
+            }
+            all[i].uri = chartsURI
+            return [.categories("浏览全部", all)]
         }
         let found: Found = try await Vinyl.shared.page("search:" + query) { try await ask { MobileSearch(query, $0) } }
         let blocks: [Block] = [
@@ -342,6 +347,8 @@ final class ListPage: Feed {
         default: nil
         }
         navigationController?.navigationBar.prefersLargeTitles = true
+        // Played since, there is more to see.
+        if route == .recent { forget() }
         navigationItem.largeTitleDisplayMode = .always
         super.viewDidLoad()
         if wide, navigationController?.viewControllers.first === self { navigationItem.rightBarButtonItem = UIBarButtonItem(customView: AccountButton()) }
@@ -607,7 +614,7 @@ final class Album: Feed {
     /// The page of a playlist deleted closes; the first of a pad's makes way for home.
     private func leave() {
         guard let nav = navigationController else { return }
-        if nav.viewControllers.first === self { nav.setViewControllers([page(.home, wide: wide)], animated: true) } else { nav.popViewController(animated: true) }
+        if nav.viewControllers.first === self { Root.current?.desk.start(.home) } else { nav.popViewController(animated: true) }
     }
 
     override func playbackChanged() { super.playbackChanged(); sync() }

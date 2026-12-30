@@ -107,7 +107,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
     /// Whether a change of the library changes the page.
     var showsLibrary: Bool { false }
     var refreshes: Bool { true }
-    func open(_ route: Route) { navigationController?.pushViewController(page(route, wide: wide), animated: true) }
+    func open(_ route: Route) { Root.current?.open(route) }
     func open(_ item: Item) {
         if let e = item.episode { Vinyl.shared.play([e], at: 0) } else { open(.item(item)) }
     }

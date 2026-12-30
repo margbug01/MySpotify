@@ -146,7 +146,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     func signOut() {
         profile = nil
         liked = []
-        tell { MobileSignOut() }
+        tell { MobileSignOut(); MobileClear() }
         entered()
     }
 
@@ -222,7 +222,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
 
     /// The listener's own playlists, which songs can be added to.
     var ownLists: [Playlist] {
-        (library?.lists ?? []).filter { kind(of: $0.uri) == "playlist" && ($0.owner.isEmpty || $0.owner == profile?.userId) }
+        (library?.made ?? []).filter { kind(of: $0.uri) == "playlist" && ($0.owner.isEmpty || $0.owner == profile?.userId) }
     }
 
     /// Changes the library shown as Spotify just was asked to: its own list lags behind a moment.
@@ -396,6 +396,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
 
     #if DEBUG
     func mock(profile: Profile, library: LibraryLists, liked: Set<String>) {
+        for list in library.made { pages["list:" + list.uri] = list }
         mocked = true
         restoring = false
         self.profile = profile

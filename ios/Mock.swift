@@ -19,7 +19,7 @@ import UIKit
         vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(), liked: [])
         Task {
             guard let p: Playlist = try? await ask({ MobileDetail(album, $0) }), let charts: [Playlist] = try? await ask(MobileCharts) else { return }
-            let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks)
+            let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks.map { var t = $0; t.uid = "u" + t.id; return t })
             let saved = [Playlist(uri: p.uri, name: p.name, cover: p.cover, artists: p.artists)] + charts
             let artists = p.artists.map { ArtistCard(uri: $0.uri, name: $0.name) }
             vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(made: [mine], saved: saved, artists: artists), liked: [p.tracks[3].id])
@@ -31,9 +31,18 @@ import UIKit
         }
     }
 
+    private static var resized = false
     static func open(_ root: Root) {
         root.view.window?.overrideUserInterfaceStyle = args.object(forKey: "dark") == nil ? .unspecified : args.bool(forKey: "dark") ? .dark : .light
         let screen = args.string(forKey: "screen") ?? "home"
+        // `-width 400`: the window narrows to that after ten seconds, and is whole again after twenty.
+        let width = CGFloat(args.double(forKey: "width"))
+        if width > 0, !resized, let window = root.view.window {
+            resized = true
+            let whole = window.frame
+            after(10) { window.frame.size.width = width }
+            after(20) { window.frame = whole }
+        }
         // Once the window has its width, and what is made up is there.
         after(args.bool(forKey: "mock") && Vinyl.shared.track == nil ? 0.5 : 1) {
             if args.bool(forKey: "mock"), Vinyl.shared.track == nil { return open(root) }
@@ -49,6 +58,7 @@ import UIKit
                     }
                 }
             case "album": go(.item(Item(uri: album, name: "", cover: "")))
+            case "mine": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
             case "artist": go(.item(Item(uri: "spotify:artist:4tZwfgrHOc3mvqYlEYSvVi", name: "", cover: "")))
             case "show": go(.item(Item(uri: "spotify:show:2MAi0BvDc6GTFvKFPXnkCL", name: "", cover: "")))
             case "play":

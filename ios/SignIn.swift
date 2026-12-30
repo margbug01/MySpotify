@@ -33,15 +33,15 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
         if #available(iOS 17.0, *), let proxy = SignIn.proxy { config.websiteDataStore.proxyConfigurations = [proxy] }
         // As Safari names itself: Google turns away a sign-in from a web view that does not.
         config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
-        web = WKWebView(frame: view.bounds, configuration: config)
+        web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.allowsBackForwardNavigationGestures = true
-        view.addSubview(web)
-        for v in [bar, spinner, problem] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [web, bar, spinner, problem] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         bar.progressTintColor = accent
         NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),

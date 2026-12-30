@@ -47,8 +47,6 @@ final class Desk: UIViewController {
         dock.contentView.addSubview(mini)
         dock.translatesAutoresizingMaskIntoConstraints = false
         pages.view.addSubview(dock)
-        // Room to scroll the last row out from under the mini player.
-        pages.additionalSafeAreaInsets.bottom = 72
         let area = pages.view.safeAreaLayoutGuide
         let fill = dock.widthAnchor.constraint(equalTo: area.widthAnchor, constant: -40)
         fill.priority = .defaultHigh
@@ -73,9 +71,16 @@ final class Desk: UIViewController {
 
     // MARK: Pages
 
+    private func made(_ route: Route) -> UIViewController {
+        let made = page(route, wide: true)
+        // Room to scroll the last row out from under the mini player.
+        made.additionalSafeAreaInsets.bottom = 72
+        return made
+    }
+
     /// A page picked in the side bar replaces what was there.
-    private func start(_ route: Route) {
-        pages.setViewControllers([page(route, wide: true)], animated: false)
+    func start(_ route: Route) {
+        pages.setViewControllers([made(route)], animated: false)
         side.mark(route)
         if tiled == false { split.hide(.primary) }
     }
@@ -84,7 +89,7 @@ final class Desk: UIViewController {
     func go(_ new: Route) {
         loadViewIfNeeded()
         guard new != route else { return }
-        pages.pushViewController(page(new, wide: true), animated: true)
+        pages.pushViewController(made(new), animated: true)
     }
 
     /// What the phone's tabs showed, when the window widens.

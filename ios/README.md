@@ -1,32 +1,54 @@
-# MySpotify for iOS and iPadOS: design prototype
+# MySpotify for iOS and iPadOS
 
-UIKit screens and their motion, for settling the design before the app is built. The data is made up: nothing plays and nothing goes to Spotify. The lyrics are placeholder lines, not any song's words.
+A Spotify client for iPhone and iPad, from iOS 16. The screens are UIKit; Spotify's catalogue, the sign-in and the player are the desktop app's, in Go (`mobile/`), bound with gomobile. Songs play in `AVPlayer` with FairPlay keys (`internal/player/avplayer_*.go`), as on macOS, with no web view.
 
-```sh
-./shoot.sh    # build, run in the simulator, save a PNG of each screen to shots/
-./record.sh   # record the motion (needs AXe for the touches, and ffmpeg)
-```
+## Build
 
-It builds for iOS 16 and later. From iOS 26 the folding bottom bar is the system's (`UITabBarController`); before that it is `FloatingBar` in `Bar.swift`.
-
-## iPad
-
-A window at least 600pt wide and 500pt tall gets the pad's layout; anything smaller gets the phone's, tabs and all. It is made of the system's own pieces (`Pad.swift`), so from iOS 26 the side bar, the bar buttons and the search field are Liquid Glass without any drawing of ours.
-
-- A `UISplitViewController`: the side bar stays beside the page from 1000pt, and slides over it below that. It holds home, search, recently played, albums, artists and the playlists.
-- The system's navigation bar and back button. A page's large title, search with `UISearchController`, the account button on the pages the side bar leads to.
-- The phone's mini player, floating on glass at the foot of the page. The player grows out of it.
-- An album or playlist held sideways keeps its cover and buttons on the left while the tracks scroll. Its buttons are icons alone, on the phone too: keep, play, shuffle.
+Needs Xcode, [xcodegen](https://github.com/yonaskolb/XcodeGen) and [gomobile](https://pkg.go.dev/golang.org/x/mobile/cmd/gomobile) (on `PATH` or in `~/go/bin`).
 
 ```sh
-DEV='iPad Pro 11-inch (M5)' OUT=shots-ipad SCREENS='home search results album liked artist drawer' ./shoot.sh
-# turn the simulator, then run it again
-xcrun devicectl device orientation set --device <udid> landscapeLeft
+TEAM=<team id> ./build.sh   # build/Mobile.xcframework and MySpotify.xcodeproj; then run it from Xcode
+./build.sh project          # the project alone, after adding a Swift file
+./build.sh sim              # and the app for the simulator
+./build.sh device           # and the app for a phone, unsigned
 ```
 
-Not verified yet:
+`TEAM` is the Apple developer team that signs it; without it, choose one in Xcode. The framework, the project and what they build are not kept in git. Run `build.sh` again after a change to the Go code.
 
-- It has only run on the iOS 27 simulator, on an iPhone 17 and 11-inch iPad Pros. The pre-26 bar was tried there by launching with `-legacy 1`, not on iOS 16 itself.
-- The iPad layout has not run on a real iPad, or in the simulator at the sizes of the mini and the 13-inch.
-- Pinyin typed into the pad's search field searches once it is committed.
-- Playback. The app is meant to decrypt FairPlay in a `WKWebView`, as the macOS app does; whether that keeps playing, and moves to the next song, with the screen locked needs testing on a phone first.
+## What is where
+
+| File | |
+| --- | --- |
+| `App.swift` | The start, the window |
+| `Vinyl.swift` | The Go side: what plays, who is signed in, the library, and every call to Go |
+| `Audio.swift` | The audio session, the lock screen, calls, headphones, the time between songs in the background |
+| `Model.swift` | Go's JSON |
+| `Feed.swift`, `Pages.swift` | The pages, on the phone and the pad: one collection view of blocks |
+| `Player.swift` | The full player, its queue and lyrics; `Root`, which holds the layouts under it |
+| `Bar.swift` | The phone's tabs. From iOS 26 the folding bar is the system's; before, `FloatingBar` |
+| `Pad.swift` | The pad's split view and side bar |
+| `Menus.swift`, `Settings.swift`, `SignIn.swift`, `Covers.swift` | What they say |
+| `Mock.swift` | Debug builds only: opens a screen, or makes up a listener, for looking at it |
+
+A window at least 600pt wide and 500pt tall gets the pad's layout; anything smaller gets the phone's.
+
+## The simulator
+
+It has no FairPlay, so songs do not play there. Browsing works, signed out too. To look at the screens that need a listener, launch with made-up state:
+
+```sh
+./shoot.sh                                                  # home, search, an album... into shots/
+MOCK=1 SCREENS='playing lyrics queue library mine' ./shoot.sh
+MOCK=1 DEV='iPad Pro 11-inch (M5)' OUT=shots-ipad ./shoot.sh
+```
+
+## When something does not play
+
+The log is `Library/Application Support/Vinyl/vinyl.log` in the app, and 设置 › 导出日志 shares it. For each song, in order:
+
+1. `app: playback: spotify:track:… loading=true`: the song was asked for.
+2. `player: avplayer track N key request`: AVPlayer has the playlist and wants its key. Without this line, the local server or the playlist is at fault.
+3. `licence granted`, then `content key request succeeded`; or `licence failed: status=…`, `SPC error`, `certificate error`.
+4. `playback error: …`: AVPlayer gave the song up, with its reason.
+
+`app: background: …` lines say when the app left the screen, and when it held on for the next song. `audio:` lines are the session, calls and headphones.
