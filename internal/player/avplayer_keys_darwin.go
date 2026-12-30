@@ -275,6 +275,12 @@ func (b *AVPlayerBackend) handleContentKeyRequest(req objc.ID) {
 	if o.ctx.Err() != nil {
 		return
 	}
+	// Turned down, macOS 26 asks once more at once, which would spend another
+	// licence request on a track that has failed already.
+	if msg, _, _ := o.Fault(); msg != "" {
+		avRejectKeyRequest(req, "the track failed already")
+		return
+	}
 	ctx, cancel := context.WithTimeout(o.ctx, licenseBudget)
 	defer cancel()
 

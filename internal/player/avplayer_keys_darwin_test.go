@@ -263,6 +263,7 @@ func TestAVKeyExchangeFaultStatusesOffline(t *testing.T) {
 				t.Fatalf("OnEnd fired %d times, want exactly 1", got)
 			}
 			_, exCalls, _, _, _, _ := tc.fake.snapshot()
+			// macOS 26 asks for the key again once turned down.
 			if exCalls != tc.wantExCall {
 				t.Fatalf("Exchange called %d times, want %d", exCalls, tc.wantExCall)
 			}
