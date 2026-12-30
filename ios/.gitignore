@@ -1,3 +1,4 @@
-*.mp4
-*.png
+build/
+MySpotify.xcodeproj/
 shots/
+*.mp4

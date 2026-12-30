@@ -8,7 +8,13 @@ final class Tabs: UITabBarController {
     private(set) var pages: [UINavigationController] = []
     // `-legacy 1` shows the pre-26 bar on a newer system.
     private var system: Bool {
-        if #available(iOS 26.0, *) { return !UserDefaults.standard.bool(forKey: "legacy") }
+        if #available(iOS 26.0, *) {
+            #if DEBUG
+            return !UserDefaults.standard.bool(forKey: "legacy")
+            #else
+            return true
+            #endif
+        }
         return false
     }
 
@@ -35,6 +41,8 @@ final class Tabs: UITabBarController {
     }
 
     func select(_ i: Int) {
+        // The tab shown, tapped again, goes back to its own page.
+        if selectedIndex == i, floating != nil { pages[i].popToRootViewController(animated: true) }
         selectedIndex = i
         floating?.selected = i
         floating?.collapsed = false

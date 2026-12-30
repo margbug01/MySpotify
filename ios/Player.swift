@@ -1,13 +1,7 @@
 // The player: it grows out of the mini player, follows the finger back into it, and switches
 // between cover, lyrics and queue with the one cover flying between its two places.
+import AVKit
 import UIKit
-
-let queue: [Song] = [
-    playing,
-    Song(title: "淘汰", artist: "陳奕迅", cover: "admit", time: "4:44"),
-    Song(title: "十年", artist: "陳奕迅", cover: "stranger", time: "3:25"),
-    Song(title: "愛情轉移", artist: "陳奕迅", cover: "canto", time: "4:18"),
-]
 
 private func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 private func mix(_ a: CGRect, _ b: CGRect, _ t: CGFloat) -> CGRect {
@@ -25,11 +19,18 @@ extension UIView {
     }
 }
 
+/// A layout with a mini player, out of which the player grows.
+protocol HasMini { var mini: MiniPlayer { get } }
+extension Tabs: HasMini {}
+extension Desk: HasMini {}
+
 /// Holds the phone's tabs and the pad's desk, one of them showing, and the player over both.
 final class Root: UIViewController {
     let tabs: Tabs
     let player = Player()
-    private(set) lazy var desk = Desk(player)
+    /// The one on screen, for what opens a page from over it.
+    private(set) static weak var current: Root?
+    private(set) lazy var desk = Desk()
     /// What sinks back under the player.
     let shell = UIView()
     private let dim = UIView()
@@ -40,7 +41,7 @@ final class Root: UIViewController {
     var playerShown = false { didSet { setNeedsStatusBarAppearanceUpdate() } }
     override var preferredStatusBarStyle: UIStatusBarStyle { playerShown ? .lightContent : .default }
 
-    init(_ tabs: Tabs) { self.tabs = tabs; super.init(nibName: nil, bundle: nil) }
+    init(_ tabs: Tabs) { self.tabs = tabs; super.init(nibName: nil, bundle: nil); Root.current = self }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
@@ -51,17 +52,12 @@ final class Root: UIViewController {
         dim.isUserInteractionEnabled = false
         shell.layer.cornerCurve = .continuous
         view.addSubview(shell)
-        for child in [tabs, desk] as [UIViewController] {
-            addChild(child)
-            shell.addSubview(child.view)
-            child.didMove(toParent: self)
-        }
+        take(tabs)
         // A narrow window on a pad is a phone, tab bar at the bottom and all.
         if UIDevice.current.userInterfaceIdiom == .pad {
             if #available(iOS 17.0, *) { tabs.traitOverrides.horizontalSizeClass = .compact }
             else { setOverrideTraitCollection(UITraitCollection(horizontalSizeClass: .compact), forChild: tabs) }
         }
-        desk.view.isHidden = true
         addChild(player)
         player.view.frame = view.bounds
         player.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -72,12 +68,27 @@ final class Root: UIViewController {
         dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         player.view.isHidden = true
         player.root = self
-        for mini in [tabs.mini, desk.mini] {
-            mini.open = { [weak self] in self?.player.show() }
-            mini.toggle = { [weak self] in self?.player.togglePlay() }
-            mini.forward = { [weak self] in self?.player.skip(1) }
-        }
         player.start()
+    }
+
+    private func take(_ child: UIViewController & HasMini) {
+        addChild(child)
+        shell.addSubview(child.view)
+        child.didMove(toParent: self)
+        child.mini.open = { [weak self] in self?.player.show() }
+    }
+
+    /// The mini player on screen.
+    var mini: MiniPlayer { wide ? desk.mini : tabs.mini }
+
+    /// Opens a page over the one showing, from the player or a menu.
+    func open(_ route: Route) {
+        if playerShown { player.close() }
+        if wide { desk.go(route) } else {
+            let nav = tabs.pages[tabs.selectedIndex]
+            guard (nav.topViewController as? Feed)?.route != route else { return }
+            nav.pushViewController(page(route, wide: false), animated: true)
+        }
     }
 
     // The window's size picks the layout, whatever the device: it changes with rotation and split screen.
@@ -88,18 +99,20 @@ final class Root: UIViewController {
         shell.bounds = view.bounds
         shell.center = CGPoint(x: size.width / 2, y: size.height / 2)
         tabs.view.frame = view.bounds
-        desk.view.frame = view.bounds
         let now = size.width >= 600 && size.height >= 500
         if now != wide {
             wide = now
             if now {
+                // The pad's layout is made the first time a window is wide enough for it.
+                if desk.parent == nil { take(desk) }
                 if phonePage != handed { desk.show(phonePage) }
             } else {
                 handToPhone(desk.route)
             }
             tabs.view.isHidden = wide
-            desk.view.isHidden = !wide
+            if desk.parent != nil { desk.view.isHidden = !wide }
         }
+        if wide { desk.view.frame = view.bounds }
         // In a narrow window the window controls sit on the pages' own titles.
         tabs.additionalSafeAreaInsets.top = wide ? 0 : view.windowControls
     }
@@ -107,24 +120,17 @@ final class Root: UIViewController {
     /// The page the phone's tabs show, as the desk knows it.
     private var phonePage: Route {
         let i = tabs.selectedIndex
-        guard tabs.pages.indices.contains(i) else { return .home }
-        if let page = tabs.pages[i].topViewController as? Album { return .item(page.item) }
-        return [Route.home, .recent, .search][i]
+        guard tabs.pages.indices.contains(i), let route = (tabs.pages[i].topViewController as? Feed)?.route else { return .home }
+        return route == .library ? .recent : route
     }
 
-    /// Opens on the phone what the desk showed, as near as its three tabs have it.
+    /// Opens on the phone what the desk showed, in the tab it belongs to.
     private func handToPhone(_ route: Route) {
-        func select(_ i: Int, _ item: Item? = nil) {
-            let nav = tabs.pages[i]
-            nav.setViewControllers([nav.viewControllers[0]] + (item.map { [Album($0)] } ?? []), animated: false)
-            tabs.select(i)
-        }
-        switch route {
-        case .home: select(0)
-        case .recent, .list: select(1)
-        case .search: select(2)
-        case .item(let item): select(1, item)
-        }
+        let i = switch route { case .home: 0; case .search, .charts, .category: 2; case .section: 0; default: 1 }
+        let nav = tabs.pages[i]
+        let own = route == .home || route == .search
+        nav.setViewControllers([nav.viewControllers[0]] + (own ? [] : [page(route, wide: false)]), animated: false)
+        tabs.select(i)
         handed = phonePage
     }
 
@@ -151,25 +157,28 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private var upright: [NSLayoutConstraint] = [], sideways: [NSLayoutConstraint] = []
     private var grabTop: NSLayoutConstraint!, controlsBottom: NSLayoutConstraint!, cap: NSLayoutConstraint!
     private var laid = CGSize.zero
-    private(set) var isPlaying = true
-    private(set) var shuffle = true
-    private var liked = true, repeating = false
-    private var index = 0
+    private var vinyl: Vinyl { .shared }
+    private var isPlaying: Bool { vinyl.isPlaying }
+    /// The song on screen, and which way the next one comes in: asked for back, from the left.
+    private var shownSong = "", step = 1
+    private var stepGone: DispatchWorkItem?
+    private var wasPlaying = false
     private var progress: CGFloat = 0
     private var miniFrame = CGRect.zero, miniArtFrame = CGRect.zero, miniRadius: CGFloat = 0
-    private var clock: Timer?
+    private var ticker: Timer?, ticks = 0
 
     private let card = UIView(), content = UIView()
-    private let art = UIImageView(), artShadow = UIView(), back = UIImageView()
+    private let art = CoverView(frame: .zero), artShadow = UIView(), back = CoverView(frame: .zero)
     private let bigSlot = UIView(), smallSlot = UIView()
     private let names = [UILabel(), UILabel()], smallNames = [UILabel(), UILabel()]
     private var nameRow = UIStackView(), headerRow = UIStackView()
-    private let lyrics = Lyrics()
+    private let lyrics = LyricsView()
     private let queuePane = UIView()
-    private let queueRows = stack(.vertical, 2, [])
+    private let queueList = QueueList()
     private let slider = UISlider()
     private let elapsed = label("", 12, .medium, UIColor(white: 1, alpha: 0.6)), left = label("", 12, .medium, UIColor(white: 1, alpha: 0.6))
-    private let playIcon = symbol("pause.fill", 44, .white)
+    private let playIcon = symbol("play.fill", 44, .white)
+    private let speed = UIButton(configuration: .plain())
     private var toggles: [String: Toggle] = [:]
     private var hearts: [Toggle] = []
     private var controlsView = UIView()
@@ -199,11 +208,11 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
     private var built = false
-    private var seconds: CGFloat = 76
 
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark
+        view.accessibilityViewIsModal = true
     }
 
     // MARK: Building
@@ -229,28 +238,42 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             return stack(.vertical, 2, labels)
         }
         let heart = { [self] () -> Toggle in
-            let t = Toggle("heart.fill", 22, off: "heart", on: liked, dot: false)
+            let t = Toggle("heart.fill", 22, off: "heart", dot: false)
+            t.accessibilityLabel = "喜欢"
             t.tap = { [weak self] in self?.like() }
             hearts.append(t)
             return t
         }
-        nameRow = stack(.horizontal, 10, [nameColumn(names, 23, 19), heart(), icon("ellipsis", 20, .white)], align: .center)
+        func more(_ pt: CGFloat) -> UIButton {
+            let b = icon("ellipsis", pt, .white)
+            b.accessibilityLabel = "更多"
+            b.addAction(UIAction { _ in if let t = Vinyl.shared.track { TrackMenu.show(t) } }, for: .touchUpInside)
+            return b
+        }
+        for l in names + smallNames { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        nameRow = stack(.horizontal, 10, [nameColumn(names, 23, 19), heart(), more(20)], align: .center)
         fix(smallSlot, 52, 52)
-        headerRow = stack(.horizontal, 12, [smallSlot, nameColumn(smallNames, 17, 14), heart(), icon("ellipsis", 18, .white)], align: .center)
+        headerRow = stack(.horizontal, 12, [smallSlot, nameColumn(smallNames, 17, 14), heart(), more(18)], align: .center)
 
         func toggle(_ name: String, _ pt: CGFloat, on: Bool = false) -> Toggle {
             let t = Toggle(name, pt, on: on)
-            if name == "shuffle" || name == "repeat" { t.tap = { [weak self] in self?.flip(name) } }
             toggles[name] = t
             return t
         }
-        let queueTitle = stack(.horizontal, 6, [
-            label("接下来播放", 17, .semibold, .white), UIView(),
-            toggle("shuffle", 18, on: shuffle), toggle("repeat", 18, on: repeating), toggle("dot.radiowaves.left.and.right", 18),
-        ], align: .center)
+        let shuffle = toggle("shuffle", 18), again = toggle("repeat", 18), radio = toggle("dot.radiowaves.left.and.right", 18)
+        shuffle.accessibilityLabel = "随机播放"
+        shuffle.tap = { Vinyl.shared.toggleShuffle() }
+        again.accessibilityLabel = "循环播放"
+        again.tap = { Vinyl.shared.cycleRepeat() }
+        radio.accessibilityLabel = "电台"
+        radio.tap = {
+            guard let t = Vinyl.shared.track, !t.episode else { return }
+            if Vinyl.shared.playback.radio.isEmpty { Vinyl.shared.startRadio(t.uri, t.name) } else { Vinyl.shared.endRadio(); toast("电台已停止") }
+        }
+        let queueTitle = stack(.horizontal, 6, [label("接下来播放", 17, .semibold, .white), UIView(), shuffle, again, radio], align: .center)
         // Cut off where the screen is too low for all of it, as a phone held sideways is: it must
         // not push the controls away.
-        let list = stack(.vertical, 12, [queueTitle, queueRows, UIView()])
+        let list = stack(.vertical, 12, [queueTitle, queueList])
         list.translatesAutoresizingMaskIntoConstraints = false
         queuePane.addSubview(list)
         queuePane.clipsToBounds = true
@@ -262,6 +285,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         ])
 
         slider.addTarget(self, action: #selector(slid), for: .valueChanged)
+        slider.addTarget(self, action: #selector(slidTo), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        slider.accessibilityLabel = "播放进度"
         slider.minimumTrackTintColor = UIColor(white: 1, alpha: 0.9)
         slider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.2)
         if #available(iOS 26.0, *) { slider.sliderStyle = .thumbless } else { slider.setThumbImage(UIImage(), for: .normal) }
@@ -269,18 +294,33 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         func transport(_ v: UIView, _ tap: @escaping () -> Void) -> Press {
             // A symbol that hugs hard would make the whole column only as wide as the three of them.
             v.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            let p = Press(v, tap: tap); p.depth = 0.8; return p
+            let p = Press(v, tap: tap); p.depth = 0.8
+            p.isAccessibilityElement = true
+            p.accessibilityTraits = .button
+            return p
         }
         let buttons = stack(.horizontal, 0, [
             transport(symbol("backward.fill", 30, .white)) { [weak self] in self?.skip(-1) },
-            transport(playIcon) { [weak self] in self?.togglePlay() },
+            transport(playIcon) { Vinyl.shared.togglePlay() },
             transport(symbol("forward.fill", 30, .white)) { [weak self] in self?.skip(1) },
         ])
         buttons.distribution = .fillEqually
+        for (b, name) in zip(buttons.arrangedSubviews, ["上一首", "播放或暂停", "下一首"]) { b.accessibilityLabel = name }
         let lyricsToggle = toggle("quote.bubble", 21), queueToggle = toggle("list.bullet", 21)
         lyricsToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .lyrics && !$0.split ? .cover : .lyrics) } }
         queueToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .queue && !$0.split ? .cover : .queue) } }
-        let tools = stack(.horizontal, 0, [lyricsToggle, icon("airplayaudio", 21, dimText), queueToggle])
+        lyricsToggle.accessibilityLabel = "歌词"
+        queueToggle.accessibilityLabel = "待播清单"
+        // The system's own button and list of speakers.
+        let route = AVRoutePickerView()
+        route.tintColor = dimText
+        route.activeTintColor = accent
+        fix(route, 40, 44)
+        speed.showsMenuAsPrimaryAction = true
+        speed.accessibilityLabel = "播放速度"
+        speed.configuration?.contentInsets = .zero
+        fix(speed, 56, 44)
+        let tools = stack(.horizontal, 0, [lyricsToggle, speed, route, queueToggle])
         tools.distribution = .equalSpacing
         let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 26)])
         fix(buttons, nil, 60)
@@ -317,7 +357,12 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         controlsView = controls
         lyricsAbove = lyrics.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -16)
         lyricsFull = lyrics.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)
-        lyrics.tapped = { [weak self] in self?.tuck(false) }
+        lyrics.tapped = { [weak self] in
+            guard let self else { return false }
+            let away = self.tucked
+            self.tuck(false)
+            return away
+        }
 
         let full = column.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -56)
         let half = column.widthAnchor.constraint(equalTo: content.widthAnchor, multiplier: 0.5, constant: -96)
@@ -357,6 +402,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         pan.delegate = self
         view.addGestureRecognizer(pan)
         load()
+        icons()
     }
 
     /// Picks the constraints for the screen's shape and lays the content out in it.
@@ -399,7 +445,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     /// The mini player's cover is away while the player has it.
     private func showArt(_ shown: Bool) {
-        for art in [root.tabs.mini.art, root.desk.mini.art] { art.alpha = shown ? 1 : 0 }
+        root.mini.art.alpha = shown ? 1 : 0
     }
 
     // Rotated or resized while open.
@@ -409,57 +455,103 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         measure()
         place()
         apply(progress)
-        lyrics.running = shown == .lyrics && isPlaying
+        lyrics.running = shown == .lyrics
     }
 
-    private var song: Song { queue[index] }
-    /// The song's length in seconds.
-    private var length: CGFloat { song.time.split(separator: ":").reduce(0) { $0 * 60 + CGFloat(Int($1)!) } }
-
+    /// Puts the song on screen.
     private func load() {
-        art.image = UIImage(named: song.cover)
-        back.image = art.image
-        for (l, t) in zip(names + smallNames, [song.title, song.artist, song.title, song.artist]) { l.text = t }
-        queueRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for step in 1..<queue.count {
-            let k = (index + step) % queue.count
-            let row = trackRow(queue[k], trailing: "line.3.horizontal", onDark: true)
-            (row as? UIStackView)?.directionalLayoutMargins = .zero
-            let p = Press(row) { [weak self] in self?.skip(step) }
-            p.depth = 0.97
-            queueRows.addArrangedSubview(p)
-        }
+        let t = vinyl.track
+        shownSong = t?.uri ?? ""
+        art.show(t?.album.picUrl ?? "", points: 480)
+        back.show(t?.album.picUrl ?? "", points: 200)
+        for l in [names[0], smallNames[0]] { l.text = t?.name }
+        hearts.forEach { $0.isHidden = t?.episode == true }
+        speed.isHidden = t?.episode != true
         time()
+        say()
+    }
+
+    /// Who the song is by, or why it does not play.
+    private func say() {
+        let p = vinyl.playback
+        for l in [names[1], smallNames[1]] {
+            l.text = p.error.isEmpty ? p.track?.by : p.error
+            l.textColor = p.error.isEmpty ? UIColor(white: 1, alpha: 0.6) : UIColor(rgb: 0xFFB340)
+        }
     }
 
     private func time() {
-        func format(_ s: CGFloat) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
-        elapsed.text = format(seconds)
-        left.text = "-" + format(length - seconds)
-        slider.setValue(Float(seconds / length), animated: true)
+        guard !slider.isTracking else { return }
+        let at = vinyl.position, length = vinyl.duration
+        elapsed.text = clock(at)
+        left.text = "-" + clock(length - at)
+        slider.setValue(length > 0 ? Float(at / length) : 0, animated: false)
+        slider.isEnabled = length > 0
     }
 
-    /// The made-up clock: it runs for the bar of a pad as much as for the open player.
-    func start() {
-        clock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
-        changed()
-    }
-
-    private func tick() {
-        guard isPlaying else { return }
-        seconds += 0.5
-        if seconds >= length { skip(1); return }
-        if built, !view.isHidden {
-            UIView.animate(withDuration: 0.5, delay: 0, options: [.curveLinear, .allowUserInteraction]) { self.time() }
+    /// The switches and buttons as the player has them.
+    private func icons() {
+        let p = vinyl.playback
+        toggles["shuffle"]?.set(p.shuffle)
+        toggles["repeat"]?.set(p.repeat != 0, name: p.repeat == 2 ? "repeat.1" : "repeat")
+        toggles["dot.radiowaves.left.and.right"]?.set(!p.radio.isEmpty)
+        hearts.forEach { $0.set(p.track.map(vinyl.isLiked) == true) }
+        if isPlaying != wasPlaying {
+            wasPlaying = isPlaying
+            swapSymbol(playIcon, isPlaying ? "pause.fill" : "play.fill", 44)
         }
-        NotificationCenter.default.post(name: .playback, object: self)
+        playIcon.alpha = p.loading && p.playing ? 0.4 : 1
+        let rate = p.rate > 0 ? p.rate : 1
+        let words = rate.formatted() + "×"
+        if speed.configuration?.title != words {
+            speed.configuration?.title = words
+            speed.configuration?.baseForegroundColor = rate == 1 ? UIColor(white: 1, alpha: 0.6) : accent
+            speed.menu = UIMenu(title: "播放速度", children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { r in
+                UIAction(title: r.formatted() + "×", state: r == rate ? .on : .off) { _ in Vinyl.shared.setRate(r) }
+            })
+        }
     }
 
-    /// Tells the mini player and the pad what plays now.
-    private func changed() {
-        root.tabs.mini.show(song, playing: isPlaying)
-        root.desk.mini.show(song, playing: isPlaying)
-        NotificationCenter.default.post(name: .playback, object: self)
+    /// Follows the player from the start, and asks it where it is while the app is on screen: the time and
+    /// the lyrics move on without a word.
+    func start() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(sync), name: .playback, object: nil)
+        center.addObserver(self, selector: #selector(sync), name: .library, object: nil)
+        ticker = Timer.scheduledTimer(timeInterval: 0.5, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+        ticker?.tolerance = 0.1
+    }
+
+    @objc private func tick() {
+        guard UIApplication.shared.applicationState == .active, let t = vinyl.track else { return }
+        if built, !view.isHidden { time() }
+        ticks += 1
+        // Playing, once a second; else only while the lyrics are awaited.
+        if ticks % 2 == 0, isPlaying || !vinyl.playback.lyrics && t.uri == shownSong && !view.isHidden { vinyl.refresh() }
+    }
+
+    @objc private func sync() {
+        guard built else { return }
+        guard vinyl.track != nil else { return hide() }
+        let playing = wasPlaying
+        icons()
+        if vinyl.track?.uri != shownSong { return change() }
+        say()
+        guard !view.isHidden else { return }
+        time()
+        lyrics.running = shown == .lyrics && progress == 1
+        // Paused, the cover rests smaller.
+        if playing != isPlaying, progress == 1, axis == .none { spring(0.55, damping: 0.6) { self.apply(1) } }
+    }
+
+    /// Nothing plays any more, as after signing out.
+    private func hide() {
+        guard !view.isHidden else { return }
+        apply(0)
+        view.isHidden = true
+        root.playerShown = false
+        showArt(true)
+        lyrics.running = false
     }
 
     // MARK: Open, close
@@ -514,7 +606,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         }
         apply(progress)
         root.playerShown = true
-        if animated { settle(1) } else { apply(1); lyrics.running = shown == .lyrics && isPlaying }
+        if animated { settle(1) } else { apply(1); lyrics.running = shown == .lyrics }
     }
 
     func close() { settle(0) }
@@ -533,9 +625,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
                 view.isHidden = true
                 root.playerShown = false
                 showArt(true)
-                bounce(root.wide ? root.desk.mini.art : root.tabs.mini.art)
+                bounce(root.mini.art)
             }
-            lyrics.running = target == 1 && shown == .lyrics && isPlaying
+            lyrics.running = target == 1 && shown == .lyrics
         }
     }
 
@@ -545,7 +637,10 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private var axis = Axis.none
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        !slider.bounds.insetBy(dx: -8, dy: -14).contains(g.location(in: slider))
+        if slider.bounds.insetBy(dx: -8, dy: -14).contains(g.location(in: slider)) { return false }
+        // The lists scroll and reorder under the finger themselves.
+        let list: UIView = shown == .queue ? queuePane : lyrics
+        return !((shown == .queue || shown == .lyrics) && (split || mode != .cover) && list.bounds.contains(g.location(in: list)))
     }
 
     /// Down follows the finger back to the mini player; sideways on the cover changes the song.
@@ -568,7 +663,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             }
             if axis == .side {
                 let flung = move.x + speed.x * 0.15
-                if abs(flung) > view.bounds.width * 0.35 { skip(flung < 0 ? 1 : -1) } else {
+                if abs(flung) > view.bounds.width * 0.35 { skip(flung < 0 ? 1 : -1, fling: true) } else {
                     spring(0.45, damping: 0.7) { self.artShadow.transform = .identity }
                 }
             }
@@ -579,28 +674,35 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     // MARK: Actions
 
-    func togglePlay() {
-        isPlaying.toggle()
-        changed()
-        guard built else { return }
-        swapSymbol(playIcon, isPlaying ? "pause.fill" : "play.fill", 44)
-        guard !view.isHidden else { return }
-        spring(0.55, damping: 0.6) { self.apply(1) }
-        lyrics.running = shown == .lyrics && isPlaying
+    /// Asks for the next song or the one before; the cover flies as it comes.
+    private func skip(_ to: Int, fling: Bool = false) {
+        step = to
+        if to > 0 { vinyl.next() } else if fling { vinyl.prevTrack() } else { vinyl.prev() }
+        // The same song from its start, or none to go to: the cover comes back.
+        stepGone?.cancel()
+        let gone = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.step = 1
+            spring(0.45, damping: 0.7) { self.artShadow.transform = .identity }
+        }
+        stepGone = gone
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: gone)
     }
 
-    func skip(_ step: Int) {
-        let next = (index + step + queue.count) % queue.count
+    /// Another song plays: its cover comes in from the side as the old one leaves.
+    private func change() {
+        stepGone?.cancel()
+        let step = step
+        self.step = 1
         // Closed, there is no cover to fly: only what plays changes.
-        guard built, !view.isHidden else {
-            index = next
-            seconds = 0
-            if built { load() }
-            changed()
-            bounce(root.wide ? root.desk.mini.art : root.tabs.mini.art)
+        guard !view.isHidden, progress == 1 else {
+            artShadow.transform = .identity
+            load()
+            if view.isHidden { bounce(root.mini.art) }
             return
         }
         let old = UIImageView(image: art.image)
+        old.backgroundColor = art.backgroundColor
         old.contentMode = .scaleAspectFill
         old.clipsToBounds = true
         old.layer.cornerRadius = art.layer.cornerRadius
@@ -608,12 +710,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         old.bounds = artShadow.bounds
         old.center = artShadow.center
         old.transform = artShadow.transform
-        index = next
-        seconds = 0
         UIView.transition(with: card, duration: 0.35, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.load() }
-        changed()
         guard split || mode == .cover else {
-            UIView.transition(with: artShadow, duration: 0.35, options: .transitionCrossDissolve) {}
+            artShadow.transform = .identity
             return
         }
         let w = view.bounds.width, side: CGFloat = step > 0 ? -1 : 1
@@ -626,21 +725,18 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     }
 
     @objc private func slid() {
-        seconds = CGFloat(slider.value) * length
-        time()
+        let at = Double(slider.value) * vinyl.duration
+        elapsed.text = clock(at)
+        left.text = "-" + clock(vinyl.duration - at)
+        // A step of VoiceOver's lets go of nothing.
+        if !slider.isTracking { vinyl.seek(at) }
     }
 
-    func like() {
-        liked.toggle()
-        hearts.forEach { $0.flip() }
-        changed()
-    }
+    @objc private func slidTo() { vinyl.seek(Double(slider.value) * vinyl.duration) }
 
-    /// Shuffle and repeat, from the queue's header or an album's button.
-    func flip(_ name: String) {
-        if name == "shuffle" { shuffle.toggle() } else if name == "repeat" { repeating.toggle() }
-        toggles[name]?.flip()
-        changed()
+    private func like() {
+        guard let t = vinyl.track else { return }
+        vinyl.signedIn { vinyl.like(t, !vinyl.isLiked(t)) }
     }
 
     private func applyMode() {
@@ -660,7 +756,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         toggles["quote.bubble"]?.set(shown == .lyrics)
         toggles["list.bullet"]?.set(shown == .queue)
         tuck(false)
-        guard animated else { applyMode(); apply(progress); lyrics.running = shown == .lyrics && isPlaying; return }
+        guard animated else { applyMode(); apply(progress); lyrics.running = shown == .lyrics && !view.isHidden; return }
         let cover = split || new == .cover
         let panes: [(UIView, Bool)] = [(nameRow, cover), (headerRow, !cover), (lyrics, shown == .lyrics), (queuePane, shown == .queue)]
         for (pane, stays) in panes where !stays {
@@ -668,7 +764,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         }
         spring(0.55, damping: 0.82) { self.apply(self.progress) }
         spring(0.5, damping: 0.85, delay: 0.1) { self.applyMode() }
-        lyrics.running = shown == .lyrics && isPlaying
+        lyrics.running = shown == .lyrics && !view.isHidden
     }
 }
 
@@ -678,7 +774,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 final class Toggle: UIControl {
     private let image: UIImageView
     private let dot = UIView()
-    private let name: String, offName: String, pt: CGFloat, hasDot: Bool
+    private var name: String
+    private let offName: String, pt: CGFloat, hasDot: Bool
     private(set) var on: Bool
     var tap: (() -> Void)?
     private static let haptic: UIImpactFeedbackGenerator = {
@@ -693,6 +790,8 @@ final class Toggle: UIControl {
         self.name = name; offName = off ?? name; self.pt = pt; self.on = on; self.hasDot = hasDot; self.idle = idle
         image = symbol(on ? name : off ?? name, pt, .white)
         super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
         fix(self, 40, 44)
         dot.backgroundColor = accent
         dot.layer.cornerRadius = 2
@@ -704,8 +803,8 @@ final class Toggle: UIControl {
         ])
         paint()
         addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            if let tap = self.tap { tap() } else { self.flip() }
+            Toggle.haptic.impactOccurred()
+            self?.tap?()
         }, for: .touchUpInside)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -716,99 +815,293 @@ final class Toggle: UIControl {
         dot.transform = on ? .identity : CGAffineTransform(scaleX: 0.1, y: 0.1)
     }
 
-    func set(_ new: Bool) {
-        guard new != on else { return }
+    /// new is whether it is on, as what on looks like.
+    func set(_ new: Bool, name: String? = nil) {
+        let name = name ?? self.name
+        guard new != on || name != self.name else { return }
         on = new
+        self.name = name
+        accessibilityTraits = on ? [.button, .selected] : .button
         swapSymbol(image, on ? name : offName, pt)
         bounce(image)
         spring(0.4, damping: 0.6) { self.paint() }
     }
+}
 
-    func flip() {
-        set(!on)
-        if window != nil, alpha > 0, superview?.alpha ?? 0 > 0 { Toggle.haptic.impactOccurred() }
+// MARK: - Queue
+
+/// The songs still to come: a tap plays one, its handle moves it.
+final class QueueList: UITableView, UITableViewDataSource, UITableViewDelegate {
+    private var songs: [Track] = []
+    /// Where in the play order the first of them is.
+    private var first = 0
+    private var moving = false
+
+    init() {
+        super.init(frame: .zero, style: .plain)
+        backgroundColor = .clear
+        separatorStyle = .none
+        rowHeight = 60
+        dataSource = self
+        delegate = self
+        register(QueueCell.self, forCellReuseIdentifier: "song")
+        // Only while editing does a row show its handle.
+        isEditing = true
+        allowsSelectionDuringEditing = true
+        NotificationCenter.default.addObserver(self, selector: #selector(sync), name: .queue, object: nil)
+        sync()
     }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func sync() {
+        guard !moving else { return }
+        let q = Vinyl.shared.queue
+        first = q.at + 1
+        songs = q.tracks.indices.contains(q.at) ? Array(q.tracks[first...]) : []
+        reloadData()
+        let none = label("后面没有歌了", 15, .regular, UIColor(white: 1, alpha: 0.5))
+        none.textAlignment = .center
+        backgroundView = songs.isEmpty ? none : nil
+    }
+
+    func tableView(_: UITableView, numberOfRowsInSection: Int) -> Int { songs.count }
+    func tableView(_ table: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
+        let cell = table.dequeueReusableCell(withIdentifier: "song", for: at) as! QueueCell
+        cell.row.show(songs[at.row], number: nil, covers: true)
+        return cell
+    }
+    func tableView(_ table: UITableView, didSelectRowAt at: IndexPath) {
+        table.deselectRow(at: at, animated: true)
+        Vinyl.shared.jump(to: first + at.row)
+    }
+    func tableView(_: UITableView, editingStyleForRowAt: IndexPath) -> UITableViewCell.EditingStyle { .none }
+    func tableView(_: UITableView, shouldIndentWhileEditingRowAt: IndexPath) -> Bool { false }
+    func tableView(_: UITableView, canMoveRowAt: IndexPath) -> Bool { true }
+    func tableView(_ table: UITableView, moveRowAt from: IndexPath, to: IndexPath) {
+        guard from.row != to.row else { return }
+        songs.insert(songs.remove(at: from.row), at: to.row)
+        // Go takes the place it goes before, with the song still in its old one.
+        Vinyl.shared.move(first + from.row, before: first + (to.row > from.row ? to.row + 1 : to.row))
+    }
+}
+
+private final class QueueCell: UITableViewCell {
+    let row = SongRow(dark: true)
+    override init(style: CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        let picked = UIView()
+        picked.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        selectedBackgroundView = picked
+        row.frame = contentView.bounds
+        row.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        contentView.addSubview(row)
+    }
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 // MARK: - Lyrics
 
-/// The line being sung is bright and the list glides to it.
-/// The times are made up: the lines are placeholders, not the song's words.
-final class Lyrics: UIView {
-    private let lines = [("路灯把影子拉得很长", "The streetlight stretches our shadows"), ("我们走过安静的街", "We walk down a quiet street"), ("风从山的那边吹来", "The wind comes over the mountain"), ("带着一点旧时光", "Carrying a little of the old days"), ("你说不必再回头", "You said there is no need to look back"), ("我就把话收进口袋", "So I put my words away"), ("车窗上起了薄薄的雾", "A thin mist forms on the window"), ("远处的灯一盏盏熄灭", "Far lamps go out one by one"), ("天亮之前还有一段路", "There is still some road before dawn"), ("我们慢慢走", "We take it slowly")]
-    private let column = stack(.vertical, 22, [])
-    private var texts: [(UILabel, UILabel)] = []
-    private var current = 0
-    private var timer: Timer?
+/// The line being sung is bright and the list glides to it. A drag looks around; a tap on a line goes there.
+final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let note = label("", 17, .medium, UIColor(white: 1, alpha: 0.5), lines: 0)
+    private var lines: [LyricLine] = [], synced = false
+    private var current = -1
     private var link: CADisplayLink?
-    private var since = 0.0
-    var tapped: (() -> Void)?
+    private var looking = false, lookedAt = 0.0
+    /// A tap while the controls are away: it brings them back. True if it did.
+    var tapped: (() -> Bool)?
 
+    /// Follows the song, while on screen.
     var running = false {
         didSet {
             guard running != oldValue else { return }
-            timer?.invalidate()
             link?.invalidate()
+            link = nil
             guard running else { return }
-            since = CACurrentMediaTime()
-            link = CADisplayLink(target: self, selector: #selector(sweep))
+            looking = false
+            link = CADisplayLink(target: self, selector: #selector(follow))
+            link?.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             link?.add(to: .main, forMode: .common)
-            timer = Timer.scheduledTimer(withTimeInterval: 2.6, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                self.go((self.current + 1) % self.lines.count)
-            }
+            go(to: now, animated: false)
         }
     }
 
     init() {
         super.init(frame: .zero)
         clipsToBounds = true
-        for (text, translated) in lines {
-            let line = label(text, 22, .bold, .white, lines: 0), t = label(translated, 14, .medium, .white, lines: 0)
-            texts.append((line, t))
-            column.addArrangedSubview(stack(.vertical, 3, [line, t]))
-        }
-        column.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(column)
+        table.backgroundColor = .clear
+        table.separatorStyle = .none
+        table.showsVerticalScrollIndicator = false
+        table.dataSource = self
+        table.delegate = self
+        table.estimatedRowHeight = 72
+        table.register(LineCell.self, forCellReuseIdentifier: "line")
+        table.frame = bounds
+        table.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(table)
+        note.translatesAutoresizingMaskIntoConstraints = false
+        note.textAlignment = .center
+        addSubview(note)
         NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: topAnchor), column.leadingAnchor.constraint(equalTo: leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: trailingAnchor),
+            note.centerXAnchor.constraint(equalTo: centerXAnchor), note.centerYAnchor.constraint(equalTo: centerYAnchor),
+            note.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor),
         ])
-        paint()
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(load), name: .lyrics, object: nil)
+        center.addObserver(self, selector: #selector(say), name: .playback, object: nil)
+        addGestureRecognizer({ let g = UITapGestureRecognizer(target: self, action: #selector(tap)); g.cancelsTouchesInView = false; return g }())
+        load()
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func tap() { tapped?() }
 
-    /// Lights the current line up to where the singing is, the next character fading in.
-    @objc private func sweep() {
-        let text = lines[current].0
-        let reached = (CACurrentMediaTime() - since) / 2.2 * Double(text.count)
-        let lit = NSMutableAttributedString(string: text)
-        for i in 0..<text.count {
+    @objc private func load() {
+        let got = Vinyl.shared.lyrics
+        lines = got.lines
+        synced = got.synced
+        current = -1
+        table.reloadData()
+        table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+        say()
+        if running { go(to: now, animated: false) }
+    }
+
+    @objc private func say() {
+        note.isHidden = !lines.isEmpty
+        note.text = Vinyl.shared.playback.lyrics ? (Vinyl.shared.track?.episode == true ? "这集没有文稿" : "这首歌没有歌词") : "正在找歌词…"
+    }
+
+    /// The line at the song's position: the last begun, -1 before the first.
+    private var now: Int {
+        guard synced else { return -1 }
+        let ms = Int(Vinyl.shared.position * 1000)
+        var low = 0, high = lines.count
+        while low < high {
+            let mid = (low + high) / 2
+            if lines[mid].at <= ms { low = mid + 1 } else { high = mid }
+        }
+        return low - 1
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let above = synced ? bounds.height * 0.3 : 0
+        guard table.contentInset.top != above else { return }
+        table.contentInset = .init(top: above, left: 0, bottom: bounds.height * 0.5, right: 0)
+        if running, current >= 0 { center(animated: false) }
+    }
+
+    @objc private func follow() {
+        guard synced, !lines.isEmpty else { return }
+        if looking, !table.isTracking, !table.isDecelerating, CACurrentMediaTime() - lookedAt > 3 {
+            looking = false
+            center(animated: true)
+        }
+        go(to: now, animated: true)
+        light()
+    }
+
+    private func go(to line: Int, animated: Bool) {
+        guard line != current else { return }
+        current = line
+        UIView.animate(withDuration: animated ? 0.4 : 0, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            for case let cell as LineCell in self.table.visibleCells { self.paint(cell) }
+        }
+        if !looking { center(animated: animated) }
+    }
+
+    private func center(animated: Bool) {
+        guard current >= 0, current < lines.count else {
+            table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: animated)
+            return
+        }
+        table.scrollToRow(at: IndexPath(row: current, section: 0), at: .top, animated: animated && !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func paint(_ cell: LineCell) {
+        guard let row = table.indexPath(for: cell)?.row else { return }
+        cell.paint(!synced ? .plain : row == current ? .sung : .other)
+    }
+
+    /// Lights the current line up to where the singing is.
+    private func light() {
+        guard current >= 0, current < lines.count, let cell = table.cellForRow(at: IndexPath(row: current, section: 0)) as? LineCell else { return }
+        let line = lines[current]
+        let next = current + 1 < lines.count ? lines[current + 1].at : line.at + 5000
+        // Most of the way to the next line, where the line's own end is not known.
+        let end = line.end > line.at ? min(line.end, max(next, line.at + 1)) : line.at + (next - line.at) * 85 / 100
+        cell.light(min(1, max(0, (Vinyl.shared.position * 1000 - Double(line.at)) / Double(max(1, end - line.at)))))
+    }
+
+    func tableView(_: UITableView, numberOfRowsInSection: Int) -> Int { lines.count }
+    func tableView(_ table: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
+        let cell = table.dequeueReusableCell(withIdentifier: "line", for: at) as! LineCell
+        cell.show(lines[at.row])
+        cell.paint(!synced ? .plain : at.row == current ? .sung : .other)
+        return cell
+    }
+    func scrollViewWillBeginDragging(_: UIScrollView) { looking = true; lookedAt = CACurrentMediaTime(); _ = tapped?() }
+    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate: Bool) { lookedAt = CACurrentMediaTime() }
+    func scrollViewDidEndDecelerating(_: UIScrollView) { lookedAt = CACurrentMediaTime() }
+
+    @objc private func tap(_ g: UITapGestureRecognizer) {
+        if tapped?() == true { return }
+        guard synced, let at = table.indexPathForRow(at: g.location(in: table)) else { return }
+        looking = false
+        Vinyl.shared.seek(Double(lines[at.row].at) / 1000)
+    }
+}
+
+private final class LineCell: UITableViewCell {
+    enum Look { case sung, other, plain }
+    private let line = label("", 22, .bold, .white, lines: 0), translation = label("", 14, .medium, .white, lines: 0)
+    private var text = "", lit = -1
+
+    override init(style: CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        selectionStyle = .none
+        let column = stack(.vertical, 3, [line, translation])
+        column.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: contentView.topAnchor), column.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -22),
+            column.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), column.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ l: LyricLine) {
+        text = l.text.isEmpty ? "♪" : l.text
+        lit = -1
+        line.attributedText = nil
+        line.text = text
+        translation.text = l.translation
+        translation.isHidden = l.translation.isEmpty
+    }
+
+    func paint(_ look: Look) {
+        line.alpha = look == .other ? 0.35 : 1
+        translation.alpha = look == .other ? 0.25 : 0.7
+        if look != .sung, lit != -1 {
+            lit = -1
+            line.attributedText = nil
+            line.text = text
+            line.textColor = .white
+        }
+    }
+
+    /// Bright up to part of the line, the next character fading in.
+    func light(_ part: Double) {
+        let reached = part * Double(text.count), step = Int(reached * 8)
+        guard step != lit else { return }
+        lit = step
+        let shown = NSMutableAttributedString(string: text)
+        for (i, at) in text.indices.enumerated() {
             let on = min(1, max(0, reached - Double(i)))
-            lit.addAttribute(.foregroundColor, value: UIColor(white: 1, alpha: 0.35 + 0.65 * on), range: NSRange(location: i, length: 1))
+            shown.addAttribute(.foregroundColor, value: UIColor(white: 1, alpha: 0.35 + 0.65 * on), range: NSRange(at..<text.index(after: at), in: text))
         }
-        texts[current].0.attributedText = lit
-    }
-
-    private func paint() {
-        for (i, (line, translation)) in texts.enumerated() {
-            line.alpha = i == current ? 1 : 0.35
-            if i != current { line.textColor = .white }
-            translation.alpha = i == current ? 0.7 : 0.25
-        }
-    }
-
-    private func go(_ next: Int) {
-        current = next
-        since = CACurrentMediaTime()
-        sweep()
-        layoutIfNeeded()
-        let up = max(0, column.arrangedSubviews[next].center.y - bounds.height * 0.3)
-        UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
-            self.column.transform = CGAffineTransform(translationX: 0, y: -up)
-            self.paint()
-        }
+        line.attributedText = shown
     }
 }

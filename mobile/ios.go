@@ -42,6 +42,10 @@ func Wake() {
 	})
 }
 
+// PrevTrack plays the track before this one, however far this one has
+// played, as flinging the cover back asks for.
+func PrevTrack() { loop.do(func() { pl.PrevTrack() }) }
+
 // Picture returns the picture at url, by the way SetProxy and SetCDNDirect
 // have the app's requests go.
 func Picture(url string) ([]byte, error) { return spotify.Fetch(url) }
