@@ -48,7 +48,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
@@ -112,7 +111,7 @@ const val LIKED = "spotify:collection:tracks"
 fun AccountButton() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    IconButton(onClick = { app.settings = true }) {
+    IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = "设置" }) {
         val p = Vinyl.profile
         if (p != null) {
             Avatar(p, 34.dp)
@@ -125,7 +124,7 @@ fun AccountButton() {
                     .border(0.5.dp, vc.hairline, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Settings, "设置", tint = vc.accent, modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Settings, null, tint = vc.accent, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -330,10 +329,9 @@ fun SearchPage() {
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState)
-    val queryState = rememberTextFieldState()
-    var typed by rememberSaveable { mutableStateOf("") }
+    val queryState = app.search
     val desk = LocalShell.current != Shell.Phone
-    val asked = if (desk) app.query else typed
+    val asked = app.query
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         val key = "search:$asked"
@@ -351,12 +349,12 @@ fun SearchPage() {
                 SearchPillField(
                     state = queryState,
                     onSearch = {
-                        typed = queryState.text.toString().trim()
+                        app.query = queryState.text.toString().trim()
                         focus.clearFocus()
                     },
                     onClear = {
                         queryState.clearText()
-                        typed = ""
+                        app.query = ""
                     },
                 )
             }
@@ -780,6 +778,7 @@ fun TracksPage(uri: String) {
     val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
     val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
     val beside = isTwoPane()
+    val headerWidth = 340.dp
     val desk = LocalShell.current != Shell.Phone
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
@@ -807,7 +806,7 @@ fun TracksPage(uri: String) {
             val room = LocalDockHeight.current + 24.dp
             if (beside) {
                 Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
+                    Column(Modifier.width(headerWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
                         ListHeader(list, uri, playable.isNotEmpty(), palette)
                     }
                     // Its own place: the header is not in this list, so the
@@ -866,7 +865,7 @@ fun TracksPage(uri: String) {
             // Side by side, the name is there to read all along.
             collapseFraction = if (beside) 0f else collapse,
             onBack = { app.back() },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = if (beside) Modifier.align(Alignment.TopStart).width(headerWidth) else Modifier.align(Alignment.TopCenter),
             actions = {
                 val list = p
                 val savable = list != null && uri != LIKED && Vinyl.profile != null && list.owner != Vinyl.profile?.userId
@@ -903,13 +902,14 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val washTop = if (vc.dark) palette.top.copy(alpha = 0.44f) else palette.glow.copy(alpha = 0.11f)
+    val hasActions = uri != LIKED && Vinyl.profile != null
 
     Column(
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(washTop, vc.background)))
             .statusBarsPadding()
-            .padding(top = if (LocalShell.current == Shell.Phone) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
+            .padding(top = if (LocalShell.current == Shell.Phone || hasActions) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (uri == LIKED && LocalShell.current != Shell.Phone) {
@@ -1031,7 +1031,7 @@ fun CapsuleActionButton(
             .press(depth = 0.96f, enabled = enabled && !loading, onClick = onClick)
             .clip(shape)
             .background(container)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (LocalContentWidth.current < 380) 6.dp else 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1042,7 +1042,7 @@ fun CapsuleActionButton(
             Icon(icon, null, tint = content, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 17.sp)
     }
 }
 
@@ -1147,13 +1147,14 @@ private fun ArtistHeader(a: ArtistPage) {
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (a.topTracks.isNotEmpty()) {
+                val first = a.topTracks.indexOfFirst { !it.unplayable }
+                if (first >= 0) {
                     CapsuleActionButton(
                         label = "播放",
                         icon = Icons.Rounded.PlayArrow,
                         container = vc.accent,
                         content = vc.onAccent,
-                        onClick = { app.play(a.topTracks, 0) },
+                        onClick = { app.play(a.topTracks, first) },
                         modifier = Modifier.weight(1f),
                     )
                 }

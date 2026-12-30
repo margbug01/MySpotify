@@ -1,6 +1,7 @@
 package dev.margbug.vinyl
 
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -120,7 +121,8 @@ class AppState {
     private val forward = mutableStateListOf<Page>()
     val canGoForward get() = forward.isNotEmpty()
 
-    // What the sidebar's search field last asked for.
+    // One search survives crossing the phone/tablet breakpoint.
+    val search = TextFieldState()
     var query by mutableStateOf("")
     var drawer by mutableStateOf(false)
     // Which view the player is asked to open at, from the tablet's bar.
@@ -140,6 +142,11 @@ class AppState {
         val page = Page.Tracks(uri)
         stacks.values.forEach { it.removeAll { it == page } }
         forward.removeAll { it == page }
+    }
+
+    fun returnHome() {
+        stacks.values.forEach { it.clear() }
+        select(Tab.Home)
     }
 
     fun goForward() {
@@ -176,7 +183,7 @@ class AppState {
             nowPlaying -> nowPlaying = false
             settings -> settings = false
             stack.isNotEmpty() -> forward.add(stack.removeAt(stack.lastIndex))
-            tab != Tab.Home -> tab = Tab.Home
+            tab != Tab.Home -> select(Tab.Home)
             else -> return false
         }
         return true

@@ -160,6 +160,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     // Wide enough, the lyrics or the queue stand beside the cover.
     val screen = LocalConfiguration.current
     val short = screen.screenHeightDp < 500
+    val lyricsLabel = if (t.episode) "字幕" else "歌词"
     val wide = isTwoPane() || (short && screen.screenWidthDp >= 560)
 
     var view by rememberSaveable { mutableStateOf(NowPlayingView.Cover) }
@@ -362,7 +363,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                         Column(Modifier.weight(1.1f).fillMaxHeight()) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 radio()
-                                BareToggle(Icons.Rounded.FormatQuote, "歌词", view != NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view != NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
                                     view = NowPlayingView.Lyrics
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -393,7 +394,8 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     // Center Content: Cover / Lyrics / Queue
                     when (view) {
                         NowPlayingView.Cover -> {
-                            BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            else Spacer(Modifier.weight(1f))
                             TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                         }
 
@@ -418,18 +420,20 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                         exit = shrinkVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeOut(tween(200)),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
-                            Spacer(Modifier.height(16.dp))
-                            AppleSeeker(p)
-                            Spacer(Modifier.height(14.dp))
-                            Transport(p)
+                            if (!short || view == NowPlayingView.Cover) {
+                                if (!short) Spacer(Modifier.height(16.dp))
+                                AppleSeeker(p)
+                                if (!short) Spacer(Modifier.height(14.dp))
+                                Transport(p)
+                            }
 
                             // Bottom utility bar: Lyrics toggle, Radio status/end, Queue toggle
                             Row(
-                                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                                Modifier.fillMaxWidth().padding(top = if (short) 0.dp else 12.dp, bottom = if (short) 0.dp else 10.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                BareToggle(Icons.Rounded.FormatQuote, "歌词", view == NowPlayingView.Lyrics, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view == NowPlayingView.Lyrics, vc.accentOnDarkBackdrop) {
                                     view = if (view == NowPlayingView.Lyrics) NowPlayingView.Cover else NowPlayingView.Lyrics
                                 }
                                 radio()
@@ -450,7 +454,7 @@ private fun EpisodeSpeed(rate: Double) {
     var expanded by remember { mutableStateOf(false) }
     fun label(value: Double) = value.toString().removeSuffix(".0") + "×"
     Box {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = "播放速度 "+label(rate) }) {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = "播放速度 ${label(rate)}" }) {
             Text(label(rate), color = Color.White)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -576,6 +580,7 @@ private fun SharedTransitionScope.CompactTrackHeader(
             shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
             modifier = Modifier
                 .clickable(onClick = onTapCover)
+                .semantics { contentDescription = "返回封面" }
                 .sharedElement(
                     sharedContentState = rememberSharedContentState(key = "np-cover-${t.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
@@ -646,7 +651,7 @@ private fun BareToggle(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, description, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop })
+        Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop })
         Spacer(Modifier.height(3.dp))
         Box(Modifier.size(4.dp).clip(CircleShape).background(if (active) accent else Color.Transparent))
     }
@@ -763,7 +768,9 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
     if (l.lines.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                if (p.lyrics) "这首歌暂时没有歌词" else "歌词加载中…",
+                if (p.track?.episode == true) {
+                    if (p.lyrics) "这期节目暂时没有字幕" else "字幕加载中…"
+                } else if (p.lyrics) "这首歌暂时没有歌词" else "歌词加载中…",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White.copy(alpha = 0.62f),
@@ -921,10 +928,11 @@ private fun QueueView(p: Playback, accent: Color) {
                     finger = down.position.y
                     from = row.index
                     try {
-                        if (drag(down.id) { change ->
-                                change.consume()
-                                finger = change.position.y
-                            }) move(from, target)
+                        val dropped = drag(down.id) { change ->
+                            change.consume()
+                            finger = change.position.y
+                        }
+                        if (dropped) move(from, target)
                     } finally {
                         from = -1
                     }
@@ -963,7 +971,7 @@ private fun QueueView(p: Playback, accent: Color) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            t.artistNames,
+                            if (t.episode) t.album.name else t.artistNames,
                             fontSize = 13.sp,
                             color = Color.White.copy(alpha = if (k < q.at) 0.36f else 0.68f),
                             maxLines = 1,

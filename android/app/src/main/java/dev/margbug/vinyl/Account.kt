@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -64,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -225,6 +227,7 @@ fun SettingsPage() {
                             content = vc.accent,
                             onClick = {
                                 Vinyl.signOut()
+                                app.returnHome()
                                 CookieManager.getInstance().removeAllCookies(null)
                                 Pages.loaded.clear()
                             },
@@ -353,12 +356,14 @@ fun SettingsPage() {
             SettingsHeading("网络")
             SettingsCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(Settings.cdnDirect, role = Role.Switch, onValueChange = Settings::chooseCDNDirect),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text("歌曲和图片不走代理", Modifier.weight(1f), fontSize = 16.sp, color = vc.textPrimary)
                         Switch(
-                            modifier = Modifier.semantics { contentDescription = "歌曲和图片不走代理" },
                             checked = Settings.cdnDirect,
-                            onCheckedChange = Settings::chooseCDNDirect,
+                            onCheckedChange = null,
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = vc.accent),
                         )
                     }

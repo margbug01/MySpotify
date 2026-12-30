@@ -102,6 +102,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
     val detail = remote(key) { json.decodeFromString<Playlist>(io { Mobile.detail(dailyUri) }) }
     val pl = (detail as? Remote.Ok)?.value
     val tracks = pl?.tracks.orEmpty()
+    val first = tracks.indexOfFirst { !it.unplayable }
     val coverUrl = tracks.firstOrNull()?.album?.picUrl?.ifEmpty { null } ?: pl?.cover.orEmpty()
     val palette = rememberArtworkColors(coverUrl)
     val todayLabel = remember {
@@ -187,10 +188,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
                         Modifier
                             .clip(CircleShape)
                             .background(LocalVinylColors.current.accent)
-                            .clickable(enabled = tracks.isNotEmpty()) {
-                                val first = tracks.indexOfFirst { !it.unplayable }
-                                if (first >= 0) app.play(tracks, first)
-                            }
+                            .clickable(enabled = first >= 0) { app.play(tracks, first) }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -209,7 +207,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
             Spacer(Modifier.width(14.dp))
             Cover(
                 url = coverUrl,
-                size = 110.dp,
+                size = if (LocalContentWidth.current < 380) 72.dp else 110.dp,
                 shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
                 elevation = 16.dp,
                 shadowColor = Color.Black,
