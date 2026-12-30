@@ -23,6 +23,7 @@ type tokenServer struct {
 // test's own, and puts the real places back after it.
 func testTokenServer(t *testing.T, token func(w http.ResponseWriter, r *http.Request)) *tokenServer {
 	t.Helper()
+	resetClientTokenCache()
 	ts := &tokenServer{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -45,6 +46,7 @@ func testTokenServer(t *testing.T, token func(w http.ResponseWriter, r *http.Req
 	apiTokenURL, serverTimeURL, clientTokenURL = srv.URL+"/token", srv.URL+"/time", srv.URL+"/clienttoken"
 	t.Cleanup(func() {
 		apiTokenURL, serverTimeURL, clientTokenURL = oldToken, oldTime, oldClient
+		resetClientTokenCache()
 		srv.Close()
 		SignOut()
 	})

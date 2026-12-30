@@ -31,7 +31,7 @@ const session = { handlers: {}, setActionHandler(action, fn) { this.handlers[act
 const context = vm.createContext({
   Hls, MediaKeySession, window: {}, navigator: { mediaSession: session },
   MediaMetadata: class { constructor(info) { Object.assign(this, info); } },
-  AbortSignal, performance: { now: () => now },
+  AbortController, AbortSignal, performance: { now: () => now },
   fetch: (url, options) => {
     const event = JSON.parse(options.body);
     events.push(event);
@@ -317,4 +317,108 @@ function checkEqualizer() {
   assert.ok(nodes.filter(n => n.kind === 'biquad' && n.outs.length).every(b => b.gain.value === 0));
   console.log('equalizer headroom JS tests passed');
 }
-checkEndings().then(checkEqualizer).catch(error => { console.error(error); process.exitCode = 1; });
+// FairPlay's /license fetch carries the track's AbortSignal and is aborted
+// when the track is unloaded or replaced, without reporting an error for a
+// track nobody plays anymore; the shared /cert is neither aborted nor
+// fetched again for the next track.
+async function checkLicenseAbort() {
+  const fpElements = [];
+  const events = [];
+  const licenses = [];
+  let certCalls = 0;
+  const sessions = [];
+  class WebKitMediaKeys {
+    createSession() {
+      const s = {
+        listeners: {}, updates: 0,
+        addEventListener(name, fn) { this.listeners[name] = fn; },
+        update() { this.updates++; },
+        close() { this.closed = true; },
+      };
+      sessions.push(s);
+      return s;
+    }
+  }
+  const ctx = vm.createContext({
+    Hls, MediaKeySession, WebKitMediaKeys, AbortController, AbortSignal,
+    location: { search: '?ks=com.apple.fps.1_0' },
+    window: {}, navigator: {}, performance: { now: () => now },
+    fetch: (url, options = {}) => {
+      const u = String(url);
+      if (u.startsWith('/event')) {
+        events.push(JSON.parse(options.body));
+        return Promise.resolve({ ok: true, status: 200 });
+      }
+      if (u.startsWith('/cert')) {
+        certCalls++;
+        return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new Uint8Array([1, 2, 3]).buffer) });
+      }
+      if (u.startsWith('/license')) {
+        return new Promise((resolve, reject) => {
+          licenses.push({ url: u, options, resolve });
+          if (options.signal) {
+            options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+          }
+        });
+      }
+      throw new Error('unexpected fetch ' + u);
+    },
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {},
+    document: { body: { append() {} }, createElement: () => {
+      const el = {
+        currentTime: 0, duration: 250, readyState: 1, paused: true, seeking: false,
+        buffered: { length: 1, start: () => 0, end: () => 0 },
+        handlers: {},
+        addEventListener(name, fn) { this.handlers[name] = fn; },
+        play() { this.paused = false; return Promise.resolve(); },
+        pause() { this.paused = true; }, remove() {},
+        webkitSetMediaKeys(mk) { this.webkitKeys = mk; },
+        removeAttribute() {}, load() {},
+      };
+      fpElements.push(el);
+      return el;
+    } },
+  });
+  vm.runInContext(source, ctx);
+  ctx.vinyl = ctx.window.vinyl;
+  const player = ctx.window.vinyl;
+  const uri = 'skd://0123456789abcdef';
+  const initData = new ArrayBuffer(4 + uri.length * 2);
+  new DataView(initData).setUint32(0, uri.length * 2, true);
+  const u16 = new Uint16Array(initData, 4);
+  for (let i = 0; i < uri.length; i++) u16[i] = uri.charCodeAt(i);
+  const drain = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate); };
+
+  // Track 21 is unloaded mid-licence; a late licence answer for it is ignored.
+  player.load(21);
+  fpElements.at(-1).handlers.webkitneedkey({ initData });
+  await drain();
+  const s21 = sessions.at(-1);
+  s21.listeners.webkitkeymessage({ message: new Uint8Array([9]).buffer });
+  await drain();
+  assert.equal(licenses.length, 1);
+  assert.ok(licenses[0].options.signal, 'licence fetch has an AbortSignal');
+  assert.equal(licenses[0].options.signal.aborted, false);
+  player.unload(21);
+  assert.equal(licenses[0].options.signal.aborted, true, 'unload aborts in-flight licence');
+  assert.equal(s21.closed, true, 'unload closes key session');
+  await drain();
+  assert.equal(s21.updates, 0);
+  assert.equal(events.filter(e => e.gen === 21 && e.type === 'error').length, 0, 'aborted licence reports no error');
+
+  // Track 22 replaced by track 23 mid-licence aborts 22's request; /cert stays cached.
+  player.load(22);
+  fpElements.at(-1).handlers.webkitneedkey({ initData });
+  await drain();
+  sessions.at(-1).listeners.webkitkeymessage({ message: new Uint8Array([9]).buffer });
+  await drain();
+  assert.equal(licenses.length, 2);
+  player.load(23);
+  assert.equal(licenses[1].options.signal.aborted, true, 'loading next track aborts prior licence');
+  await drain();
+  assert.equal(events.filter(e => (e.gen === 22 || e.gen === 23) && e.type === 'error').length, 0);
+  assert.equal(certCalls, 1, 'certificate is shared and cached, not refetched or aborted');
+  player.unload(23);
+  console.log('FairPlay licence abort JS tests passed');
+}
+checkEndings().then(checkEqualizer).then(checkLicenseAbort).catch(error => { console.error(error); process.exitCode = 1; });

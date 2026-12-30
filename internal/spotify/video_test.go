@@ -101,7 +101,7 @@ func TestResolveMediaFindsTheVideo(t *testing.T) {
 				 "spotify:track:song": {"item": {"track_type": "AUDIO", "metadata": {"duration": 169000}, "manifest": {"` + mediaFormat + `": [{"file_id": "aa11", "bitrate": 128000}]}}, "video_version_uri": "spotify:track:video"},
 				 "spotify:track:video": {"item": {"track_type": "VIDEO", "metadata": {"duration": 172000}, "manifest": {"` + mediaFormat + `": [{"file_id": "bb22", "bitrate": 128000}], "manifest_ids_video": [{"bitrate": null, "file_id": "160a9d67", "track_type": "VIDEO", "format": null}]}}}
 				}}`
-			} else if !strings.Contains(req.URL.Path, "/aa11/") {
+			} else if !strings.Contains(req.URL.Path, "aa11") {
 				t.Errorf("%s: plays the video's sound: %s", asked, req.URL.Path)
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil

@@ -452,6 +452,7 @@ func Run() error {
 			}
 			return web, err
 		}
+		configureNativeAudio(a.pl)
 		a.pl.Changed = a.playbackChanged
 		a.serveScripts()
 		a.applyHotkeys()

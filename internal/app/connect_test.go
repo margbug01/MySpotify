@@ -25,6 +25,9 @@ func testConnectApp(t *testing.T) *app {
 	})
 	a.pl.Control = a.connectControl
 	a.pl.Cue([]spotify.Track{{ID: "one", Name: "One", Duration: 200000}})
+	t.Cleanup(player.SetResolveForTest(func(string) (*spotify.Media, error) {
+		return &spotify.Media{Manifest: "#EXTM3U\n", Duration: time.Minute}, nil
+	}))
 	return a
 }
 

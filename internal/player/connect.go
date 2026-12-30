@@ -12,17 +12,35 @@ type QueueRequest struct {
 }
 
 func (p *Player) ConnectQueue(tracks []spotify.Track) {
-	if len(tracks) == 0 || p.track == nil || p.track.URI() != tracks[0].URI() {
+	if len(tracks) == 0 || p.track == nil {
 		return
 	}
-	renamed := p.track.ArtistNames() != tracks[0].ArtistNames()
+	// A queue view only makes sense with the track actually playing in it:
+	// never replace p.queue with a list whose head is some other song, and
+	// never move the current-track pointer to a different song.
+	pos := -1
+	for i := range tracks {
+		if tracks[i].URI() == p.track.URI() {
+			pos = i
+			break
+		}
+	}
+	if pos == -1 {
+		return
+	}
+	// Never cut what follows the current song down to a smaller snapshot
+	// (a two-state machine slice, or a lagging cluster).
+	if len(tracks)-pos < max(len(p.order)-p.at, 0) {
+		return
+	}
+	renamed := p.track.ArtistNames() != tracks[pos].ArtistNames()
 	p.queue = append([]spotify.Track(nil), tracks...)
 	p.order = make([]int, len(tracks))
 	for index := range p.order {
 		p.order[index] = index
 	}
-	p.at = 0
-	p.track = &p.queue[0]
+	p.at = pos
+	p.track = &p.queue[p.order[p.at]]
 	if renamed {
 		// Its artist named only now: the system, and what was played, hear.
 		p.announce(p.track, p.cover)
@@ -31,6 +49,24 @@ func (p *Player) ConnectQueue(tracks []spotify.Track) {
 	// What comes next may be known only now.
 	p.lyricsAhead()
 	p.refill()
+}
+
+// ApplyUpNext puts tracks (whose first is the song playing) as the queue to
+// show now, without restarting what plays or moving its position. The
+// caller sends the same tracks to Spotify Connect alongside, so screen and
+// Spotify name one queue instead of waiting on a later cluster push.
+func (p *Player) ApplyUpNext(tracks []spotify.Track) {
+	if len(tracks) == 0 || p.track == nil || tracks[0].URI() != p.track.URI() {
+		return
+	}
+	p.queue = append([]spotify.Track(nil), tracks...)
+	p.order = make([]int, len(tracks))
+	for index := range p.order {
+		p.order[index] = index
+	}
+	p.at = 0
+	p.track = &p.queue[0]
+	p.sync()
 }
 
 func (p *Player) ConnectOptions(options spotify.ConnectOptions) {

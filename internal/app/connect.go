@@ -435,13 +435,15 @@ func (a *app) reportConnect() {
 	ref := map[string]any{"state_machine_id": state.machine.ID, "state_id": sent, "paused": paused}
 	pos, duration := a.pl.Position().Milliseconds(), a.pl.Duration().Milliseconds()
 	if duration > 0 {
-		// The page's clock runs a little past the end of the song.
+		// A player's clock can run a little past the end of the song.
 		pos = min(pos, duration)
 	}
 	speed := a.connectSpeed()
+	format, bitrate, quality := a.pl.MediaInfo()
 	a.connectJob(func() error {
 		// Nothing the listener did: what goes wrong goes to the log, not to a
 		// toast that would come back every five seconds.
+		state.client.SetMediaInfo(spotify.SubStateMedia{Format: format, Bitrate: bitrate, AudioQuality: quality, MediaType: "AUDIO"})
 		err := connectReport(state.client, ref, pos, duration, speed)
 		if err != nil {
 			log.Printf("connect: %v (state %s, %d of %d ms)", err, sent, pos, duration)
@@ -642,7 +644,9 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 					state.err = l10n.T("Connect 状态冲突，正在重新同步")
 					current := map[string]any{"state_machine_id": state.machine.ID, "state_id": state.machine.States[state.ref.Index].ID, "paused": state.ref.Paused}
 					position, duration, speed := a.pl.Position().Milliseconds(), a.pl.Duration().Milliseconds(), a.connectSpeed()
+					format, bitrate, quality := a.pl.MediaInfo()
 					a.connectJob(func() error {
+						state.client.SetMediaInfo(spotify.SubStateMedia{Format: format, Bitrate: bitrate, AudioQuality: quality, MediaType: "AUDIO"})
 						return state.client.Reject(command.Machine, command.Ref, current, position, duration, speed)
 					})
 					return
@@ -749,27 +753,26 @@ func (a *app) syncConnectSource(track spotify.Track, contextURI string) {
 // after. Until the cluster has come to the track, the machine's two.
 func (a *app) connectQueue(index int) {
 	state := a.connect
-	track, err := state.machine.Track(index)
-	if err != nil {
+	cur := a.pl.Current()
+	if cur == nil {
 		return
 	}
 	state.mu.RLock()
 	queue := state.cluster.Queue()
 	state.mu.RUnlock()
 	for i := range queue {
-		if queue[i].URI() == track.URI() {
-			track.UID, track.Queued = queue[i].UID, queue[i].Queued
-			// The machine names some tracks' artists only by URI; the
-			// cluster may name them.
-			if track.Unnamed() && !queue[i].Unnamed() {
-				track.Artists = queue[i].Artists
-			}
-			queue[i] = track
+		if queue[i].URI() == cur.URI() {
+			// Slice from what is actually playing here, never from a machine
+			// state that lagged behind or ran ahead of local playback.
 			a.showConnectQueue(queue[i:])
 			return
 		}
 	}
-	a.pl.ConnectQueue(state.machine.Queue(index))
+	// Cluster hasn't caught up to the current track yet: only let the
+	// machine fill in an already tiny queue, never trim a fuller one.
+	if len(a.pl.Queue()) <= 2 {
+		a.pl.ConnectQueue(state.machine.Queue(index))
+	}
 }
 
 // showConnectQueue shows queue, naming the tracks the cluster gives only
@@ -913,6 +916,18 @@ func (a *app) connectControl(action string, value any) bool {
 	switch action {
 	case "play":
 		extra = a.connectQueueBody(state, target, value.(player.QueueRequest))
+		if target == state.client.ID && !a.isRemote() {
+			// Play locally on the full track list right away rather than
+			// leaving p.queue to a two-state machine or a later cluster
+			// message; the Connect job below still syncs server state_ref.
+			req := value.(player.QueueRequest)
+			if len(req.Tracks) > 0 {
+				control := a.pl.Control
+				a.pl.Control = nil
+				a.pl.PlayQueue(req.Tracks, req.Start)
+				a.pl.Control = control
+			}
+		}
 	case "toggle", "set_playing":
 		if target != state.client.ID {
 			a.sendPlayback(state, target, gen, value)
@@ -939,6 +954,11 @@ func (a *app) connectControl(action string, value any) bool {
 		action = "seek_to"
 		extra["value"] = max(0, value.(time.Duration).Milliseconds())
 	case "advance":
+		if value == nil && target == state.client.ID && !a.isRemote() {
+			// Natural end here: advance the full local queue locally (the
+			// machine only holds two states and could stop us on next==nil).
+			return false
+		}
 		if state.ref == nil {
 			return false
 		}
@@ -1035,6 +1055,13 @@ func (a *app) connectControl(action string, value any) bool {
 			return false
 		}
 		queue := append([]spotify.Track{*a.pl.Current()}, value.([]spotify.Track)...)
+		if target == state.client.ID && !a.isRemote() {
+			// Show the queue at once: connect-state next_tracks can lag the
+			// play command by tens of seconds (only catching up on pause).
+			// Spotify is given the exact same queue below, so its later
+			// snapshot agrees; stale smaller ones fail ConnectQueue's guard.
+			a.pl.ApplyUpNext(queue)
+		}
 		action, extra = "play", connectPlayBody(player.QueueRequest{Tracks: queue})
 		options := extra["options"].(map[string]any)
 		options["seek_to"] = a.pl.Position().Milliseconds()
@@ -1060,6 +1087,12 @@ func (a *app) connectControl(action string, value any) bool {
 		}
 		action, extra = "set_queue", body
 	case "skip_next", "skip_prev":
+		if target == state.client.ID && !a.isRemote() {
+			// Next/prev on this computer: step our own full queue locally.
+			// A bare REST skip_next/skip_prev to ourselves had no track and
+			// Spotify answered 403; reportConnect publishes the new state.
+			return false
+		}
 	default:
 		return false
 	}

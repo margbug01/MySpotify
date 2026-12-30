@@ -91,6 +91,9 @@ func lastClientToken() string {
 	if ct != "" {
 		return ct
 	}
+	if ct = cachedClientToken(); ct != "" {
+		return ct
+	}
 	return keptClientToken()
 }
 
@@ -110,13 +113,26 @@ func withClientToken(id Identity) Identity {
 var ClientTokenFile string
 
 func keepClientToken(token string, until time.Time) {
-	if ClientTokenFile != "" {
-		os.WriteFile(ClientTokenFile, []byte(token+"\n"+strconv.FormatInt(until.Unix(), 10)), 0o600)
+	refreshAt := time.Now().Add(12 * time.Hour)
+	if until.Before(refreshAt) {
+		refreshAt = until
 	}
+	keepClientTokenFull(token, until, refreshAt)
+}
+
+// keepClientTokenFull records a client token and both of its deadlines: until
+// is when the token itself runs out, refreshAt when it is to be refreshed
+// (clienttoken's refresh_after_seconds).
+func keepClientTokenFull(token string, until, refreshAt time.Time) {
+	ctMu.Lock()
+	ctToken, ctExpires, ctRefreshAt = token, until, refreshAt
+	ctMu.Unlock()
+	keepClientTokenFile(token, until, refreshAt)
 }
 
 // keptClientToken is the client token ClientTokenFile keeps, "" if there is
-// none or it has run out.
+// none or it has run out. Both the two-line file of earlier versions and the
+// three-line one (with its refresh time) are read.
 func keptClientToken() string {
 	if ClientTokenFile == "" {
 		return ""
@@ -125,8 +141,12 @@ func keptClientToken() string {
 	if err != nil {
 		return ""
 	}
-	token, until, _ := strings.Cut(string(b), "\n")
-	sec, err := strconv.ParseInt(until, 10, 64)
+	lines := strings.SplitN(string(b), "\n", 3)
+	if len(lines) < 2 {
+		return ""
+	}
+	token := strings.TrimSpace(lines[0])
+	sec, err := strconv.ParseInt(strings.TrimSpace(lines[1]), 10, 64)
 	if err != nil || !time.Now().Before(time.Unix(sec, 0)) {
 		return ""
 	}

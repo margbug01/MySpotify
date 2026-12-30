@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -57,6 +58,8 @@ type Web struct {
 	browserErr string
 	gen        int
 	outs       map[int]*webOut
+	licOnce    sync.Once
+	licClient  *LicenseClient
 	// heads are the starts of files fetched ahead of playing (Prefetch).
 	heads []*head
 
@@ -467,13 +470,9 @@ func (w *Web) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			http.Error(rw, "gone", http.StatusGone)
 			return
 		}
-		target := licenseHost + "/audio/license" + licenseQuery
-		if o.license != "" {
-			target = licenseOrigin + o.license
-		}
-		w.forward(rw, r, http.MethodPost, target)
+		w.forward(rw, r, http.MethodPost)
 	case p == "/cert":
-		w.forward(rw, r, http.MethodGet, licenseHost+"/application-certificate")
+		w.forward(rw, r, http.MethodGet)
 
 	case p == "/event" && r.Method == http.MethodPost:
 		var e struct {
@@ -563,76 +562,97 @@ func (w *Web) serveMedia(rw http.ResponseWriter, r *http.Request, rest string) {
 // License) is; tests swap it for their own.
 var licenseOrigin = "https://spclient.wg.spotify.com"
 
+// licenseClient is the LicenceClient shared by this server's pages, made
+// lazily so Web literals in tests work without starting a listener.
+func (w *Web) licenseClient() *LicenseClient {
+	w.licOnce.Do(func() {
+		if w.licClient == nil {
+			w.licClient = NewLicenseClient()
+		}
+	})
+	return w.licClient
+}
+
 // forward sends the key system's request to Spotify's licence
 // service, as the web player: once more, renewed, if the service turned
 // the identity down. The track it is for, gen in the query, notes the
 // answer.
-func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method, target string) {
-	var body []byte
-	if method == http.MethodPost {
-		b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			http.Error(rw, err.Error(), http.StatusBadRequest)
-			return
-		}
-		body = b
-	}
+func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method string) {
 	gen, _ := strconv.Atoi(r.URL.Query().Get("gen"))
 	o := w.out(gen)
-	var res *http.Response
-	var out []byte
-	for attempt := 0; ; attempt++ {
-		id, err := spotify.CurrentIdentity()
-		if attempt > 0 {
-			id, err = spotify.RenewedIdentity()
-		}
+	lc := w.licenseClient()
+	if method == http.MethodGet {
+		out, err := lc.Certificate(r.Context(), keySystem)
 		if err != nil {
-			log.Printf("player: %s: %v", r.URL.Path, err)
-			// An identity the network kept from being renewed, or Spotify's
-			// servers failing, was not turned down: the track is tried
-			// again, not stopped at.
-			answer, status := http.StatusUnauthorized, http.StatusUnauthorized
-			switch {
-			case serverFault(err):
-				answer, status = http.StatusBadGateway, http.StatusBadGateway
-			case netFault(err):
-				answer, status = 0, http.StatusBadGateway
-			}
-			o.answered(answer, 0)
-			http.Error(rw, err.Error(), status)
-			return
-		}
-		req, _ := http.NewRequestWithContext(r.Context(), method, target, bytes.NewReader(body))
-		req.Header.Set("client-token", id.ClientToken)
-		req.Header.Set("User-Agent", spotify.UserAgent)
-		req.Header.Set("Referer", "https://open.spotify.com/")
-		if method == http.MethodPost {
-			req.Header.Set("Authorization", "Bearer "+id.Token)
-			req.Header.Set("Content-Type", "application/octet-stream")
-		}
-		if res, err = spotify.Client.Do(req); err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
 			o.answered(0, 0)
 			http.Error(rw, err.Error(), http.StatusBadGateway)
 			return
 		}
-		out, _ = io.ReadAll(res.Body)
-		res.Body.Close()
-		if res.StatusCode != http.StatusUnauthorized || attempt > 0 {
-			break
-		}
-		log.Printf("player: %s: 401, renewing the identity", r.URL.Path)
+		rw.WriteHeader(http.StatusOK)
+		rw.Write(out)
+		return
 	}
-	wait := spotify.RetryAfter(res.Header)
-	if res.StatusCode != http.StatusOK {
-		log.Printf("player: %s: %s, retry after %v: %s", r.URL.Path, res.Status, wait, bytes.TrimSpace(out[:min(len(out), 200)]))
+	var body []byte
+	if method == http.MethodPost {
+		var err error
+		body, err = io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	mediaType, override := "audio", ""
+	if o != nil {
+		if o.video {
+			mediaType = "video"
+		}
+		override = o.license
+	}
+	out, status, wait, err := lc.Exchange(r.Context(), keySystem, mediaType, body, override)
+	if err != nil {
+		log.Printf("player: %s: %v", r.URL.Path, err)
+		var idErr *licIdentityError
+		switch {
+		case errors.As(err, &idErr):
+			// An identity the network kept from being renewed, or Spotify's
+			// servers failing, was not turned down: the track is tried
+			// again, not stopped at.
+			answer := status
+			if answer == 0 {
+				answer = http.StatusBadGateway
+			}
+			switch {
+			case serverFault(err):
+				answer = http.StatusBadGateway
+			case netFault(err):
+				answer = 0
+			}
+			o.answered(answer, 0)
+			st := status
+			if st <= 0 {
+				st = http.StatusBadGateway
+			}
+			http.Error(rw, err.Error(), st)
+		case r.Context().Err() != nil:
+			// The page aborted the request (its track was unloaded): no
+			// answer came back from Spotify for it.
+			o.answered(0, 0)
+		default:
+			o.answered(0, 0)
+			http.Error(rw, err.Error(), http.StatusBadGateway)
+		}
+		return
+	}
+	if status != http.StatusOK {
+		log.Printf("player: %s: %s, retry after %v: %s", r.URL.Path, fmt.Sprintf("%d %s", status, http.StatusText(status)), wait, bytes.TrimSpace(out[:min(len(out), 200)]))
 	} else if r.URL.Path == "/license" {
 		// Spotify gives a device only so many in a few hours: counted here,
 		// the log shows how many went before a 429.
 		log.Printf("player: track %d: licence granted", gen)
 	}
-	o.answered(res.StatusCode, wait)
-	rw.WriteHeader(res.StatusCode)
+	o.answered(status, wait)
+	rw.WriteHeader(status)
 	rw.Write(out)
 }
 

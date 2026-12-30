@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,16 @@ type ConnectEvent struct {
 	Err  error
 }
 
+// SubStateMedia is what a playing track puts into track-playback's sub_state
+// beside its position: its numeric format, bitrate, quality label and media
+// type ("" for "AUDIO").
+type SubStateMedia struct {
+	Format       int
+	Bitrate      int
+	AudioQuality string
+	MediaType    string
+}
+
 type Connect struct {
 	ID               string
 	Name             string
@@ -38,6 +49,40 @@ type Connect struct {
 	host             string
 	initialVolume    int
 	hasInitialVolume bool
+	mediaInfo        SubStateMedia
+	lastPos          int64
+}
+
+// SetMediaInfo sets the track format, bitrate and quality sub_state reports.
+func (c *Connect) SetMediaInfo(info SubStateMedia) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mediaInfo = info
+}
+
+// subStateLocked builds the sub_state object of _generateStatePayload; c.mu
+// is held by the caller.
+func (c *Connect) subStateLocked(position, duration int64, speed float64) map[string]any {
+	mediaType := c.mediaInfo.MediaType
+	if mediaType == "" {
+		mediaType = "AUDIO"
+	}
+	sub := map[string]any{
+		"playback_speed": speed,
+		"position":       position,
+		"duration":       duration,
+		"media_type":     mediaType,
+	}
+	if c.mediaInfo.Bitrate > 0 {
+		sub["bitrate"] = c.mediaInfo.Bitrate
+	}
+	if c.mediaInfo.AudioQuality != "" {
+		sub["audio_quality"] = c.mediaInfo.AudioQuality
+	}
+	if c.mediaInfo.Format > 0 {
+		sub["format"] = c.mediaInfo.Format
+	}
+	return sub
 }
 
 func (c *Connect) SetInitialVolume(v int) {
@@ -91,7 +136,7 @@ func (c *Connect) requestOnce(ctx context.Context, method, path, connection stri
 	req.Header.Set("Authorization", "Bearer "+id.Token)
 	req.Header.Set("client-token", id.ClientToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("User-Agent", BrowserUserAgent())
 	req.Header.Set("Origin", "https://open.spotify.com")
 	req.Header.Set("Referer", "https://open.spotify.com/")
 	req.Header.Set("app-platform", "WebPlayer")
@@ -155,7 +200,7 @@ func (c *Connect) session(receiver bool) error {
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	address := "wss://dealer.spotify.com/?access_token=" + url.QueryEscape(id.Token)
-	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPClient: Client, HTTPHeader: http.Header{"User-Agent": {UserAgent}}})
+	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPClient: Client, HTTPHeader: http.Header{"User-Agent": {BrowserUserAgent()}}})
 	if err != nil {
 		return errors.New(l10n.T("Connect: Dealer 连接失败"))
 	}
@@ -294,9 +339,9 @@ func (c *Connect) registerReceiver(ctx context.Context, connection string) error
 		vol = c.initialVolume
 	}
 	body := map[string]any{
-		"device": map[string]any{"brand": "spotify", "device_id": c.ID, "device_type": "computer", "model": "web_player", "name": c.Name, "metadata": map[string]any{}, "is_group": false, "platform_identifier": "web_player windows 10;chrome 141.0.0.0;desktop",
-			"capabilities": map[string]any{"change_volume": true, "enable_play_token": true, "supports_file_media_type": true, "play_token_lost_behavior": "pause", "disable_connect": false, "audio_podcasts": true, "video_playback": false, "manifest_formats": []string{"file_ids_mp4", "file_ids_mp4_dual"}}},
-		"outro_endcontent_snooping": false, "connection_id": connection, "client_version": "harmony:4.62.0", "volume": vol,
+		"device": map[string]any{"brand": "spotify", "device_id": c.ID, "device_type": "computer", "model": "web_player", "name": c.Name, "metadata": map[string]any{}, "is_group": false, "platform_identifier": platformIdentifierForUA(BrowserUserAgent()),
+			"capabilities": map[string]any{"change_volume": true, "enable_play_token": true, "supports_file_media_type": true, "play_token_lost_behavior": "pause", "disable_connect": false, "audio_podcasts": true, "video_playback": false, "manifest_formats": manifestFormatsForOS(runtime.GOOS)}},
+		"outro_endcontent_snooping": false, "connection_id": connection, "client_version": CurrentHarmonySDKID(), "volume": vol,
 	}
 	raw, err := c.request(ctx, http.MethodPost, "/track-playback/v1/devices", "", body)
 	if err != nil {
@@ -391,7 +436,20 @@ func (c *Connect) Report(ref any, position, duration int64, speed float64) error
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
-	body := map[string]any{"seq_num": c.seq, "state_ref": ref, "sub_state": map[string]any{"position": position, "duration": duration, "playback_speed": speed, "media_type": "AUDIO"}, "debug_source": "vinyl"}
+	// debug_source must be one of Harmony's enum members ("progress", "pause",
+	// ...); "vinyl" was rejected with INVALID_PARAMETER (HTTP 400).
+	source := "progress"
+	if speed == 0 {
+		source = "pause"
+	}
+	body := map[string]any{
+		"seq_num":           c.seq,
+		"state_ref":         ref,
+		"sub_state":         c.subStateLocked(position, duration, speed),
+		"previous_position": c.lastPos,
+		"debug_source":      source,
+	}
+	c.lastPos = position
 	raw, err := c.request(c.ctx, http.MethodPut, "/track-playback/v1/devices/"+c.ID+"/state", "", body)
 	if err == nil && len(raw) > 0 {
 		c.notify("report", raw, nil)
@@ -406,7 +464,9 @@ func (c *Connect) Reject(machine ConnectMachine, ref *ConnectRef, current any, p
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
-	body := map[string]any{"seq_nums": []int64{c.seq}, "state_ref": current, "sub_state": map[string]any{"position": position, "duration": duration, "playback_speed": speed, "media_type": "AUDIO"}, "rejected_state_refs": []any{map[string]any{"state_machine_id": machine.ID, "state_id": machine.States[ref.Index].ID, "paused": ref.Paused}}, "debug_source": "state_conflict"}
+	// Like the web player's _rejectState (_generateStatePayload with no
+	// debug_source), state_conflict omits debug_source altogether.
+	body := map[string]any{"seq_nums": []int64{c.seq}, "state_ref": current, "sub_state": c.subStateLocked(position, duration, speed), "rejected_state_refs": []any{map[string]any{"state_machine_id": machine.ID, "state_id": machine.States[ref.Index].ID, "paused": ref.Paused}}}
 	raw, err := c.request(c.ctx, http.MethodPost, "/track-playback/v1/devices/"+c.ID+"/state_conflict", "", body)
 	if err != nil {
 		return err

@@ -1,11 +1,15 @@
 package spotify
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -23,6 +27,12 @@ type Media struct {
 	Manifest string // HLS, its init and segments signed CDN URLs with byte ranges
 	Duration time.Duration
 	Bitrate  int // bits per second
+	// Format is the numeric file format (e.g. 10 for 128k, 11 for 256k), as
+	// track-playback's sub_state format names it; FileID and AudioQuality are
+	// the chosen rendition's id and quality label.
+	Format       int
+	FileID       string
+	AudioQuality string
 	// Video is the manifest of the track's music video, for ResolveVideo,
 	// "" for a track without one; or of a video podcast's episode.
 	Video string
@@ -60,11 +70,12 @@ type mediaEntry struct {
 }
 
 type mediaFile struct {
-	FileID    string   `json:"file_id"`
-	Format    looseInt `json:"format"`
-	Bitrate   looseInt `json:"bitrate"`
-	TrackType string   `json:"track_type"` // AUDIO, or a video podcast's VIDEO
-	FileURL   string   `json:"file_url"`   // externalFormat's
+	FileID       string   `json:"file_id"`
+	Format       looseInt `json:"format"`
+	Bitrate      looseInt `json:"bitrate"`
+	AudioQuality string   `json:"audio_quality"`
+	TrackType    string   `json:"track_type"` // AUDIO, or a video podcast's VIDEO
+	FileURL      string   `json:"file_url"`   // externalFormat's
 }
 
 // looseInt accepts 11 and "11": the service sends either; and null, as
@@ -119,6 +130,15 @@ const lowestBitrate = 128000
 // to play; the licence of the 256k one it is refused (403). With
 // SetHighQuality it is at the highest, unless refused for uri before.
 func ResolveMedia(uri string) (*Media, error) {
+	return ResolveMediaContext(context.Background(), uri)
+}
+
+// ResolveMediaContext is ResolveMedia bound to ctx: its requests and any
+// fallbacks stop when ctx is done.
+func ResolveMediaContext(ctx context.Context, uri string) (*Media, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	formats := append([]string{mediaFormat}, mediaFallbacks...)
 	asked := append(slices.Clone(formats), videoFormat)
 	episode := strings.HasPrefix(uri, "spotify:episode:")
@@ -129,7 +149,7 @@ func ResolveMedia(uri string) (*Media, error) {
 	for _, f := range asked {
 		query += "&manifestFileFormat=" + f
 	}
-	raw, err := spGet("/track-playback/v1/media/"+uri+"?"+strings.TrimPrefix(query, "&"), "application/json")
+	raw, err := spGetContext(ctx, "/track-playback/v1/media/"+uri+"?"+strings.TrimPrefix(query, "&"), "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -175,16 +195,147 @@ func ResolveMedia(uri string) (*Media, error) {
 	if _, err := hex.DecodeString(f.FileID); err != nil || f.FileID == "" {
 		return nil, fmt.Errorf("track-playback: bad file ID %q", f.FileID)
 	}
-	manifest, err := spGet("/sneaktables/v2/hls/1/"+f.FileID+"/audio.m3u8", "application/vnd.apple.mpegurl")
+	manifest, err := resolveTrackManifest(ctx, f.FileID, int(f.Format))
 	if err != nil {
 		return nil, err
 	}
 	return &Media{
-		Manifest: adaptManifest(string(manifest), f.FileID),
-		Duration: time.Duration(entry.Item.Metadata.Duration) * time.Millisecond,
-		Bitrate:  int(f.Bitrate),
-		Video:    videoOf(entry, body.Media),
+		Manifest:     adaptManifest(manifest, f.FileID),
+		Duration:     time.Duration(entry.Item.Metadata.Duration) * time.Millisecond,
+		Bitrate:      int(f.Bitrate),
+		Format:       int(f.Format),
+		FileID:       f.FileID,
+		AudioQuality: f.AudioQuality,
+		Video:        videoOf(entry, body.Media),
 	}, nil
+}
+
+// The three network steps of resolving a track's manifest, as package vars
+// so tests can stub them without network. On macOS the web player's own
+// path (storage-resolve + seektable, synthesized locally into HLS) is tried
+// before sneaktables.
+var (
+	fetchStorageResolve = storageResolveURLs
+	fetchSeektable      = fetchSeektableJSON
+	fetchHLSManifest    = fetchSneaktablesHLS
+)
+
+// storageResolveURLs asks spclient where the CDN keeps fileID's audio, as
+// Harmony's eH.getCDNURL does: v2 with the numeric format when known, the
+// non-v2 path otherwise. Returns cdnurl (first entry is primary, rest
+// mirrors).
+func storageResolveURLs(ctx context.Context, fileID string, format int) ([]string, error) {
+	prefix := "files/audio/interactive"
+	rel := prefix + "/" + url.PathEscape(fileID)
+	if format > 0 {
+		rel = "v2/" + prefix + "/" + strconv.Itoa(format) + "/" + url.PathEscape(fileID)
+	}
+	raw, err := spGetContext(ctx, "/storage-resolve/"+rel+"?version=10000000&product=9&platform=39&alt=json", "application/json")
+	if err != nil {
+		return nil, err
+	}
+	var v struct {
+		CDNURL []string `json:"cdnurl"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	if len(v.CDNURL) == 0 || v.CDNURL[0] == "" {
+		return nil, errors.New("storage-resolve: no cdnurl")
+	}
+	return v.CDNURL, nil
+}
+
+// fetchSeektableJSON gets the seektable from seektables.spotifycdn.com. As
+// in the vendor transport, a full https URL is not a @webgate request, so no
+// Authorization bearer is attached; it goes with browser UA and Origin.
+func fetchSeektableJSON(ctx context.Context, fileID string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://seektables.spotifycdn.com/v1/seektable/"+url.PathEscape(fileID), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", BrowserUserAgent())
+	req.Header.Set("Origin", "https://open.spotify.com")
+	req.Header.Set("Referer", "https://open.spotify.com/")
+	req.Header.Set("Accept", "application/json")
+	res, err := Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, turnedDown(res.StatusCode, "seektable: "+res.Status)
+	}
+	return body, nil
+}
+
+func fetchSneaktablesHLS(ctx context.Context, fileID string) ([]byte, error) {
+	return spGetContext(ctx, "/sneaktables/v2/hls/1/"+fileID+"/audio.m3u8", "application/vnd.apple.mpegurl")
+}
+
+// buildSeektableM3U8 turns a seektable v2 and its resolved CDN URL into the
+// HLS manifest web player class el (AudioManifestHLSContent) builds through
+// function ea: byte ranges over the single CDN file, init segment as
+// EXT-X-MAP, and skd:// key line for assetID (fileID). Segment durations are
+// duration/timescale seconds and byteEnd in seektable is inclusive, which
+// ea writes as BYTERANGE (1+byteEnd-byteStart)@byteStart.
+func buildSeektableM3U8(cdnURL, fileID string, raw []byte) (string, error) {
+	if cdnURL == "" || fileID == "" {
+		return "", errors.New("seektable: missing cdn URL or file ID")
+	}
+	var st struct {
+		SeektableVersion int   `json:"seektableVersion"`
+		Offset           int64 `json:"offset"`
+		Timescale        int64 `json:"timescale"`
+		Segments         []struct {
+			Duration float64 `json:"duration"`
+			Size     int64   `json:"size"`
+		} `json:"segments"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return "", err
+	}
+	if st.SeektableVersion != 2 {
+		return "", fmt.Errorf("seektable: unsupported version %d", st.SeektableVersion)
+	}
+	if st.Timescale <= 0 || st.Offset < 0 || len(st.Segments) == 0 {
+		return "", errors.New("seektable: malformed segments or timescale")
+	}
+	lines := []string{
+		"#EXTM3U",
+		"#EXT-X-VERSION:6",
+		"#EXT-X-TARGETDURATION:10", // el.getURL passes targetDuration: 10
+		"#EXT-X-MEDIA-SEQUENCE:0",
+		"#EXT-X-PLAYLIST-TYPE:VOD",
+		`#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://` + strings.ToLower(fileID) + `",KEYFORMATVERSIONS="1",KEYFORMAT="com.apple.streamingkeydelivery"`,
+	}
+	// Init segment: byteRanges.audio {start: 0, end: offset-1}.
+	mapLine := `#EXT-X-MAP:URI="` + cdnURL + `"`
+	if st.Offset-1 != 0 { // ea checks map.byteEnd for JS truthiness
+		mapLine += fmt.Sprintf(`,BYTERANGE="%d@0"`, st.Offset)
+	}
+	lines = append(lines, mapLine)
+	start := st.Offset
+	for _, seg := range st.Segments {
+		if seg.Size < 0 || seg.Duration < 0 {
+			return "", errors.New("seektable: negative segment size or duration")
+		}
+		end := start + seg.Size - 1
+		sec := strconv.FormatFloat(seg.Duration/float64(st.Timescale), 'f', -1, 64)
+		lines = append(lines, "#EXTINF:"+sec+",")
+		if end != 0 && start >= 0 { // ea: byteEnd truthy and byteStart !== undefined
+			lines = append(lines, fmt.Sprintf("#EXT-X-BYTERANGE:%d@%d", 1+end-start, start))
+		}
+		lines = append(lines, cdnURL)
+		start += seg.Size
+	}
+	lines = append(lines, "#EXT-X-ENDLIST")
+	return strings.Join(lines, "\n") + "\n", nil
 }
 
 // ErrNoAudioHere is what ResolveMedia says of an episode with no audio

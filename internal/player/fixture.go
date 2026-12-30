@@ -69,3 +69,11 @@ func SetLyricsFetcherForTest(fn func(spotify.Track) []lyrics.Line) func() {
 	lyricsOf = fn
 	return func() { lyricsOf = old }
 }
+
+// SetResolveForTest swaps media resolution for tests and returns a restore
+// function, so local queue advances never reach Spotify's servers.
+func SetResolveForTest(fn func(string) (*spotify.Media, error)) func() {
+	old := resolve
+	resolve = fn
+	return func() { resolve = old }
+}

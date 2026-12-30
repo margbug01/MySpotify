@@ -1,6 +1,7 @@
 package player
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -8,9 +9,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	mygo "vinyl/internal/player/desktop"
@@ -59,6 +62,11 @@ type Player struct {
 	Web    *Web
 	Cache  *Cache
 	NewWeb func() (*Web, error)
+	// Backend, when non-nil, plays audio in place of Web (a native AVPlayer
+	// backend on macOS); NewBackend builds one lazily when Backend and Web
+	// are both nil. Video still plays in Video's page.
+	Backend    AudioBackend
+	NewBackend func() (AudioBackend, error)
 	// Video plays music videos, made by NewVideo the first time one plays.
 	Video    *Web
 	NewVideo func() (*Web, error)
@@ -119,6 +127,14 @@ type Player struct {
 	err        string
 	gen        int // counts loads, to drop the results of stale ones
 	skipped    int // the tracks skipped, as they could not play, before this one
+	// loadCancel cancels the current load's media lookup once a newer load
+	// or CloseWeb supersedes it; coalesceGen identifies the last scheduled
+	// coalesced skip so earlier settle timers do nothing; lastSkipAt is when
+	// the listener last asked for Next.
+	loadCancel  context.CancelFunc
+	coalesceGen int
+	lastSkipAt  time.Time
+	aheadGen    atomic.Uint64 // bumped on each new cue/close; stale ahead timers check it
 
 	// Spotify turned the track away for asking too often: it loads again
 	// once the wait is over, if it is to play then.
@@ -230,6 +246,9 @@ func (p *Player) sync() {
 var pageNowPlaying = runtime.GOOS == "darwin"
 
 func (p *Player) needsNativeNowPlaying() bool {
+	if p.isNativeAudio() && !p.showsVideo && !p.IsRemote() {
+		return true
+	}
 	return !pageNowPlaying || p.IsRemote() || p.idleNative
 }
 
@@ -329,8 +348,7 @@ func (p *Player) ended() {
 			if strings.HasPrefix(msg, "backendError ") {
 				p.pending = p.Position()
 				p.stop()
-				p.Web.Close()
-				p.Web = nil
+				p.closeAudioBackend()
 				p.err, p.playing = "音频播放进程已退出，点击播放重试", false
 				p.sync()
 				return
@@ -350,10 +368,7 @@ func (p *Player) ended() {
 				// one, to try again in a page made anew.
 				p.pending = p.Position()
 				p.stop()
-				if p.Web != nil {
-					p.Web.Close()
-					p.Web = nil
-				}
+				p.closeAudioBackend()
 				p.err, p.playing = "播放没能开始，这台设备可能解不开加密音频（DRM），点击播放重试", false
 				p.sync()
 				return
@@ -987,7 +1002,7 @@ func (p *Player) Next() {
 		}
 		at = 0
 	}
-	p.load(at)
+	p.loadSkippingKind(at, 0, true, 0, true)
 }
 
 func (p *Player) Prev() {
@@ -1144,8 +1159,8 @@ func (p *Player) SetVolume(v float64) {
 // SetCrossfade sets how many seconds a song overlaps the next, 0 for none.
 func (p *Player) SetCrossfade(secs float64) {
 	p.crossfade = min(max(secs, 0), 12)
-	if p.Web != nil {
-		p.Web.SetCrossfade(p.crossfade)
+	if b := p.audioBackend(); b != nil {
+		b.SetCrossfade(p.crossfade)
 	}
 }
 
@@ -1197,6 +1212,7 @@ func (p *Player) SetEqualizer(on bool, gains [6]float64) {
 	if out, ok := p.out.(equalized); ok {
 		out.SetEqualizer(p.eq)
 	}
+	p.switchAudioBackendIfNeeded()
 }
 
 // normalizing is an Output that brings its song to a loudness, and hears
@@ -1211,6 +1227,7 @@ type normalizing interface {
 func (p *Player) SetNormalize(target float64) {
 	p.norm = target
 	p.normalize()
+	p.switchAudioBackendIfNeeded()
 }
 
 // normalize tells the song playing the loudness to bring it to, and its
@@ -1361,6 +1378,16 @@ func (p *Player) Levels() ([Bands]float32, bool) {
 }
 
 func (p *Player) updateIdle() {
+	if p.isNativeAudio() && p.audioBackend() != nil {
+		// A native audio backend holds no WebView and its key session stays
+		// warm: keep it across a long pause rather than tearing it down.
+		if p.idle != nil {
+			p.idle.Stop()
+			p.idle = nil
+		}
+		p.idleGen++
+		return
+	}
 	if p.Web == nil || p.playing || p.loading {
 		if p.idle != nil {
 			p.idle.Stop()
@@ -1380,6 +1407,9 @@ func (p *Player) updateIdle() {
 }
 
 func (p *Player) releaseIdle(gen int) {
+	if p.isNativeAudio() {
+		return
+	}
 	if gen != p.idleGen || p.playing || p.loading || p.Web == nil {
 		return
 	}
@@ -1402,7 +1432,7 @@ func (p *Player) releaseIdle(gen int) {
 // whose page goes away with what keeps it (Android's playback service): the
 // next play loads a page anew and picks up from there.
 func (p *Player) Release() {
-	if p.Web == nil {
+	if p.audioBackend() == nil {
 		return
 	}
 	p.playing = false
@@ -1418,11 +1448,9 @@ func (p *Player) CloseWeb() {
 		p.idle = nil
 	}
 	p.idleGen++
+	p.cancelLoad()
 	p.stop()
-	if p.Web != nil {
-		p.Web.Close()
-		p.Web = nil
-	}
+	p.closeAudioBackend()
 }
 
 func (p *Player) stop() {
@@ -1452,9 +1480,39 @@ func (p *Player) load(at int) {
 	p.loadSkipping(at, 0, true, 0)
 }
 
+// skipSettleDelay is how long a burst of rapid Next presses settles before
+// resolving the last track, so intermediate ones never fetch media or a
+// licence.
+const skipSettleDelay = 150 * time.Millisecond
+
+// skipBurstWindow is how soon after a Next another Next counts as part of a
+// burst.
+const skipBurstWindow = 400 * time.Millisecond
+
+// cancelLoad abandons the in-flight media lookup, if any, and disarms any
+// coalesced skip not yet resolved.
+func (p *Player) cancelLoad() {
+	if p.loadCancel != nil {
+		p.loadCancel()
+		p.loadCancel = nil
+	}
+	p.coalesceGen++
+	p.aheadGen.Add(1)
+}
+
 // loadSkipping loads the track at order[at], to play or not, from from,
 // skipping those that cannot play: skipped of them so far.
 func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
+	p.loadSkippingKind(at, skipped, play, from, false)
+}
+
+// loadSkippingKind cues the track at once so the queue and title follow the
+// click, and resolves and opens it: straight away, or after skipSettleDelay
+// when userSkip is part of a rapid burst of Next presses. A skip within the
+// burst window only settles once its timer still holds the newest token, so
+// one ResolveMedia and one licence belong to the track that finally plays.
+func (p *Player) loadSkippingKind(at, skipped int, play bool, from time.Duration, userSkip bool) {
+	wasLoading := p.loading
 	gen, t := p.cue(at, play, from)
 	p.skipped = skipped
 	// Asked now, the licence would be turned away and the wait begin anew.
@@ -1465,27 +1523,99 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 	}
 	p.loading = true
 	p.updateIdle()
-	resolveMedia := resolve
-	if m := p.takeAhead(t.ID); m != nil {
-		resolveMedia = func(string) (*spotify.Media, error) { return m, nil }
+	coalesce := userSkip && (wasLoading || time.Since(p.lastSkipAt) < skipBurstWindow)
+	if userSkip {
+		p.lastSkipAt = time.Now()
+	}
+	if coalesce {
+		p.coalesceGen++
+		token := p.coalesceGen
+		afterFunc(skipSettleDelay, func() {
+			p.post(func() {
+				if token != p.coalesceGen || gen != p.gen {
+					return
+				}
+				p.loadSkippingNow(gen, at, skipped, t)
+			})
+		})
+		return
+	}
+	p.loadSkippingNow(gen, at, skipped, t)
+}
+
+// resolveContext, when set (at integration to spotify.ResolveMediaContext),
+// resolves a track's media honouring ctx's cancellation. While nil,
+// resolveTrack runs resolve on a goroutine and drops its answer if ctx is
+// cancelled, keeping tests that swap resolve working.
+var resolveContext func(context.Context, string) (*spotify.Media, error)
+
+// resolveTrack resolves uri, abandoning a resolve still running if ctx is
+// cancelled so a skipped track never holds up the one after it.
+func (p *Player) resolveTrack(ctx context.Context, uri string) (*spotify.Media, error) {
+	return skipResolveTrack(ctx, uri, resolve, resolveContext)
+}
+
+// skipResolveTrack runs resolveMedia (or ctxResolve when non-nil), returning
+// ctx's error as soon as ctx is done even if resolveMedia ignores ctx.
+func skipResolveTrack(ctx context.Context, uri string, resolveMedia func(string) (*spotify.Media, error), ctxResolve func(context.Context, string) (*spotify.Media, error)) (*spotify.Media, error) {
+	if ctxResolve != nil {
+		return ctxResolve(ctx, uri)
+	}
+	type skipResult struct {
+		m   *spotify.Media
+		err error
+	}
+	ch := make(chan skipResult, 1)
+	go func() {
+		m, err := resolveMedia(uri)
+		ch <- skipResult{m, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.m, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// loadSkippingNow resolves the cued track t of load gen and opens it on the
+// main thread when it arrives and is still current.
+func (p *Player) loadSkippingNow(gen, at, skipped int, t spotify.Track) {
+	// One-shot: starting a resolve disarms this and any other scheduled skip.
+	p.coalesceGen++
+	ctx, cancel := context.WithCancel(context.Background())
+	p.loadCancel = cancel
+	ahead := p.takeAhead(t.ID)
+	resolveMedia, ctxResolve := resolve, resolveContext
+	if ctxResolve == nil && reflect.ValueOf(resolveMedia).Pointer() == reflect.ValueOf(spotify.ResolveMedia).Pointer() {
+		// Default resolver: cancel its HTTP requests on supersede, not just
+		// abandon the answer. Tests swapping resolve keep their fake.
+		ctxResolve = spotify.ResolveMediaContext
 	}
 	video, findVideo := p.video, resolveVideo
 	go func() {
-		m, err := resolveMedia(t.URI())
+		var m *spotify.Media
+		var err error
+		if ahead != nil {
+			m = ahead
+		} else {
+			m, err = skipResolveTrack(ctx, t.URI(), resolveMedia, ctxResolve)
+		}
 		var v *spotify.Video
-		if err == nil && video && m.Video != "" {
+		if err == nil && ctx.Err() == nil && video && m.Video != "" {
 			v = videoOf(m, findVideo)
 		}
+		if ctx.Err() != nil {
+			// Superseded or stopped meanwhile: its result is nobody's to play.
+			return
+		}
 		p.post(func() {
-			if gen != p.gen {
+			if gen != p.gen || ctx.Err() != nil {
 				return
 			}
 			p.loading = false
-			if err == nil && p.Web == nil && p.NewWeb != nil {
-				p.Web, err = p.NewWeb()
-			}
-			if err == nil && p.Web == nil {
-				err = errNoWeb
+			if err == nil {
+				err = p.ensureAudioBackend()
 			}
 			if err != nil {
 				log.Printf("player: %s: %v", t.URI(), err)
@@ -1543,23 +1673,21 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		p.out, p.showsVideo = p.Video.OpenVideo(v), true
 		p.lead = leadGuess(p.track, v)
 	} else {
-		if p.Web == nil && p.NewWeb != nil {
-			var err error
-			if p.Web, err = p.NewWeb(); err != nil {
-				log.Printf("player: %v", err)
-			}
+		if err := p.ensureAudioBackend(); err != nil {
+			log.Printf("player: %v", err)
 		}
-		if p.Web == nil {
+		b := p.audioBackend()
+		if b == nil {
 			p.err, p.playing = "这首歌暂时无法播放", false
 			p.sync()
 			return
 		}
 		if p.crossfade > 0 {
-			p.Web.SetCrossfade(p.crossfade)
+			b.SetCrossfade(p.crossfade)
 		}
-		p.Web.SetLead(p.overlap)
+		b.SetLead(p.overlap)
 		p.overlap = 0
-		p.out = p.Web.Open(m)
+		p.out = b.Open(m)
 	}
 	// From its middle, as a session picked up again, it fades in.
 	level := 1.0
@@ -1721,6 +1849,7 @@ func (p *Player) videoFailed(msg string) {
 // not, and loads its cover and lyrics but not its audio, which
 // loadSkipping goes on to load. Its generation and track are returned.
 func (p *Player) cue(at int, play bool, from time.Duration) (int, spotify.Track) {
+	p.cancelLoad()
 	p.stop()
 	p.idleNative = false
 	p.gen++
@@ -1825,12 +1954,14 @@ var aheadDelay = 3 * time.Second
 // are signed for a while.
 const aheadFresh = 10 * time.Minute
 
-// mediaAhead resolves the track after this one as this one starts, and has
-// the web player fetch the start of its file: the next track then starts
-// without waiting on the service or the CDN, only on its licence. Only a
-// web player that serves its page fetches ahead.
+// mediaAhead resolves the track after this one as this one starts, and, on
+// a web player that serves its page, has it fetch the start of its file:
+// the next track then starts without waiting on the service or the CDN,
+// only on its licence. A native audio backend keeps the resolved media for
+// takeAhead and leaves fetching and licences to its own player.
 func (p *Player) mediaAhead() {
-	if p.Web == nil || p.Web.server == nil || len(p.order) < 2 {
+	web := p.Web
+	if len(p.order) < 2 || (!p.isNativeAudio() && (web == nil || web.server == nil)) {
 		return
 	}
 	// The one Next goes to: after the last, the first, but for a radio,
@@ -1847,19 +1978,25 @@ func (p *Player) mediaAhead() {
 		return
 	}
 	p.upNext.id, p.upNext.m = next.ID, nil
-	resolveMedia, web := resolve, p.Web
+	resolveMedia, gen, aheadGen := resolve, p.gen, p.aheadGen.Load()
 	time.AfterFunc(aheadDelay, func() {
+		if p.aheadGen.Load() != aheadGen {
+			return
+		}
 		m, err := resolveMedia(next.URI())
 		if err != nil {
 			log.Printf("player: ahead %s: %v", next.URI(), err)
 			return
 		}
 		p.post(func() {
-			if p.upNext.id == next.ID {
-				p.upNext.m, p.upNext.at = m, time.Now()
+			if gen != p.gen || p.upNext.id != next.ID {
+				return
+			}
+			p.upNext.m, p.upNext.at = m, time.Now()
+			if web != nil && web.server != nil && !p.isNativeAudio() {
+				web.Prefetch(m)
 			}
 		})
-		web.Prefetch(m)
 	})
 }
 
