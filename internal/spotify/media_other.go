@@ -2,6 +2,8 @@
 
 package spotify
 
+import "context"
+
 // mediaFormat is the files the web player asks for where Widevine
 // decrypts: AAC encrypted with cenc.
 const mediaFormat = "file_ids_mp4"
@@ -15,3 +17,10 @@ var mediaFallbacks = []string{"file_ids_mp4_dual"}
 
 // adaptManifest leaves the manifest as the service writes it, for Widevine.
 func adaptManifest(m, fileID string) string { return m }
+
+// resolveTrackManifest keeps the sneaktables HLS manifest on Widevine
+// platforms (its key line and layout are Widevine's).
+func resolveTrackManifest(ctx context.Context, fileID string, format int) (string, error) {
+	b, err := fetchHLSManifest(ctx, fileID)
+	return string(b), err
+}

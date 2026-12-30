@@ -1,6 +1,11 @@
 package spotify
 
-import "strings"
+import (
+	"context"
+	"errors"
+	"log"
+	"strings"
+)
 
 // mediaFormat is the files the web player asks for in Safari: AAC
 // encrypted with cbcs, which FairPlay, the one key system WebKit has,
@@ -31,4 +36,30 @@ func adaptManifest(m, fileID string) string {
 		lines[i] = `#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://` + strings.ToLower(fileID) + `",KEYFORMATVERSIONS="1",KEYFORMAT="com.apple.streamingkeydelivery"` + end
 	}
 	return strings.Join(lines, "\n")
+}
+
+// resolveTrackManifest gets the audio manifest for a FairPlay cbcs file the
+// way the web player in Safari does: CDN URL from storage-resolve and byte
+// ranges from the seektable, built into an HLS manifest locally. Only when
+// either step fails does it fall back to spclient's sneaktables m3u8.
+func resolveTrackManifest(ctx context.Context, fileID string, format int) (string, error) {
+	urls, srErr := fetchStorageResolve(ctx, fileID, format)
+	if srErr == nil && len(urls) > 0 {
+		raw, stErr := fetchSeektable(ctx, fileID)
+		if stErr == nil {
+			m, mErr := buildSeektableM3U8(urls[0], fileID, raw)
+			if mErr == nil {
+				return m, nil
+			}
+			stErr = mErr
+		}
+		log.Printf("spotify: seektable HLS for %s fell back to sneaktables: %v", fileID, stErr)
+	} else {
+		if srErr == nil {
+			srErr = errors.New("empty cdnurl")
+		}
+		log.Printf("spotify: storage-resolve for %s fell back to sneaktables: %v", fileID, srErr)
+	}
+	b, err := fetchHLSManifest(ctx, fileID)
+	return string(b), err
 }

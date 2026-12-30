@@ -1,11 +1,13 @@
 package spotify
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -47,6 +49,21 @@ func LoadOps() {
 	if err != nil {
 		return
 	}
+	var file opsFileData
+	if json.Unmarshal(b, &file) == nil && file.Queries != nil {
+		opsMu.Lock()
+		for op, h := range file.Queries {
+			if _, ok := ops[op]; ok && hash64.MatchString(h) {
+				ops[op] = h
+			}
+		}
+		opsMu.Unlock()
+		if file.HarmonyTagged != "" || file.ClientVersion != "" {
+			setWebVersions(file.HarmonyTagged, file.ClientVersion)
+		}
+		return
+	}
+	// Legacy format: a bare map of query name to hash.
 	var kept map[string]string
 	if json.Unmarshal(b, &kept) != nil {
 		return
@@ -58,6 +75,12 @@ func LoadOps() {
 			ops[op] = h
 		}
 	}
+}
+
+type opsFileData struct {
+	Queries       map[string]string `json:"queries,omitempty"`
+	ClientVersion string            `json:"client_version,omitempty"`
+	HarmonyTagged string            `json:"harmony_tagged,omitempty"`
 }
 
 var hash64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -92,7 +115,11 @@ func refreshOps(op, used string) bool {
 			ops[name] = h
 		}
 	}
-	kept, _ := json.Marshal(ops)
+	kept, _ := json.Marshal(opsFileData{
+		Queries:       maps.Clone(ops),
+		ClientVersion: CurrentClientVersion(),
+		HarmonyTagged: strings.TrimPrefix(CurrentHarmonySDKID(), "harmony:"),
+	})
 	opsMu.Unlock()
 	log.Printf("spotify: %d query hashes read again, %s now %s", len(found), op, opHash(op))
 	if OpsFile != "" {
@@ -106,7 +133,69 @@ var (
 	opDecl    = regexp.MustCompile(`"(\w+)","(?:query|mutation)","([0-9a-f]{64})"`)
 	chunkMap  = regexp.MustCompile(`\.u=\w+=>""\+\(\(\{([^}]*)\}\)\[\w+\]\|\|\w+\)\+"\."\+\(\{([^}]*)\}\)\[\w+\]\+"\.js"`)
 	chunkPair = regexp.MustCompile(`(\d+):"([^"]+)"`)
+
+	// Harmony's version module exports {tagged:"4.83.0-2ceb6ec9e",version:"4.83.0",...}
+	// (getSDKId returns "harmony:" + tagged).
+	taggedThenVersion = regexp.MustCompile(`tagged:"([^"]+)",version:"([^"]+)"`)
+	versionThenTagged = regexp.MustCompile(`version:"([^"]+)",tagged:"([^"]+)"`)
+	taggedAlone       = regexp.MustCompile(`tagged:"([0-9][^"]*)"`)
 )
+
+// harmonyTaggedFromJS reads Harmony's tagged version from the web player's
+// main script, "" if the script has none. It never fails hash refresh.
+func harmonyTaggedFromJS(js string) string {
+	if m := taggedThenVersion.FindStringSubmatch(js); m != nil {
+		return m[1]
+	}
+	if m := versionThenTagged.FindStringSubmatch(js); m != nil {
+		return m[2]
+	}
+	if m := taggedAlone.FindStringSubmatch(js); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// clientVersionFromHTML reads appServerConfig's clientVersion from the web
+// player page. Spotify embeds it base64-encoded in <script id="appServerConfig">;
+// plain JSON is accepted too. Returns "" if not found or unreadable.
+func clientVersionFromHTML(html string) string {
+	i := strings.Index(html, `id="appServerConfig"`)
+	if i < 0 {
+		i = strings.Index(html, `id='appServerConfig'`)
+	}
+	if i < 0 {
+		return ""
+	}
+	rest := html[i:]
+	open := strings.IndexByte(rest, '>')
+	if open < 0 {
+		return ""
+	}
+	rest = rest[open+1:]
+	end := strings.Index(rest, "</script>")
+	if end < 0 {
+		return ""
+	}
+	text := strings.TrimSpace(rest[:end])
+	payloads := [][]byte{}
+	if raw, err := base64.StdEncoding.DecodeString(text); err == nil {
+		payloads = append(payloads, raw)
+	}
+	if raw, err := base64.RawStdEncoding.DecodeString(text); err == nil {
+		payloads = append(payloads, raw)
+	}
+	payloads = append(payloads, []byte(text))
+	for _, p := range payloads {
+		var v struct {
+			ClientVersion string `json:"clientVersion"`
+		}
+		if json.Unmarshal(p, &v) == nil && v.ClientVersion != "" {
+			return v.ClientVersion
+		}
+	}
+	return ""
+}
 
 // scriptHashes returns the hashes of the queries the web player's scripts
 // declare: those of its main script, and of the scripts it loads as
@@ -137,6 +226,9 @@ func scriptHashes(need map[string]bool) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Follow the live web player's Harmony and client build versions while
+	// we are reading its script; missing fields leave known ones in place.
+	setWebVersions(harmonyTaggedFromJS(js), clientVersionFromHTML(page))
 	found := map[string]string{}
 	scan := func(js string) {
 		for _, m := range opDecl.FindAllStringSubmatch(js, -1) {

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"vinyl/internal/spotify"
 )
 
 func idleTestWeb() (*Web, error) {
@@ -181,5 +182,25 @@ func TestWebCloseBeforeReady(t *testing.T) {
 	if err == nil {
 		response.Body.Close()
 		t.Fatal("HTTP listener remained alive")
+	}
+}
+
+// Let go of while a song loads, the player loads it again on play: the load
+// was dropped and play went on waiting for it.
+func TestReleaseWhileLoadingLoadsAgain(t *testing.T) {
+	old := resolve
+	hang := make(chan struct{})
+	resolve = func(string) (*spotify.Media, error) { <-hang; return nil, errNoWeb }
+	defer func() { close(hang); resolve = old }()
+	p := New(func(func()) {})
+	p.Web = &Web{cmds: make(chan string, 9), vol: make(chan float64, 1), outs: map[int]*webOut{}}
+	p.PlayQueue([]spotify.Track{{ID: "1"}}, 0)
+	p.Release()
+	if p.Loading() {
+		t.Fatal("loading with nothing under way")
+	}
+	p.TogglePlay()
+	if !p.Loading() || p.loadCancel == nil {
+		t.Fatal("play did not load the song again")
 	}
 }

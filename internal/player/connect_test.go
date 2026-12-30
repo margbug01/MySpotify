@@ -98,8 +98,8 @@ func TestConnectQueueAnnouncesANamedArtist(t *testing.T) {
 	p.Cue([]spotify.Track{{ID: "song", Name: "Song", Artists: []spotify.Artist{{ID: "spotify:artist:s"}}}})
 	p.Changed = func() { changed++ }
 	named := []spotify.Track{{ID: "song", Name: "Song", Artists: []spotify.Artist{{Name: "Singer"}}}}
-	p.ConnectQueue(named)
-	p.ConnectQueue(named)
+	p.ConnectQueue(named, false)
+	p.ConnectQueue(named, false)
 	if p.Current().ArtistNames() != "Singer" || changed != 1 {
 		t.Fatalf("artist %q, %d changes", p.Current().ArtistNames(), changed)
 	}
@@ -109,7 +109,8 @@ func TestConnectQueueAnnouncesANamedArtist(t *testing.T) {
 // given Spotify, the queue here left as Spotify says it: made here only,
 // Spotify put the queue before back a moment later, the chip still saying
 // the radio played (#76). Spotify playing on into the radio's songs keeps
-// it, and near its end the radio's new songs go to Spotify too, once;
+// it, its queue here with it, and near its end the radio's new songs go to
+// Spotify too, once;
 // another song ends it.
 func TestConnectRadioIsSpotifys(t *testing.T) {
 	defer func(old func(string) (*spotify.Media, error)) { resolve = old }(resolve)
@@ -137,18 +138,21 @@ func TestConnectRadioIsSpotifys(t *testing.T) {
 		t.Fatalf("Spotify asked %v, queue here %v; want the radio's songs after the seed asked, the queue left", asked, played(p))
 	}
 	// Spotify a step behind, then with the radio's queue, then on into it.
-	p.ConnectQueue([]spotify.Track{seed, before})
-	p.ConnectQueue([]spotify.Track{seed, r1, r2})
-	p.ApplyConnect(r1, 0, false)
-	if p.Radio() != "radio" || feeds != 0 {
-		t.Fatalf("radio %q, asked for more %d times, as Spotify played its next song", p.Radio(), feeds)
+	p.ConnectQueue([]spotify.Track{seed, before}, true)
+	p.ConnectQueue([]spotify.Track{seed, r1, r2}, true)
+	if feeds != 0 {
+		t.Fatalf("asked for more %d times two songs from the radio's end", feeds)
 	}
-	p.ConnectQueue([]spotify.Track{r1, r2})
+	p.ApplyConnect(r1, 0, false)
+	p.ConnectQueue([]spotify.Track{r1, r2}, true)
+	if p.Radio() != "radio" || !slices.Equal(played(p), []string{"seed", "r1", "r2"}) {
+		t.Fatalf("radio %q, queue %v, as Spotify played its next song", p.Radio(), played(p))
+	}
 	if feeds != 1 {
 		t.Fatalf("asked for more %d times near the radio's end", feeds)
 	}
 	feed([]spotify.Track{r2, r3})
-	p.ConnectQueue([]spotify.Track{r1, r2})
+	p.ConnectQueue([]spotify.Track{r1, r2}, true)
 	if len(asked) != 2 || !slices.Equal(asked[1], []string{"r2", "r3"}) || feeds != 1 {
 		t.Fatalf("Spotify asked %v, the radio %d times; want r2 r3 once", asked, feeds)
 	}

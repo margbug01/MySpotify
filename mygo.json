@@ -11,6 +11,9 @@
       "CFBundleDevelopmentRegion": "zh_CN",
       "CFBundleLocalizations": ["zh-Hans", "zh-Hant", "en", "it", "ja"],
       "NSLocalNetworkUsageDescription": "在「播放设备」里找到同一网络中的 Google Cast 音箱。",
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      },
       "NSBonjourServices": ["_googlecast._tcp"],
       "NSAppleScriptEnabled": true,
       "OSAScriptingDefinition": "MySpotify.sdef"

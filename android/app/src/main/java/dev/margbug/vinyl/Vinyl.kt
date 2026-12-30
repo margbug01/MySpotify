@@ -1,0 +1,279 @@
+package dev.margbug.vinyl
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.margbug.vinyl.mobile.Host
+import dev.margbug.vinyl.mobile.Mobile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+
+// Vinyl is the app's one Go side, for as long as the process lives: what
+// the views and the playback service show, read on the main thread.
+object Vinyl : Host {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var app: Context
+    private var started = false
+
+    var playback by mutableStateOf(Playback())
+        private set
+    var queue by mutableStateOf(Queue())
+        private set
+    var lyrics by mutableStateOf(Lyrics())
+        private set
+    var profile by mutableStateOf<Profile?>(null)
+        private set
+    var restoring by mutableStateOf(true)
+        private set
+    var liked by mutableStateOf<Set<String>>(emptySet())
+        private set
+    // The address of the page that plays, "" for none: the playback service
+    // keeps it in its web view.
+    var page = ""
+        private set
+
+    private val listeners = mutableListOf<() -> Unit>()
+    private var pageListener: ((String) -> Unit)? = null
+    private var lyricsOf = ""
+
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        app = context.applicationContext
+        Settings.init(app)
+        Mobile.start(app.filesDir.path, app.cacheDir.path, this)
+        Mobile.setHighQuality(Settings.highQuality)
+        Mobile.setCache(Settings.cacheMb.toLong())
+        // Spotify's requests go through the listener's proxy, else the one
+        // the network has, as the web views' do, and follow it as it changes.
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        applyProxy()
+        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            // The network's own proxy may be none where the system has a
+            // global one: defaultProxy is the one that holds for the app.
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                main.post { applyProxy() }
+            }
+        })
+        scope.launch {
+            // The network failing on the first start, with nobody kept from
+            // before, is tried again a while before it counts as signed out.
+            for (wait in listOf(3_000L, 8_000L, 0L)) {
+                try {
+                    signedIn(io { Mobile.restore() })
+                    break
+                } catch (e: Exception) {
+                    Log.w("Vinyl", "restore: ${e.message}")
+                    delay(wait)
+                }
+            }
+            restoring = false
+        }
+    }
+
+    // applyProxy has Go's requests take the listener's proxy, or the
+    // network's. A proxy Go cannot read is said in Settings.
+    fun applyProxy(): String? {
+        val own = Settings.proxy
+        val p = app.getSystemService(ConnectivityManager::class.java).defaultProxy
+        val proxy = own.ifEmpty { if (p == null || p.host.isNullOrEmpty() || p.port <= 0) "" else "${p.host}:${p.port}" }
+        return try {
+            Mobile.setProxy(proxy)
+            null
+        } catch (e: Exception) {
+            e.message
+        }
+    }
+
+    private suspend fun signedIn(profileJson: String) {
+        profile = if (profileJson.isEmpty()) null else json.decodeFromString<Profile>(profileJson)
+        loadLiked()
+    }
+
+    suspend fun signIn(cookies: String) = signedIn(io { Mobile.signIn(cookies) })
+
+    fun signOut() {
+        Mobile.signOut()
+        profile = null
+        liked = emptySet()
+    }
+
+    private suspend fun loadLiked() {
+        liked = try {
+            json.decodeFromString(ListSerializer(String.serializer()), io { Mobile.likedIDs() }).toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    // like hearts t, or not, at once on the screen: Spotify's answer puts
+    // it back if it failed.
+    fun like(t: Track, on: Boolean) {
+        val id = t.likeId
+        liked = if (on) liked + id else liked - id
+        scope.launch {
+            try {
+                io { Mobile.like(id, on) }
+                Pages.drop("tracks:spotify:collection:tracks")
+            } catch (e: Exception) {
+                liked = if (on) liked - id else liked + id
+            }
+        }
+    }
+
+    // play plays tracks from start, starting the playback service, which
+    // keeps the page that plays while the app is out of sight; shuffled, if
+    // shuffle says, from there on.
+    fun play(tracks: List<Track>, start: Int, shuffle: Boolean? = null) {
+        ensureService()
+        val list = json.encodeToString(ListSerializer(Track.serializer()), tracks)
+        scope.launch {
+            io {
+                Mobile.play(list, start.toLong())
+                if (shuffle != null && json.decodeFromString<Playback>(Mobile.state()).shuffle != shuffle) Mobile.toggleShuffle()
+            }
+            reread()
+        }
+    }
+
+    fun next() {
+        ensureService()
+        Mobile.next()
+    }
+
+    fun prev() {
+        ensureService()
+        Mobile.prev()
+    }
+
+    fun seek(ms: Long) {
+        Mobile.seek(ms)
+        reread()
+    }
+
+    fun jumpTo(k: Int) {
+        ensureService()
+        Mobile.jumpTo(k.toLong())
+    }
+
+    // The albums, playlists and podcasts the listener saved, and the artists
+    // they follow, as the library last said.
+    var saved by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    suspend fun library(): Library {
+        val l = json.decodeFromString<Library>(io { Mobile.library() })
+        saved = (l.saved.map { it.uri } + l.artists.map { it.uri }).toSet()
+        return l
+    }
+
+    // save saves uri to the library, or follows an artist; or not. The
+    // library page loads again, the next time it shows.
+    suspend fun save(uri: String, on: Boolean) {
+        io { Mobile.save(uri, on) }
+        saved = if (on) saved + uri else saved - uri
+        Pages.drop(libraryKey())
+    }
+
+    fun libraryKey() = "library:${profile?.userId}"
+
+    fun playNext(t: Track) {
+        ensureService()
+        Mobile.playNext(json.encodeToString(Track.serializer(), t))
+    }
+
+    fun addToQueue(t: Track) {
+        ensureService()
+        Mobile.addToQueue(json.encodeToString(Track.serializer(), t))
+    }
+
+    suspend fun startRadio(uri: String, label: String) {
+        ensureService()
+        io { Mobile.startRadio(uri, label) }
+    }
+
+    fun togglePlay() {
+        ensureService()
+        Mobile.togglePlay()
+    }
+
+    private fun ensureService() {
+        app.startService(Intent(app, PlaybackService::class.java))
+    }
+
+    // onChange has fn hear that playback or the queue changed.
+    fun onChange(fn: () -> Unit) {
+        listeners += fn
+        fn()
+    }
+
+    fun offChange(fn: () -> Unit) {
+        listeners -= fn
+    }
+
+    private fun changed() = listeners.toList().forEach { it() }
+
+    // onPage has the playback service load the page Go asks for.
+    fun onPage(fn: ((String) -> Unit)?) {
+        pageListener = fn
+        fn?.invoke(page)
+    }
+
+    // Called by Go on its goroutines.
+    override fun loadPage(url: String) {
+        main.post {
+            page = url
+            pageListener?.invoke(url)
+        }
+    }
+
+    override fun changed(state: String) {
+        val p = json.decodeFromString<Playback>(state)
+        main.post { took(p) }
+    }
+
+    // refresh reads where playback is, which moves on without Changed, as
+    // the lyrics coming in do.
+    suspend fun refresh() {
+        took(json.decodeFromString<Playback>(io { Mobile.state() }))
+    }
+
+    // reread reads where playback is now, on the main thread: Go answers at
+    // once, the network aside.
+    fun reread() = took(json.decodeFromString<Playback>(Mobile.state()))
+
+    private fun took(p: Playback) {
+        val before = playback
+        playback = p
+        if (p.queueKey != before.queueKey || p.at != before.at) {
+            scope.launch {
+                queue = json.decodeFromString(io { Mobile.queue() })
+                changed()
+            }
+        }
+        val key = "${p.track?.id}:${p.lyrics}"
+        if (key != lyricsOf) {
+            lyricsOf = key
+            scope.launch { lyrics = if (p.lyrics) json.decodeFromString(io { Mobile.lyrics() }) else Lyrics() }
+        }
+        changed()
+    }
+}
+
+// io runs a call to Go that may wait on the network off the main thread.
+suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }

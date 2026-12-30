@@ -80,12 +80,14 @@ func TestRadioThroughConnect(t *testing.T) {
 	for len(a.connect.jobs) > 0 {
 		(<-a.connect.jobs)()
 	}
-	if len(plays) != 1 || strings.Join(plays[0], " ") != "spotify:track:one spotify:track:seven" || len(a.pl.Queue()) != 1 || a.pl.Radio() != name {
+	// Screen shows the same radio queue immediately rather than only once
+	// paused; Spotify is still asked with the exact same tracks.
+	if len(plays) != 1 || strings.Join(plays[0], " ") != "spotify:track:one spotify:track:seven" || len(a.pl.Queue()) != 2 || a.pl.Radio() != name {
 		t.Fatalf("Spotify asked to play %v; queue here %d, radio %q", plays, len(a.pl.Queue()), a.pl.Radio())
 	}
 
 	// Spotify says the radio's queue.
-	a.pl.ConnectQueue([]spotify.Track{{ID: "one"}, {ID: "seven"}})
+	a.pl.ConnectQueue([]spotify.Track{{ID: "one"}, {ID: "seven"}}, true)
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Advance(time.Second)

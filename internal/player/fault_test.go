@@ -37,9 +37,12 @@ func licensed(t *testing.T, licence http.HandlerFunc) (chan func(), *Player, *[]
 	var waits []func()
 	after := afterFunc
 	afterFunc = func(d time.Duration, fn func()) { waits = append(waits, fn) }
+	sleep := licenseRetrySleep
+	licenseRetrySleep = func(context.Context, time.Duration) bool { return true }
 	t.Cleanup(func() {
 		srv.Close()
 		licenseHost, resolve, afterFunc = host, res, after
+		licenseRetrySleep = sleep
 		spotify.SetIdentity(spotify.Identity{})
 		spotify.Renew = nil
 		mygo.NowPlaying.Clear()

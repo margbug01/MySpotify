@@ -286,6 +286,9 @@ func identity(stale bool) (Identity, error) {
 	if wait == nil {
 		wait = make(chan struct{})
 		renewing = wait
+		if stale {
+			refuseClientToken(id.ClientToken)
+		}
 		go func() {
 			next, err := Renew()
 			next = withClientToken(next)
@@ -317,7 +320,19 @@ func identity(stale bool) (Identity, error) {
 // do sends the request build makes as the web player, renewing the
 // identity once if the service turns it down, and returns the body of a 200.
 func do(build func() (*http.Request, error)) ([]byte, error) {
+	return doContext(context.Background(), build)
+}
+
+// doContext is do with the requests made in, and bound to the lifetime of,
+// ctx.
+func doContext(ctx context.Context, build func() (*http.Request, error)) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		id, err := identity(attempt > 0)
 		asGuest := false
 		if errors.Is(err, ErrSignedOut) {
@@ -334,12 +349,15 @@ func do(build func() (*http.Request, error)) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		req = req.WithContext(ctx)
 		req.Header.Set("Authorization", "Bearer "+id.Token)
 		if id.ClientToken != "" {
 			req.Header.Set("client-token", id.ClientToken)
 		}
 		req.Header.Set("app-platform", "WebPlayer")
-		req.Header.Set("User-Agent", UserAgent)
+		req.Header.Set("User-Agent", BrowserUserAgent())
+		req.Header.Set("Origin", "https://open.spotify.com")
+		req.Header.Set("Referer", "https://open.spotify.com/")
 		req.Header.Set("Accept-Language", l10n.Language())
 		res, err := Client.Do(req)
 		if err != nil {
@@ -487,8 +505,13 @@ func queryAs(op, h string, vars map[string]any, out any) error {
 
 // spGet gets path from spclient, as the web player does.
 func spGet(path, accept string) ([]byte, error) {
-	return do(func() (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodGet, spclientURL+path, nil)
+	return spGetContext(context.Background(), path, accept)
+}
+
+// spGetContext is spGet bound to ctx.
+func spGetContext(ctx context.Context, path, accept string) ([]byte, error) {
+	return doContext(ctx, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, spclientURL+path, nil)
 		if err == nil && accept != "" {
 			req.Header.Set("Accept", accept)
 		}

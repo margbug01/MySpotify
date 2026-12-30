@@ -2,8 +2,6 @@ package player
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log"
 	"os"
 	"os/exec"
@@ -28,21 +26,17 @@ func startLinuxBrowser(w *Web) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	url, err := w.controlled()
+	if err != nil {
 		os.RemoveAll(profile)
 		return false, err
 	}
-	controlKey := hex.EncodeToString(key)
-	w.mu.Lock()
-	w.browserKey = controlKey
-	w.mu.Unlock()
 	command := exec.CommandContext(w.ctx, binary,
 		"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
 		"--disable-extensions", "--disable-component-extensions-with-background-pages", "--disable-background-networking",
 		"--autoplay-policy=no-user-gesture-required", "--user-data-dir="+profile,
 		// An audio-only app needs no browser chrome or component extensions.
-		"--app=http://"+w.addr+"/?ks="+keySystem+"#control="+controlKey)
+		"--app="+url)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	if err := command.Start(); err != nil {
@@ -68,14 +62,11 @@ func startLinuxBrowser(w *Web) (bool, error) {
 
 // The helper starts off the UI thread and is shared with account capture.
 func startQtBrowser(w *Web) (bool, error) {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	url, err := w.controlled()
+	if err != nil {
 		return false, err
 	}
-	controlKey := hex.EncodeToString(key)
-	w.mu.Lock()
-	w.browserKey = controlKey
-	w.mu.Unlock()
+	controlKey := w.browserKey
 	w.stopBrowser = w.cancel
 	go func() {
 		client, release, err := qtweb.Acquire()
@@ -101,7 +92,7 @@ func startQtBrowser(w *Web) (bool, error) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(w.ctx, 10*time.Second)
-		_, err = client.Call(ctx, "audio.open", map[string]any{"id": controlKey, "url": "http://" + w.addr + "/?ks=" + keySystem + "#control=" + controlKey})
+		_, err = client.Call(ctx, "audio.open", map[string]any{"id": controlKey, "url": url})
 		cancel()
 		if err != nil && w.ctx.Err() == nil {
 			w.backendFailed(l10n.T("backendError Qt WebEngine 无法打开音频页"))

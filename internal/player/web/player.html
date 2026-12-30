@@ -24,6 +24,31 @@ const send = (gen, type, t, msg, seq) => fetch('/event', {
   body: JSON.stringify({ gen, type, t: t || 0, msg: msg || '', seq: seq || 0 }),
 }).catch(() => {});
 
+// A key session's closed settles once close() has, as the spec has it, where
+// the engine leaves it pending: Android's WebView (124) does, after the
+// session closed. hls.js waits on it before giving the next track its keys,
+// so the track after the first never started.
+if (typeof MediaKeySession !== 'undefined') {
+  const closing = new WeakMap();
+  const close = MediaKeySession.prototype.close;
+  const closed = Object.getOwnPropertyDescriptor(MediaKeySession.prototype, 'closed');
+  MediaKeySession.prototype.close = function () {
+    const p = close.call(this);
+    closing.set(this, p);
+    return p;
+  };
+  if (closed && closed.get) {
+    Object.defineProperty(MediaKeySession.prototype, 'closed', {
+      configurable: true,
+      get() {
+        const p = closing.get(this);
+        const own = closed.get.call(this);
+        return p ? Promise.race([own, p.then(() => 'closed-by-application')]) : own;
+      },
+    });
+  }
+}
+
 // setVolume sets the volume of t: the listener's, times its own level, which
 // fades as songs overlap.
 function setVolume(t) { t.a.volume = volume * t.level; }
@@ -115,14 +140,20 @@ let certificate = null;
 function nativeFairPlay(gen, a) {
   const handlers = [];
   let session = null;
+  // Aborted when this track's element is destroyed: an in-flight licence
+  // request (including Go's 429 backoff) stops at once and never reports a
+  // skipped track's failure. /cert is shared and not aborted.
+  const ctl = new AbortController();
   const fail = (details, code) => handlers.forEach((h) => h(Hls.Events.ERROR, { fatal: true, type: Hls.ErrorTypes.KEY_SYSTEM_ERROR, details, response: code ? { code } : undefined }));
   a.addEventListener('webkitneedkey', async (e) => {
+    if (ctl.signal.aborted) return;
     try {
       if (!certificate) certificate = fetch('/cert?gen=' + gen).then((r) => {
         if (!r.ok) throw new Error('certificate http=' + r.status);
         return r.arrayBuffer();
       });
       const cert = new Uint8Array(await certificate.catch((err) => { certificate = null; throw err; }));
+      if (ctl.signal.aborted) return;
       const init = new Uint8Array(e.initData);
       const view = new DataView(init.buffer, init.byteOffset, init.byteLength);
       const uri = init.byteLength > 4 && view.getUint32(0, true) + 4 === init.byteLength
@@ -142,19 +173,31 @@ function nativeFairPlay(gen, a) {
       if (!a.webkitKeys) a.webkitSetMediaKeys(new WebKitMediaKeys('com.apple.fps.1_0'));
       session = a.webkitKeys.createSession('video/mp4', data);
       session.addEventListener('webkitkeymessage', async (m) => {
-        const r = await fetch('/license?gen=' + gen, { method: 'POST', body: m.message });
-        if (!r.ok) return fail('keySystemLicenseRequestFailed', r.status);
-        session.update(new Uint8Array(await r.arrayBuffer()));
+        if (ctl.signal.aborted) return;
+        try {
+          const r = await fetch('/license?gen=' + gen, { method: 'POST', body: m.message, signal: ctl.signal });
+          if (ctl.signal.aborted) return;
+          if (!r.ok) return fail('keySystemLicenseRequestFailed', r.status);
+          session.update(new Uint8Array(await r.arrayBuffer()));
+        } catch (err) {
+          if (ctl.signal.aborted || (err && err.name === 'AbortError')) return;
+          fail('keySystemLicenseRequestFailed', 0);
+        }
       });
       session.addEventListener('webkitkeyerror', () => {
+        if (ctl.signal.aborted) return;
         const err = session.error;
         fail('keySystemSessionError ' + (err ? err.code + '/' + err.systemCode : ''));
       });
     } catch (err) {
+      if (ctl.signal.aborted || (err && err.name === 'AbortError')) return;
       fail('keySystemNoSession ' + err.message);
     }
   });
-  return native(a, handlers, () => { if (session) session.close(); });
+  return native(a, handlers, () => {
+    ctl.abort();
+    if (session) session.close();
+  });
 }
 
 // native plays in the media element itself: HLS, as WebKit does, or a

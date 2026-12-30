@@ -1,0 +1,373 @@
+package dev.margbug.vinyl
+
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+// Bottom navigation tabs aligned with the Apple Music reference order: 首页 / 音乐库 / 搜索.
+enum class Tab(val label: String, val icon: ImageVector) {
+    Home("首页", Icons.Rounded.Home),
+    Library("音乐库", Icons.Rounded.LibraryMusic),
+    Search("搜索", Icons.Rounded.Search),
+}
+
+// Page is one opened over a tab's own: a list of tracks (a playlist, an
+// album, a podcast, the liked songs), an artist, a Library category sub-list,
+// a browse category (including Made For You), or a home section's full grid.
+sealed interface Page {
+    data class Tracks(val uri: String) : Page
+    data class Artist(val uri: String) : Page
+    data class LibraryCategory(val kind: LibraryKind) : Page
+    data class Category(val uri: String, val name: String = "") : Page
+    data class Section(val uri: String, val title: String) : Page
+
+    // The sidebar's own places, on a tablet.
+    data object Home : Page
+    data object Charts : Page
+    data object Browse : Page
+    data object Recent : Page
+    data object Search : Page
+}
+
+enum class LibraryKind(val label: String) {
+    Playlists("歌单"),
+    Artists("艺人"),
+    Albums("专辑"),
+    Podcasts("播客"),
+}
+
+// Shown is what the screen under the dock is showing.
+private data class Shown(val tab: Tab, val depth: Int, val page: Page?)
+
+private val PageSlide = spring(dampingRatio = 0.92f, stiffness = 380f, visibilityThreshold = IntOffset(1, 1))
+
+fun pageOf(uri: String): Page = if (uriKind(uri) == "artist") Page.Artist(uri) else Page.Tracks(uri)
+
+// AppState is where the app is: the tab, the pages opened in each, and what
+// shows over them.
+class AppState {
+    var tab by mutableStateOf(Tab.Home)
+    val stacks = Tab.entries.associateWith { mutableStateListOf<Page>() }
+    var signingIn by mutableStateOf(false)
+    var nowPlaying by mutableStateOf(false)
+    var settings by mutableStateOf(false)
+    var menu by mutableStateOf<Track?>(null)
+    var addTo by mutableStateOf<Track?>(null)
+
+    // The page on screen, null for a tab's own.
+    val current: Page? get() = stacks.getValue(tab).lastOrNull()
+
+    // What back stepped out of, for forward to step into again.
+    private val forward = mutableStateListOf<Page>()
+    val canGoForward get() = forward.isNotEmpty()
+
+    // What the sidebar's search field last asked for.
+    var query by mutableStateOf("")
+    var drawer by mutableStateOf(false)
+    // Which view the player is asked to open at, from the tablet's bar.
+    var playerView by mutableStateOf<NowPlayingView?>(null)
+
+    fun open(p: Page) {
+        nowPlaying = false
+        settings = false
+        menu = null
+        drawer = false
+        if (current == p) return
+        forward.clear()
+        stacks.getValue(tab).add(p)
+    }
+
+    fun goForward() {
+        if (forward.isNotEmpty()) stacks.getValue(tab).add(forward.removeAt(forward.lastIndex))
+    }
+
+    fun select(t: Tab) {
+        // The tab shown, tapped again, goes back to its own page.
+        if (t == tab) stacks.getValue(t).clear()
+        forward.clear()
+        drawer = false
+        tab = t
+    }
+
+    // play plays tracks from i: signed out, Spotify plays nothing, so the
+    // listener signs in first.
+    fun play(tracks: List<Track>, i: Int) {
+        when {
+            Vinyl.restoring -> return
+            Vinyl.profile == null -> signingIn = true
+            else -> Vinyl.play(tracks, i)
+        }
+    }
+
+    // back closes what is over the pages, then the page on top, then goes
+    // home; false once at home, where the system takes it.
+    fun back(): Boolean {
+        val stack = stacks.getValue(tab)
+        when {
+            drawer -> drawer = false
+            addTo != null -> addTo = null
+            menu != null -> menu = null
+            signingIn -> signingIn = false
+            nowPlaying -> nowPlaying = false
+            settings -> settings = false
+            stack.isNotEmpty() -> forward.add(stack.removeAt(stack.lastIndex))
+            tab != Tab.Home -> tab = Tab.Home
+            else -> return false
+        }
+        return true
+    }
+
+    val canGoBack get() = drawer || addTo != null || menu != null || signingIn || nowPlaying || settings || stacks.getValue(tab).isNotEmpty() || tab != Tab.Home
+}
+
+val LocalApp = staticCompositionLocalOf<AppState> { error("no app") }
+
+// appVisible is whether the activity is on screen: what moves on its own,
+// where a song is, is only asked for then.
+var appVisible by mutableStateOf(false)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
+    val app = remember { AppState() }
+    val pages = rememberSaveableStateHolder()
+    val screen = LocalConfiguration.current
+    val shell = shellFor(screen.screenWidthDp, screen.screenHeightDp)
+    val vc = LocalVinylColors.current.let { if (shell == Shell.Phone) it else deskColors(it) }
+    val backdropLayer = rememberGraphicsLayer()
+    val threshold = with(LocalDensity.current) { 20.dp.toPx() }
+    val dock = remember(threshold) { DockScroll(threshold) }
+
+    if (shell != Shell.Drawer) app.drawer = false
+
+    // Another tab or page starts with the dock open, and the keyboard down.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(app.tab, app.stacks.getValue(app.tab).size) {
+        dock.open()
+        focus.clearFocus()
+    }
+
+    LaunchedEffect(app.nowPlaying) {
+        onSystemBarLightIcons(app.nowPlaying)
+    }
+
+    // Where the song is moves on, and its lyrics come in, without Go saying.
+    LaunchedEffect(appVisible) {
+        while (appVisible) {
+            if (Vinyl.playback.track != null) Vinyl.refresh()
+            delay(if (Vinyl.playback.playing) 500 else 2000)
+        }
+    }
+
+    CompositionLocalProvider(LocalApp provides app, LocalVinylColors provides vc, LocalShell provides shell) {
+        BackHandler(enabled = app.canGoBack) { app.back() }
+        SharedTransitionLayout {
+            Box(Modifier.fillMaxSize().background(vc.background)) {
+                // Main page stack recorded into backdropLayer ONLY for the sibling
+                // FloatingBottomDock outside this subtree (prevents RenderNode cycles).
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            backdropLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(backdropLayer)
+                        }
+                        .background(vc.background)
+                ) {
+                if (shell == Shell.Sidebar) Sidebar(Modifier.width(shell.sideWidth))
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                // The arrows stand over the pages, which then have no status bar to clear.
+                if (shell != Shell.Phone) DeskTopBar()
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(if (shell != Shell.Phone) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
+                        .nestedScroll(dock)
+                ) {
+                    CompositionLocalProvider(
+                        LocalContentWidth provides screen.screenWidthDp - shell.sideWidth.value.toInt(),
+                        LocalDockHeight provides if (shell == Shell.Phone) VinylDimens.FloatingDockHeight else DeskBarHeight,
+                    ) {
+                    val stack = app.stacks.getValue(app.tab)
+                    AnimatedContent(
+                        targetState = Shown(app.tab, stack.size, stack.lastOrNull()),
+                        // Deeper slides in from the right, back from the left; another tab fades.
+                        transitionSpec = {
+                            val deeper = targetState.depth - initialState.depth
+                            when {
+                                targetState.tab != initialState.tab || deeper == 0 ->
+                                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                deeper > 0 ->
+                                    slideInHorizontally(PageSlide) { it } togetherWith
+                                        (slideOutHorizontally(PageSlide) { -it / 4 } + fadeOut(tween(260)))
+                                else ->
+                                    (slideInHorizontally(PageSlide) { -it / 4 } + fadeIn(tween(260))) togetherWith
+                                        slideOutHorizontally(PageSlide) { it }
+                            }.apply { targetContentZIndex = targetState.depth.toFloat() }
+                        },
+                        label = "page",
+                    ) { shown ->
+                        val top = shown.page
+                        pages.SaveableStateProvider("${shown.tab}/${shown.depth}/$top") {
+                            when (top) {
+                                null -> when (shown.tab) {
+                                    Tab.Home -> if (shell == Shell.Phone) HomePage() else DeskHome()
+                                    Tab.Library -> LibraryPage()
+                                    Tab.Search -> SearchPage()
+                                }
+                                Page.Home -> if (shell == Shell.Phone) HomePage() else DeskHome()
+                                Page.Charts -> ChartsPage()
+                                Page.Browse -> BrowsePage()
+                                Page.Recent -> RecentPage()
+                                Page.Search -> SearchPage()
+                                is Page.Tracks -> TracksPage(top.uri)
+                                is Page.Artist -> ArtistPage(top.uri)
+                                is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
+                                is Page.Category -> CategoryDetailPage(top.uri, top.name)
+                                is Page.Section -> HomeSectionPage(top.uri, top.title)
+                            }
+                        }
+                    }
+                    }
+                }
+                }
+                }
+
+                // Floating frosted MiniPlayer + 3-tab bar.
+                // Uses fade (never slide/resize) so the shared cover grows cleanly without clipping or squashing.
+                AnimatedVisibility(
+                    visible = !app.nowPlaying,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    // With a sidebar there are no tabs below: the desktop's player bar alone.
+                    if (shell != Shell.Phone) {
+                        DeskPlayerBar(
+                            animatedVisibilityScope = this@AnimatedVisibility,
+                            modifier = Modifier.padding(start = shell.sideWidth),
+                        )
+                    } else FloatingBottomDock(
+                        playback = Vinyl.playback,
+                        activeTab = app.tab,
+                        folded = dock.folded,
+                        onUnfold = { dock.open() },
+                        onSelectTab = {
+                            dock.open()
+                            app.select(it)
+                        },
+                        onOpenNowPlaying = { app.nowPlaying = true },
+                        backdropLayer = backdropLayer,
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                    )
+                }
+
+                // Full-screen Now Playing sheet with shared-element cover transition.
+                AnimatedVisibility(
+                    visible = app.nowPlaying,
+                    enter = fadeIn(tween(240)),
+                    exit = fadeOut(tween(220)),
+                ) {
+                    NowPlaying(animatedVisibilityScope = this@AnimatedVisibility)
+                }
+
+                AnimatedVisibility(
+                    visible = app.settings,
+                    enter = slideInVertically { it },
+                    exit = slideOutVertically { it },
+                ) {
+                    SettingsPage()
+                }
+                if (shell == Shell.Drawer) SideDrawer(app.drawer && !app.nowPlaying)
+                if (app.signingIn) SignIn()
+                app.menu?.let { TrackMenu(it) }
+                app.addTo?.let { AddToPlaylist(it) }
+            }
+        }
+    }
+}
+
+@Composable
+fun PlayButton(
+    p: Playback,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    tintOverride: Color? = null,
+    iconSize: androidx.compose.ui.unit.Dp = 28.dp,
+) {
+    val vc = LocalVinylColors.current
+    IconButton(
+        onClick = { Vinyl.togglePlay() },
+        modifier = if (filled) modifier.background(vc.accent, CircleShape) else modifier,
+    ) {
+        val tint = tintOverride ?: if (filled) vc.onAccent else vc.textPrimary
+        when {
+            p.loading && p.playing -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = tint)
+            p.playing -> Icon(Icons.Rounded.Pause, "暂停", tint = tint, modifier = Modifier.size(iconSize))
+            else -> Icon(Icons.Rounded.PlayArrow, "播放", tint = tint, modifier = Modifier.size(iconSize))
+        }
+    }
+}

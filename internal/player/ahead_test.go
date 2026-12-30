@@ -118,3 +118,47 @@ func TestLastTrackResolvesTheFirstAhead(t *testing.T) {
 	p.PlayQueue([]spotify.Track{{ID: "1", Episode: true}, {ID: "2", Episode: true}}, 1)
 	until("track 1 resolved ahead", func() bool { return p.upNext.id == "1" && p.upNext.m != nil })
 }
+
+// The start of the next song is fetched off the main thread: there, it froze
+// the window for as long as a minute of the song took to come.
+func TestPrefetchLeavesTheMainThread(t *testing.T) {
+	oldResolve, oldDelay := resolve, aheadDelay
+	hang, asked := make(chan struct{}), make(chan struct{}, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked <- struct{}{}
+		<-hang
+	}))
+	defer func() {
+		close(hang)
+		srv.Close()
+		resolve, aheadDelay = oldResolve, oldDelay
+	}()
+	aheadDelay = 0
+	m := &spotify.Media{Duration: time.Minute, Manifest: "#EXTM3U\n#EXT-X-MAP:URI=\"" + srv.URL + "/f\",BYTERANGE=\"10@0\"\n#EXTINF:10,\n#EXT-X-BYTERANGE:10@10\n" + srv.URL + "/f\n"}
+	resolve = func(string) (*spotify.Media, error) { return m, nil }
+	ch := make(chan func(), 64)
+	p := New(func(f func()) { ch <- f })
+	w, err := listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Web = w
+	defer p.CloseWeb()
+	p.PlayQueue([]spotify.Track{{ID: "1"}, {ID: "2"}}, 0)
+	for {
+		select {
+		case f := <-ch:
+			ran := make(chan struct{})
+			go func() { f(); close(ran) }()
+			select {
+			case <-ran:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the main thread waits on the fetch")
+			}
+		case <-asked:
+			return
+		case <-time.After(5 * time.Second):
+			t.Fatal("the next song's start was not fetched")
+		}
+	}
+}
