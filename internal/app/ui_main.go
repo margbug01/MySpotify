@@ -17,6 +17,30 @@ import (
 
 const sidebarWidth = 232
 
+const (
+	queueSidebarWidth = 300
+	queueDockMinMain  = 760
+)
+
+// queueDockedWidth returns the width of the docked queue sidebar when the
+// main area has enough room beside it, or 0 when it should open as a drawer.
+func queueDockedWidth(w float32) float32 {
+	if w-sideWidth(w) < queueDockMinMain {
+		return 0
+	}
+	return queueSidebarWidth
+}
+
+// pageWidth returns the width available to the active page after accounting
+// for the left sidebar and, when docked, the right queue sidebar.
+func (a *app) pageWidth(w float32) float32 {
+	out := w - sideWidth(w)
+	if a.queueOpen && !a.nowPlaying {
+		out -= queueDockedWidth(w)
+	}
+	return out
+}
+
 // appFont is the interface's font. Han characters are in YaHei: left to
 // the system, they fall back by the language, and outside Chinese ones a
 // word mixes a Japanese font's with YaHei's, of other weights. A Japanese
@@ -33,8 +57,21 @@ func appFont() string {
 
 func (a *app) view(c *ui.Context) {
 	t := *c.Theme()
-	a.pal = paletteFor(&t)
+	a.pal = paletteForTheme(a.settings.Theme, &t)
 	p := a.pal
+	t.Dark = p.dark
+	t.Text = p.text
+	if a.settings.Theme != "" {
+		t.Background = p.bg
+		t.TextMuted = p.muted
+		t.Border = p.hairline
+		t.Surface = p.popFill
+		t.SurfaceHover = p.hover
+		t.SurfacePressed = p.press
+		t.Focus = p.accent
+		t.AccentHover = p.accent.Mix(white, 0.12)
+		t.AccentPressed = p.accent.Mix(ui.RGB(0, 0, 0), 0.12)
+	}
 	t.Accent, t.AccentText = p.accent, p.onAccent
 	t.Selection = p.accent.Alpha(0.3)
 	t.Font = appFont()
@@ -79,7 +116,7 @@ func (a *app) view(c *ui.Context) {
 			}
 			if !narrow {
 				side := ui.Column(c).Width(sidebarWidth)
-				if !c.Vibrancy() {
+				if !c.Vibrancy() || a.settings.Theme != "" {
 					side.Background(p.sidebar)
 				}
 				side.Children(func() { a.sidebar(c) })
@@ -88,13 +125,27 @@ func (a *app) view(c *ui.Context) {
 			if narrow {
 				border = ui.Transparent // along the window's edge, not a sidebar
 			}
+			if !a.queueOpen {
+				a.sideQueueAt = -1
+			}
+			dockW := queueDockedWidth(w)
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
 			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
-				a.content(c)
-				// The bars float over the page, which scrolls under them:
-				// positioned, they paint over it.
-				a.pageTop(c)
+				ui.Row(c.Key("main-row")).Fill().AlignItems(ui.Stretch).Children(func() {
+					ui.Box(c.Key("page-area")).Grow(1).MinWidth(0).Children(func() {
+						a.content(c)
+						// The bars float over the page, which scrolls under them:
+						// positioned, they paint over it.
+						a.pageTop(c)
+					})
+					if a.queueOpen && dockW > 0 {
+						a.queueSidebar(c, dockW, false)
+					}
+				})
+				if a.queueOpen && dockW == 0 {
+					a.queueDrawer(c)
+				}
 				a.playerBar(c)
 			})
 		})
@@ -151,6 +202,52 @@ func (a *app) sideDrawer(c *ui.Context) {
 		Children(func() { a.sidebar(c) })
 }
 
+// queueDrawer shows the queue over a window too narrow to dock it beside the
+// page. A press outside it or Escape closes it.
+func (a *app) queueDrawer(c *ui.Context) {
+	shut := func() {
+		a.queueOpen = false
+		a.sideQueueAt = -1
+	}
+	scrim := ui.ButtonBase(c.Key("queue-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(playerBarHeight).
+		FocusRing(false).Label(l10n.T("关闭")).Background(ui.RGBA(0, 0, 0, 0.28))
+	if scrim.Clicked() {
+		shut()
+	}
+	w, _ := c.Size()
+	a.queueSidebar(c, min(queueSidebarWidth, max(240, w*0.75)), true)
+}
+
+// queueSidebar displays the playback queue in a right-hand panel using the
+// active theme palette, either docked beside the page or overlaid as a drawer.
+func (a *app) queueSidebar(c *ui.Context, width float32, overlay bool) {
+	p := a.pal
+	top, _ := a.insets(c)
+	panel := ui.Column(c.Key("queue-sidebar")).Width(width).Background(p.sidebar).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.hairline)
+	if overlay {
+		panel.Absolute().Top(0).Right(0).Bottom(playerBarHeight).Shadow(0, 0, 32, 0, ui.RGBA(0, 0, 0, 0.3))
+	} else {
+		panel.Padding(0, 0, playerBarHeight, 0)
+	}
+	panel.Children(func() {
+		ui.Row(c).Padding(top+4, 12, 8, 16).AlignItems(ui.Center).DragWindow().Children(func() {
+			ui.Text(c, l10n.T("播放队列")).FontSize(15).FontWeight(700).TextColor(p.text).Grow(1)
+			if iconButton(c.Key("close-queue-sidebar"), iconX, 16, p.muted, l10n.T("收起待播清单")).Clicked() {
+				a.queueOpen = false
+				a.sideQueueAt = -1
+			}
+		})
+		if len(a.pl.Queue()) == 0 {
+			ui.Column(c).Grow(1).Center().Padding(0, 16, 24, 16).Children(func() {
+				ui.Text(c, l10n.T("未在播放")).FontSize(13).TextColor(p.muted)
+			})
+			return
+		}
+		a.renderQueueList(c, &a.sideQueueList, &a.sideQueueAt, false, 16)
+	})
+}
+
 func (a *app) shortcuts(c *ui.Context) {
 	// The side buttons of a mouse, the keys of keyboards that have them
 	// and swipes between pages, and the keys of Music.
@@ -173,6 +270,14 @@ func (a *app) shortcuts(c *ui.Context) {
 			c.OnShortcut(0, ui.KeyF, a.toggleMVFullScreen)
 			c.OnShortcut(0, ui.KeyBracketLeft, func() { a.nudgeLyrics(-lyricsNudge) })
 			c.OnShortcut(0, ui.KeyBracketRight, func() { a.nudgeLyrics(lyricsNudge) })
+		}
+	} else if a.queueOpen {
+		w, _ := c.Size()
+		if queueDockedWidth(w) == 0 {
+			c.OnShortcut(0, ui.KeyEscape, func() {
+				a.queueOpen = false
+				a.sideQueueAt = -1
+			})
 		}
 	}
 }

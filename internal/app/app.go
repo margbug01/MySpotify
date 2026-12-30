@@ -172,19 +172,22 @@ type app struct {
 	plDesc         bool      // the sort runs from last to first
 	plOrder        sortCache // the order last worked out, kept while it holds
 
-	nowPlaying  bool
-	npOpen      bool      // Now Playing as it last showed: open or not
-	npChangedAt time.Time // when it last opened or closed
-	npFrom      float32   // how far into the cover it was then (genieAmount)
-	npPane      int       // paneLyrics, paneQueue or paneStage
-	npPaneTop   float32   // how far the cover beside the pane starts below its top
-	lyricScroll ui.ScrollState
-	lyricGlide  lyricGlide
-	lyricAt     int
-	lyricTrack  string
-	lyricRows   lyricRows
-	queueList   ui.ListState
-	queueAt     int // the row of the queue pane last scrolled to, -1 while it is hidden
+	nowPlaying    bool
+	npOpen        bool      // Now Playing as it last showed: open or not
+	npChangedAt   time.Time // when it last opened or closed
+	npFrom        float32   // how far into the cover it was then (genieAmount)
+	npPane        int       // paneLyrics, paneQueue or paneStage
+	npPaneTop     float32   // how far the cover beside the pane starts below its top
+	lyricScroll   ui.ScrollState
+	lyricGlide    lyricGlide
+	lyricAt       int
+	lyricTrack    string
+	lyricRows     lyricRows
+	queueList     ui.ListState
+	queueAt       int // the row of the queue pane last scrolled to, -1 while it is hidden
+	queueOpen     bool
+	sideQueueList ui.ListState
+	sideQueueAt   int // the row of the queue sidebar last scrolled to, -1 while closed
 
 	scrub          float64
 	scrubbing      bool
@@ -378,16 +381,17 @@ func (a *app) syncVolumeBeforeQuit() {
 
 func Run() error {
 	a := &app{
-		playlists:  map[string]*spotify.Playlist{},
-		loadingPl:  map[string]bool{},
-		plErr:      map[string]string{},
-		artists:    map[string]*spotify.ArtistPage{},
-		loadingAr:  map[string]bool{},
-		arErr:      map[string]string{},
-		loadingRel: map[string]bool{},
-		lyricAt:    -1,
-		cacheUsed:  -1,
-		queueAt:    -1,
+		playlists:   map[string]*spotify.Playlist{},
+		loadingPl:   map[string]bool{},
+		plErr:       map[string]string{},
+		artists:     map[string]*spotify.ArtistPage{},
+		loadingAr:   map[string]bool{},
+		arErr:       map[string]string{},
+		loadingRel:  map[string]bool{},
+		lyricAt:     -1,
+		cacheUsed:   -1,
+		queueAt:     -1,
+		sideQueueAt: -1,
 	}
 	// Cast discovery starts when the device picker first opens (it asks
 	// macOS for the local network, which shouldn't be asked at launch).

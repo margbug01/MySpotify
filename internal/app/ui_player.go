@@ -191,7 +191,7 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color) {
 	if a.volumeTurned {
 		a.volumeTurned, a.volumeScrolled = false, c.Now()
 	}
-	pop := popoverColors(a.pal.dark)
+	pop := popoverColorsFor(a.pal)
 	// Turned with the wheel, the speaker's three icons hardly tell how
 	// loud it goes: the volume in percent shows over it a moment (#87).
 	if left := volumeHint - c.Now().Sub(a.volumeScrolled); left > 0 && !a.volumeOpen {
@@ -258,6 +258,15 @@ func popoverColors(dark bool) popover {
 		return popover{fill: ui.Hex("#2b2b2e"), edge: ui.RGBA(255, 255, 255, 0.14), track: ui.RGBA(255, 255, 255, 0.16), knob: ui.Hex("#ececec")}
 	}
 	return popover{fill: ui.Hex("#f6f6f6"), edge: ui.RGBA(0, 0, 0, 0.12), track: ui.RGBA(0, 0, 0, 0.12), knob: ui.Hex("#ffffff")}
+}
+
+// popoverColorsFor returns popover colors matching the active palette, using
+// the custom theme's surface when one is selected.
+func popoverColorsFor(p palette) popover {
+	if p.popFill != (ui.Color{}) {
+		return popover{fill: p.popFill, edge: p.popEdge, track: p.press, knob: p.text}
+	}
+	return popoverColors(p.dark)
 }
 
 // nativeVolumeSlider is a vertical slider as AppKit draws one: a thin
@@ -563,8 +572,15 @@ func (a *app) playerBar(c *ui.Context) {
 					a.setDesk(!a.settings.DeskLyrics)
 				}
 			}
-			if iconButton(c.Key("queue"), iconQueue, 16, p.muted, l10n.T("播放队列")).Clicked() && tr != nil {
-				a.nowPlaying, a.npPane = true, paneQueue
+			queueColor := p.muted
+			if a.queueOpen && !a.nowPlaying {
+				queueColor = p.accent
+			}
+			if iconButton(c.Key("queue"), iconQueue, 16, queueColor, l10n.T("播放队列")).Clicked() && (tr != nil || a.queueOpen) {
+				a.queueOpen = !a.queueOpen
+				if !a.queueOpen {
+					a.sideQueueAt = -1
+				}
 			}
 			a.connectButton(c)
 			a.volumeButton(c, p.text.Alpha(0.75))
