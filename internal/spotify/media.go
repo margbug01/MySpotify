@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +19,7 @@ import (
 // with a licence Spotify issues to the web player: Widevine, or FairPlay
 // on macOS (see mediaFormat).
 type Media struct {
+	URI      string // track or episode URI this media was resolved for
 	Manifest string // HLS, its init and segments signed CDN URLs with byte ranges
 	Duration time.Duration
 	Bitrate  int // bits per second
@@ -88,27 +88,137 @@ func (n *looseInt) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// highQuality has ResolveMedia take the highest bitrate offered, 256k, whose
-// licence Premium accounts get; a free account is refused it (403). denied
-// holds the URIs it was refused for, which play at the lowest bitrate again.
-var (
-	highQuality atomic.Bool
-	denied      sync.Map
+type hqMode uint8
+
+const (
+	hqNormal     hqMode = iota // try highest bitrate unless track is in refusedTracks
+	hqProbing                  // 256k refused for hqProbeURI; awaiting its 128k licence
+	hqDowngraded               // 128k licence confirmed; stay at 128k for this session
 )
+
+// highQuality has ResolveMedia take the highest bitrate offered, 256k, whose
+// licence Premium accounts get; a free account is refused it (403). Once 256k
+// is refused for a track, hqState moves to hqProbing so later tracks stay at
+// 128k instead of burning a 403 licence request on every song and tripping
+// Spotify's per-device rate limit. If the probing track's 128k licence is
+// granted, ConfirmDowngrade locks hqDowngraded for the session; if its 128k
+// licence is also refused (or the player skips away before it completes),
+// UndoDowngrade / CancelDowngradeProbe restores 256k for later tracks.
+var (
+	hqMu          sync.Mutex
+	hqEnabled     bool
+	hqState       hqMode
+	hqProbeURI    string
+	hqEpoch       uint64
+	refusedTracks = map[string]bool{}
+)
+
+// HighQualityEpoch changes whenever the preferred bitrate may have changed
+// (setting toggled, account changed, or a 256k downgrade applied or undone).
+func HighQualityEpoch() uint64 {
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	return hqEpoch
+}
+
+func resetHighQualityLocked() {
+	hqState = hqNormal
+	hqProbeURI = ""
+	clear(refusedTracks)
+	hqEpoch++
+}
+
+func restoreHighQualityLocked() {
+	hqState = hqNormal
+	hqProbeURI = ""
+	hqEpoch++
+}
 
 // SetHighQuality chooses the highest bitrate where the account is licensed
 // to play it, rather than always the lowest.
-func SetHighQuality(on bool) { highQuality.Store(on) }
+func SetHighQuality(on bool) {
+	hqMu.Lock()
+	hqEnabled = on
+	resetHighQualityLocked()
+	hqMu.Unlock()
+}
+
+// resetHighQuality forgets per-session 256k refusals when signing out or
+// switching accounts, keeping the user's setting.
+func resetHighQuality() {
+	hqMu.Lock()
+	resetHighQualityLocked()
+	hqMu.Unlock()
+}
 
 // Downgrade is called as the licence of a track playing at bitrate was
 // refused. It reports whether the track can be asked for again at the lowest
 // bitrate, which it then is; not if it played at that already.
 func Downgrade(uri string, bitrate int) bool {
-	if !highQuality.Load() || bitrate <= lowestBitrate {
+	if bitrate <= lowestBitrate {
 		return false
 	}
-	_, had := denied.LoadOrStore(uri, true)
-	return !had
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	if !hqEnabled || refusedTracks[uri] {
+		return false
+	}
+	refusedTracks[uri] = true
+	if hqState == hqNormal {
+		hqState = hqProbing
+		hqProbeURI = uri
+		hqEpoch++
+	}
+	return true
+}
+
+// ConfirmDowngrade locks the session-wide downgrade once the probing track's
+// lowest-bitrate audio licence is granted, so a later 403 on that track (or
+// an unrelated track's or video's licence) will not undo or falsely confirm it.
+func ConfirmDowngrade(uri string, bitrate int) bool {
+	if uri == "" || bitrate <= 0 || bitrate > lowestBitrate {
+		return false
+	}
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	if hqState == hqProbing && hqProbeURI == uri {
+		hqState = hqDowngraded
+		hqProbeURI = ""
+		return true
+	}
+	return false
+}
+
+// UndoDowngrade restores 256k for subsequent tracks when the track that
+// triggered session-wide downgrade was also refused at 128k (for example a
+// region-blocked track on a Premium account).
+func UndoDowngrade(uri string) bool {
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	if hqState == hqProbing && hqProbeURI == uri {
+		restoreHighQualityLocked()
+		return true
+	}
+	return false
+}
+
+// CancelDowngradeProbe restores 256k if the player moves on to a different
+// track before the probing track's 128k licence succeeds or fails, so a
+// Premium account is not left stuck at 128k after skipping a blocked track.
+func CancelDowngradeProbe(nextURI string) bool {
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	if hqState == hqProbing && hqProbeURI != nextURI {
+		restoreHighQualityLocked()
+		return true
+	}
+	return false
+}
+
+func useHighQuality(uri string) bool {
+	hqMu.Lock()
+	defer hqMu.Unlock()
+	return hqEnabled && hqState == hqNormal && !refusedTracks[uri]
 }
 
 // lowestBitrate is the bitrate a free account plays at.
@@ -169,7 +279,7 @@ func ResolveMedia(uri string) (*Media, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Bitrate < files[j].Bitrate })
 	f := files[0]
-	if _, no := denied.Load(uri); highQuality.Load() && !no {
+	if useHighQuality(uri) {
 		f = files[len(files)-1]
 	}
 	if _, err := hex.DecodeString(f.FileID); err != nil || f.FileID == "" {
@@ -180,6 +290,7 @@ func ResolveMedia(uri string) (*Media, error) {
 		return nil, err
 	}
 	return &Media{
+		URI:      uri,
 		Manifest: adaptManifest(string(manifest), f.FileID),
 		Duration: time.Duration(entry.Item.Metadata.Duration) * time.Millisecond,
 		Bitrate:  int(f.Bitrate),

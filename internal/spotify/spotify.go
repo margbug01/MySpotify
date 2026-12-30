@@ -236,6 +236,7 @@ func SignOut() {
 	guestMu.Lock()
 	guest = Identity{}
 	guestMu.Unlock()
+	resetHighQuality()
 }
 
 // SetIdentity makes id the one requests go as.
@@ -244,6 +245,7 @@ func SetIdentity(id Identity) {
 	idMu.Lock()
 	current = id
 	idMu.Unlock()
+	resetHighQuality()
 }
 
 // CurrentIdentity returns the identity requests go as, renewed first if it
