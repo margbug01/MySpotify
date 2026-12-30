@@ -170,6 +170,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 	if m == nil {
 		m = &spotify.Media{}
 	}
+	defer avPool()()
 	lead := b.takeLead()
 
 	b.mu.Lock()
@@ -189,6 +190,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 		at:        time.Now(),
 		done:      make(chan struct{}),
 	}
+	o.ctx, o.cancel = context.WithCancel(b.ctx)
 	if o.file {
 		o.sources = []string{m.File}
 	} else {
@@ -214,7 +216,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 	if asset == 0 {
 		o.err = "keySystemError keySystemSessionError AVURLAsset init failed"
 		o.closed = true
-		o.doneOnce.Do(func() { close(o.done) })
+		o.end()
 		return o
 	}
 	item := avRetainObj(objc.ID(avClasses.AVPlayerItem).Send(avSels.playerItemWithAsset, asset))
@@ -224,7 +226,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 		avReleaseObj(item)
 		o.err = "keySystemError keySystemSessionError AVPlayer init failed"
 		o.closed = true
-		o.doneOnce.Do(func() { close(o.done) })
+		o.end()
 		return o
 	}
 	if avTimePitchTimeDomain != 0 && item.Send(avSels.responds, avSels.setAudioTimePitchAlgorithm) != 0 {
@@ -241,7 +243,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 	if b.closed {
 		b.mu.Unlock()
 		o.closed = true
-		o.doneOnce.Do(func() { close(o.done) })
+		o.end()
 		o.teardownObjC()
 		return o
 	}

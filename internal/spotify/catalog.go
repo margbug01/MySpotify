@@ -72,6 +72,13 @@ func (t *Track) Unnamed() bool         { return t.Name == "" || len(t.Artists) =
 func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time.Millisecond }
 func (t *Track) URI() string           { return "spotify:" + t.kind() + ":" + t.ID }
 
+// Same reports whether t and o are one song, one of them maybe the other as
+// Spotify plays it in the listener's country (LinkedFrom).
+func (t *Track) Same(o *Track) bool {
+	return t.URI() == o.URI() || t.kind() == o.kind() &&
+		(t.LinkedFrom != "" && t.LinkedFrom == o.ID || o.LinkedFrom != "" && o.LinkedFrom == t.ID)
+}
+
 // URL is the track's page on the web player.
 func (t *Track) URL() string { return "https://open.spotify.com/" + t.kind() + "/" + t.ID }
 

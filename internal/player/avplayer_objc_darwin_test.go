@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -152,8 +153,8 @@ func TestAVAssetHexAndContentIdentifier(t *testing.T) {
 	errObj := avNSError("dev.margbug.vinyl.test", 42, "synthetic failure")
 	txt := avNSErrorText(errObj)
 	avReleaseObj(errObj)
-	if txt == "" {
-		t.Error("avNSErrorText empty")
+	if !strings.Contains(txt, "synthetic failure") || !strings.Contains(txt, "42") {
+		t.Errorf("NSError reads %q, without its reason and code", txt)
 	}
 	t.Logf("NSError text sample: %s", txt)
 }

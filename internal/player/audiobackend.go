@@ -20,12 +20,11 @@ func isWebBackend(b AudioBackend) bool {
 // audioBackend is the backend playing audio now: Web when it is borrowed
 // for effects, else Backend when set, else Web.
 func (p *Player) audioBackend() AudioBackend {
-	if p.audioEffectsWantWeb() {
-		return p.Web
-	}
-	if p.Backend != nil {
+	if p.Backend != nil && !p.audioEffectsWantWeb() {
 		return p.Backend
 	}
+	// Not a nil *Web in the interface, which is not nil: with an effect on
+	// and no page yet, setting the crossfade crashed.
 	if p.Web != nil {
 		return p.Web
 	}
@@ -132,8 +131,8 @@ func (p *Player) closeAudioBackend() {
 // switchAudioBackendIfNeeded moves an open song between native and Web audio
 // when EQ/normalizing changed which backend can honour the settings.
 func (p *Player) switchAudioBackendIfNeeded() {
-	if p.NewBackend == nil || p.showsVideo || p.out == nil || p.media == nil {
-		return
+	if p.NewBackend == nil || p.showsVideo || p.out == nil || p.media == nil || p.Backend != nil && isWebBackend(p.Backend) {
+		return // or the page already stands in for a native one that would not start
 	}
 	_, onWebNow := p.out.(*webOut)
 	if p.audioEffectsWantWeb() == onWebNow {

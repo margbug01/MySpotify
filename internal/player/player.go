@@ -1449,6 +1449,7 @@ func (p *Player) CloseWeb() {
 	}
 	p.idleGen++
 	p.cancelLoad()
+	p.loading = false // or play would wait on the load just dropped
 	p.stop()
 	p.closeAudioBackend()
 }
@@ -1994,7 +1995,9 @@ func (p *Player) mediaAhead() {
 			}
 			p.upNext.m, p.upNext.at = m, time.Now()
 			if web != nil && web.server != nil && !p.isNativeAudio() {
-				web.Prefetch(m)
+				// Off the main thread, which it would hold for as long as a
+				// minute of the song takes to come.
+				go web.Prefetch(m)
 			}
 		})
 	})

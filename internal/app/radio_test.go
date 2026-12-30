@@ -87,7 +87,7 @@ func TestRadioThroughConnect(t *testing.T) {
 	}
 
 	// Spotify says the radio's queue.
-	a.pl.ConnectQueue([]spotify.Track{{ID: "one"}, {ID: "seven"}})
+	a.pl.ConnectQueue([]spotify.Track{{ID: "one"}, {ID: "seven"}}, true)
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Advance(time.Second)

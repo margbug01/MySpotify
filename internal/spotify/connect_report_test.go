@@ -15,12 +15,25 @@ import (
 func TestPlatformIdentifierForUA(t *testing.T) {
 	cases := []struct{ ua, want string }{
 		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15", "web_player osx 10.15.7;safari 27.0;desktop"},
-		{UserAgent, "web_player windows 10;edge 141.0.0.0;desktop"},
+		{UserAgent, "web_player windows 10;microsoft edge 141.0.0.0;desktop"},
 		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36", "web_player windows 10;chrome 141.0.0.0;desktop"},
 	}
 	for _, tc := range cases {
 		if got := platformIdentifierForUA(tc.ua); got != tc.want {
 			t.Errorf("platformIdentifierForUA(%q) = %q, want %q", tc.ua, got, tc.want)
+		}
+	}
+}
+
+// client_data calls the system what the web player's Bowser does, by the
+// User-Agent the requests go with and not by what Vinyl runs on.
+func TestClientOSForUA(t *testing.T) {
+	for ua, want := range map[string][2]string{
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15": {"macos", "10.15.7"},
+		UserAgent: {"windows", "NT 10.0"},
+	} {
+		if name, version := clientOS(ua); [2]string{name, version} != want {
+			t.Errorf("clientOS(%q) = %q %q, want %v", ua, name, version, want)
 		}
 	}
 }
@@ -47,7 +60,11 @@ func TestConnectRegistrationMatchesPlatformAndHarmony(t *testing.T) {
 		t.Errorf("client_version = %v, want %s", body["client_version"], CurrentHarmonySDKID())
 	}
 	dev := body["device"].(map[string]any)
-	if dev["platform_identifier"] != platformIdentifierForUA(BrowserUserAgent()) {
+	platform := "web_player windows 10;microsoft edge 141.0.0.0;desktop"
+	if runtime.GOOS == "darwin" {
+		platform = "web_player osx 10.15.7;safari "
+	}
+	if got, _ := dev["platform_identifier"].(string); !strings.HasPrefix(got, platform) {
 		t.Errorf("platform_identifier = %v", dev["platform_identifier"])
 	}
 	formats, _ := dev["capabilities"].(map[string]any)["manifest_formats"].([]any)

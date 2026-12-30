@@ -9,6 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"runtime"
+	"strconv"
+	"syscall"
 	"vinyl/internal/spotify"
 )
 
@@ -396,5 +406,122 @@ func TestAVUnstartedWatchdogAndFaultRouting(t *testing.T) {
 	o429.mu.Unlock()
 	if fn != nil || nearCalled {
 		t.Error("OnNear off() did not unsubscribe")
+	}
+}
+
+// What AVFoundation autoreleases as a player is polled is let go: on a Go
+// thread, which has no pool, it piled up for as long as Vinyl ran.
+func TestAVPollLeavesNothingAutoreleased(t *testing.T) {
+	avLoopbackHTTPForTests(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "testdata/seek.mp3") }))
+	defer srv.Close()
+	b, err := NewAVPlayerBackend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	o := b.Open(&spotify.Media{File: srv.URL + "/a.mp3", Duration: 5 * time.Second}).(*avOut)
+	defer o.Close()
+
+	// An object autoreleased on this thread outside a pool would stay retained.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	probe := avStringObj(strings.Repeat("a string too long for a tagged pointer ", 2))
+	defer avReleaseObj(probe)
+	count := objc.RegisterName("retainCount")
+	before := objc.Send[uint](probe, count)
+	func() {
+		defer avPool()()
+		avRetainObj(probe).Send(objc.RegisterName("autorelease"))
+	}()
+	if after := objc.Send[uint](probe, count); after != before {
+		t.Fatalf("avPool left an object retained %d times, %d before", after, before)
+	}
+	pending := avPendingReleases(t)
+	for range 100 {
+		o.pollOnce(time.Now())
+	}
+	if after := avPendingReleases(t); after != pending {
+		t.Fatalf("100 polls left %d objects more to release", after-pending)
+	}
+}
+
+// avPendingReleases is how many objects this thread has yet to release, as
+// the Objective-C runtime prints it.
+func avPendingReleases(t *testing.T) int {
+	t.Helper()
+	lib, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var show func()
+	purego.RegisterLibFunc(&show, lib, "_objc_autoreleasePoolPrint")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	out := make(chan string)
+	go func() { b, _ := io.ReadAll(r); out <- string(b) }()
+	stderr, err := syscall.Dup(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.Dup2(int(w.Fd()), 2)
+	show()
+	syscall.Dup2(stderr, 2)
+	syscall.Close(stderr)
+	w.Close()
+	m := regexp.MustCompile(`(\d+) releases pending`).FindStringSubmatch(<-out)
+	if m == nil {
+		t.Fatal("the runtime did not say what is pending")
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+// A song whose item fails says so, as the network's failure that it is, and
+// so does one AVPlayer stops short of its end once out of parts, though not
+// one paused otherwise: they stayed silent, shown as playing.
+func TestAVFailureOfTheItemIsAFault(t *testing.T) {
+	avLoopbackHTTPForTests(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "down", http.StatusBadGateway) }))
+	defer srv.Close()
+	b, err := NewAVPlayerBackend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	o := b.Open(&spotify.Media{File: srv.URL + "/a.mp3", Duration: 5 * time.Second}).(*avOut)
+	defer o.Close()
+	o.SetVolume(0)
+	o.Play()
+	if !avWaitCond(t, 10*time.Second, func() bool { msg, _, _ := o.Fault(); return msg != "" }) {
+		t.Fatal("the item failed and the song went on as if playing")
+	}
+	if msg, licence, _ := o.Fault(); !pageNetFault(msg, licence) || o.Playing() {
+		t.Fatalf("fault %q, playing %v; want one to try again for", msg, o.Playing())
+	}
+
+	start := time.Unix(1700000000, 0)
+	x := &avOut{dur: time.Minute, volume: 1, rate: 1, fadeLevel: 1, playing: true, playAt: start}
+	stops := func(tcs uintptr, from time.Duration) (stopped int) {
+		for i := range 40 {
+			at := start.Add(from + time.Duration(i)*avPollInterval)
+			if x.observeLocked(at, avCMTimeFromDuration(15*time.Second), true, 0, false, tcs, 0).stopped {
+				stopped++
+			}
+		}
+		return stopped
+	}
+	if n := stops(avTimeControlWaiting, time.Second); n != 0 {
+		t.Fatalf("waiting for parts: said to have stopped %d times", n)
+	}
+	if n := stops(avTimeControlPaused, 4*time.Second); n != 1 {
+		t.Fatalf("paused by itself: said to have stopped %d times, want once", n)
+	}
+	x.playing = false
+	if n := stops(avTimeControlPaused, 8*time.Second); n != 0 {
+		t.Fatalf("paused by the listener: said to have stopped %d times", n)
 	}
 }

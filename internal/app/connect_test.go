@@ -295,7 +295,8 @@ func TestConnectReportTurnedDown(t *testing.T) {
 
 // Played through Connect, a song played next or queued was put only in
 // Vinyl's queue: Spotify, which says what plays next, never heard of it,
-// and the cluster that followed dropped it. It is now put in Spotify's.
+// and the cluster that followed dropped it. It is now put in Spotify's, and
+// in the one here, after the songs queued before.
 func TestConnectQueuesThroughSpotify(t *testing.T) {
 	a := testConnectApp(t)
 	a.connect.ref = &spotify.ConnectRef{Index: 0}
@@ -328,14 +329,14 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 	if strings.Join(sent, ", ") != "add_to_queue spotify:track:next, add_to_queue spotify:track:two" {
 		t.Fatalf("sent %v", sent)
 	}
-	if len(a.pl.Queue()) != 2 {
-		t.Fatal("queued in Vinyl's queue too, which Spotify's replaces")
+	if got := playOrder(a); got != "[one] next two two" {
+		t.Fatalf("the queue here, which Next steps through: %s", got)
 	}
 
 	// Not played through Connect, the songs are queued here.
 	a.connect.ref = nil
 	a.pl.PlayNext(spotify.Track{ID: "here"})
-	if len(a.connect.jobs) != 0 || len(a.pl.Queue()) != 3 {
+	if len(a.connect.jobs) != 0 || len(a.pl.Queue()) != 5 {
 		t.Fatal("a song played here was sent to Spotify")
 	}
 }
@@ -431,6 +432,7 @@ func TestConnectReportsTheSpeed(t *testing.T) {
 		t.Fatalf("episode at 1.5×: reported %v", got)
 	}
 	a.pl.Cue([]spotify.Track{{ID: "song", Name: "Song", Duration: 200000}})
+	a.connect.machine.Tracks[0].Metadata.URI = "spotify:track:song"
 	if got := report(); got != 1 {
 		t.Fatalf("song: reported %v", got)
 	}

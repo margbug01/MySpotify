@@ -17,6 +17,7 @@ package player
 // tap on FairPlay streams; omitting keeps Player from assuming EQ applied).
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"math"
@@ -32,6 +33,10 @@ const (
 	avStartTimeout   = 20 * time.Second
 	avSeekConfirmTol = 500 * time.Millisecond
 	avSeekTimeout    = time.Second
+
+	avItemFailed = 2 // AVPlayerItemStatusFailed
+
+	avStoppedTicks = 10 // half a second
 )
 
 // avStartAfter schedules the start watchdog; tests can run it manually.
@@ -73,6 +78,7 @@ type avOut struct {
 	heard      time.Duration
 	lastRawPos time.Duration // last polled currentTime (stationary check)
 	stillTicks int
+	idleTicks  int       // polls it has stood paused, asked to play
 	playAt     time.Time // last Play time, for end-detection grace period
 
 	// Seek landing confirmation: AVPlayer seek is async, so Position() keeps
@@ -102,9 +108,24 @@ type avOut struct {
 	onNear  func()
 	wentTo  string // cached final redirect URL for podcast file ranges
 
+	// ctx is what the track asks of Spotify's licence service with, cancelled
+	// with done as the track closes.
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	done      chan struct{}
 	doneOnce  sync.Once
 	closeOnce sync.Once
+}
+
+// end stops the polling and the licence requests of a track closed.
+func (o *avOut) end() {
+	o.doneOnce.Do(func() {
+		close(o.done)
+		if o.cancel != nil {
+			o.cancel()
+		}
+	})
 }
 
 // avFadeLevel computes the equal-power crossfade curve shared with
@@ -191,8 +212,9 @@ func (o *avOut) effectiveVolumeLocked() float32 {
 
 // avOutActions are side effects to perform after releasing o.mu.
 type avOutActions struct {
-	endFn  func()
-	nearFn func()
+	endFn   func()
+	nearFn  func()
+	stopped bool // AVPlayer has paused itself short of the end
 }
 
 // observeLocked folds one tick of AVPlayer state into o and returns callbacks
@@ -278,6 +300,12 @@ func (o *avOut) observeLocked(now time.Time, cur avCMTime, curOK bool, itemDur t
 	if hasPos {
 		o.lastRawPos = pDur
 	}
+	if o.playing && tcs == avTimeControlPaused && graceOK && !atTail && !o.seekPending && !o.fadingAway && o.err == "" {
+		o.idleTicks++
+		acts.stopped = o.idleTicks == avStoppedTicks
+	} else {
+		o.idleTicks = 0
+	}
 
 	if avNearDue(fadeSecs, o.dur, pos, o.playing && !o.ended, o.file, o.nearSent || o.fadingAway) {
 		o.nearSent = true
@@ -289,6 +317,7 @@ func (o *avOut) observeLocked(now time.Time, cur avCMTime, curOK bool, itemDur t
 // pollOnce reads AVPlayer under o.mu, runs observeLocked and applies volume,
 // then fires callbacks without holding any lock.
 func (o *avOut) pollOnce(now time.Time) {
+	defer avPool()()
 	fadeSecs := o.b.crossfadeSecs() // b.mu acquired BEFORE o.mu (lock order)
 	o.mu.Lock()
 	if o.closed || o.player == 0 {
@@ -299,7 +328,18 @@ func (o *avOut) pollOnce(now time.Time) {
 	tcs := uintptr(o.player.Send(avSels.timeControlStatus))
 	itemDurCM := avMsgCMTimeRet(o.item, avSels.duration)
 	itemDur, itemDurOK := avDurationFromCMTime(itemDurCM)
+	fault := ""
+	if o.err == "" && o.item.Send(avSels.status) == avItemFailed {
+		// It plays no more, and says so nowhere else: the song stayed silent
+		// where it was, shown as playing.
+		fault = avFault(o.item.Send(avSels.error), "mediaError")
+	}
 	acts := o.observeLocked(now, cur, true, itemDur, itemDurOK, tcs, fadeSecs)
+	if fault == "" && acts.stopped && o.item.Send(avSels.errorLog).Send(avSels.events).Send(avSels.count) != 0 {
+		// Out of parts, it asks for them for some 15 seconds, then pauses for
+		// good, its item not failed, even once they can be had again.
+		fault = "networkError AVPlayer ran out of the song and stopped"
+	}
 	vol := o.effectiveVolumeLocked()
 	if vol != o.lastVolApplied {
 		o.lastVolApplied = vol
@@ -308,6 +348,10 @@ func (o *avOut) pollOnce(now time.Time) {
 	endFn, nearFn := acts.endFn, acts.nearFn
 	o.mu.Unlock()
 
+	if fault != "" {
+		o.failPlayback(fault)
+		return
+	}
 	if endFn != nil {
 		endFn()
 	}
@@ -330,6 +374,7 @@ func (o *avOut) pollLoop() {
 }
 
 func (o *avOut) Play() {
+	defer avPool()()
 	o.mu.Lock()
 	if o.closed || o.err != "" || o.fadingAway {
 		o.mu.Unlock()
@@ -379,6 +424,7 @@ func (o *avOut) unstarted(asked int) {
 }
 
 func (o *avOut) Pause() {
+	defer avPool()()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed {
@@ -400,6 +446,7 @@ func (o *avOut) Playing() bool {
 }
 
 func (o *avOut) Seek(t time.Duration) {
+	defer avPool()()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed {
@@ -434,6 +481,7 @@ func (o *avOut) Duration() time.Duration {
 }
 
 func (o *avOut) SetVolume(v float64) {
+	defer avPool()()
 	if math.IsNaN(v) {
 		v = 0
 	}
@@ -451,6 +499,7 @@ func (o *avOut) SetVolume(v float64) {
 // When paused we store r and apply it on Play (setting non-zero rate on a
 // paused AVPlayer would start playback immediately).
 func (o *avOut) SetRate(r float64) {
+	defer avPool()()
 	if math.IsNaN(r) || r <= 0 {
 		r = 1
 	}
@@ -510,13 +559,14 @@ func (o *avOut) FadeAway() {
 
 func (o *avOut) Close() {
 	o.closeOnce.Do(func() {
+		defer avPool()()
 		o.mu.Lock()
 		o.closed = true
 		o.playing, o.running = false, false
 		player, item, asset, recipientAdded := o.player, o.item, o.asset, o.recipientAdded
 		o.player, o.item, o.asset = 0, 0, 0
 		o.mu.Unlock()
-		o.doneOnce.Do(func() { close(o.done) })
+		o.end()
 
 		if player != 0 {
 			player.Send(avSels.pause)

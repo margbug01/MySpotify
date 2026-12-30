@@ -24,24 +24,25 @@ func TestConnectQueueNeverShrinksRemainingTracks(t *testing.T) {
 
 	// Candidate from a two-state machine starting at current track: only 2.
 	small := []spotify.Track{tracks[p.order[5]], tracks[p.order[5]+1]}
-	p.ConnectQueue(small)
+	p.ConnectQueue(small, false)
 	if len(p.Queue()) != 12 {
 		t.Fatalf("shorter machine queue cut playlist to %d tracks, want 12", len(p.Queue()))
 	}
 
-	// Richer cluster slice (20 tracks from current onward) replaces cleanly.
+	// Richer cluster slice (20 tracks from current onward) replaces what is to
+	// come, the five played before kept for Prev.
 	bigger := make([]spotify.Track, 20)
 	for i := range bigger {
 		bigger[i] = spotify.Track{ID: string(rune('A' + i)), Name: "C"}
 	}
 	bigger[0] = tracks[p.order[5]]
-	p.ConnectQueue(bigger)
-	if len(p.Queue()) != 20 || p.at != 0 || p.Current().ID != tracks[5].ID {
+	p.ConnectQueue(bigger, false)
+	if len(p.Queue()) != 25 || p.at != 5 || p.Current().ID != tracks[5].ID {
 		t.Fatalf("richer cluster queue not applied cleanly: len=%d at=%d cur=%s", len(p.Queue()), p.at, p.Current().ID)
 	}
 	// A later two-state report can still not cut it back to two.
-	p.ConnectQueue([]spotify.Track{bigger[0], bigger[1]})
-	if len(p.Queue()) != 20 {
+	p.ConnectQueue([]spotify.Track{bigger[0], bigger[1]}, false)
+	if len(p.Queue()) != 25 {
 		t.Fatalf("later small report cut cluster queue to %d tracks", len(p.Queue()))
 	}
 }
@@ -53,7 +54,7 @@ func TestConnectQueueLocatesCurrentTrackPosition(t *testing.T) {
 	p.Cue([]spotify.Track{{ID: "cur"}})
 	cand := []spotify.Track{{ID: "prev"}, {ID: "cur"}, {ID: "next1"}, {ID: "next2"}}
 	// Candidate has 3 tracks after current (3 remaining incl. current) vs current 1: applies.
-	p.ConnectQueue(cand)
+	p.ConnectQueue(cand, false)
 	order, at := p.PlayOrder()
 	if len(p.Queue()) != 4 || at != 1 || order[at] != 1 || p.Current().ID != "cur" {
 		t.Fatalf("pos mismatch: len=%d at=%d cur=%s", len(p.Queue()), at, p.Current().ID)

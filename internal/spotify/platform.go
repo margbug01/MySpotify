@@ -16,6 +16,21 @@ var (
 	uaFirefoxRe = regexp.MustCompile(`Firefox/([0-9.]+)`)
 )
 
+// clientOS is what client_data.js_sdk_data calls the system a User-Agent
+// names, as the web player's Bowser reads it: getOSName(true) and
+// getOSVersion(), Windows' version being "NT 10.0" there and "10" only in
+// platform_identifier. It goes by the User-Agent and not by what Vinyl runs
+// on, as the two are compared: a build for Linux goes as Edge on Windows.
+func clientOS(ua string) (name, version string) {
+	if m := uaMacOSRe.FindStringSubmatch(ua); m != nil {
+		return "macos", strings.ReplaceAll(m[1], "_", ".")
+	}
+	if m := uaWinRe.FindString(ua); m != "" {
+		return "windows", strings.TrimPrefix(m, "Windows ")
+	}
+	return "unknown", "unknown"
+}
+
 // platformIdentifierForUA builds device_info.platform_identifier as the web
 // player's lz.F7 does from a User-Agent and platform type "desktop":
 // `web_player <os> <osVer>;<browser> <ver>;desktop`, lowercased.
@@ -64,7 +79,7 @@ func platformIdentifierForUA(ua string) string {
 		re   *regexp.Regexp
 		name string
 	}{
-		{uaEdgeRe, "edge"},
+		{uaEdgeRe, "microsoft edge"}, // Bowser's getBrowserName, not its alias
 		{uaOperaRe, "opera"},
 		{uaChromeRe, "chrome"},
 		{uaVersionRe, "safari"},

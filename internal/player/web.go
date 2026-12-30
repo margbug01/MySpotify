@@ -581,12 +581,20 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method string) {
 	gen, _ := strconv.Atoi(r.URL.Query().Get("gen"))
 	o := w.out(gen)
 	lc := w.licenseClient()
+	ctx, cancel := context.WithTimeout(r.Context(), licenseBudget)
+	defer cancel()
 	if method == http.MethodGet {
-		out, err := lc.Certificate(r.Context(), keySystem)
+		out, err := lc.Certificate(ctx, keySystem)
 		if err != nil {
 			log.Printf("player: %s: %v", r.URL.Path, err)
-			o.answered(0, 0)
-			http.Error(rw, err.Error(), http.StatusBadGateway)
+			// A 429 is waited out, and a 5xx tried again later, for the
+			// certificate as for the licence.
+			status, wait := licFailure(err)
+			o.answered(status, wait)
+			if status == 0 {
+				status = http.StatusBadGateway
+			}
+			http.Error(rw, err.Error(), status)
 			return
 		}
 		rw.WriteHeader(http.StatusOK)
@@ -609,7 +617,7 @@ func (w *Web) forward(rw http.ResponseWriter, r *http.Request, method string) {
 		}
 		override = o.license
 	}
-	out, status, wait, err := lc.Exchange(r.Context(), keySystem, mediaType, body, override)
+	out, status, wait, err := lc.Exchange(ctx, keySystem, mediaType, body, override)
 	if err != nil {
 		log.Printf("player: %s: %v", r.URL.Path, err)
 		var idErr *licIdentityError

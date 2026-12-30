@@ -14,8 +14,9 @@ package player
 //     pass float32, never float64, and never through ...any boxing.
 //   - Objects returned by convenience constructors (+stringWithUTF8String:,
 //     +dataWithBytes:length:, +URLAssetWithURL:options:, etc.) are autoreleased
-//     and Go threads have no draining autorelease pool, so helpers here retain
-//     before returning (+1) and callers release once via avReleaseObj.
+//     so helpers here retain before returning (+1) and callers release once via
+//     avReleaseObj. Go threads have no autorelease pool of their own: whatever
+//     sends messages off the main thread does it within avPool.
 
 import (
 	"errors"
@@ -84,6 +85,12 @@ type avSelectors struct {
 	seekToTime                  objc.SEL
 	seekTolerant                objc.SEL
 	timeControlStatus           objc.SEL
+	status                      objc.SEL
+	error                       objc.SEL
+	domain                      objc.SEL
+	errorLog                    objc.SEL
+	events                      objc.SEL
+	count                       objc.SEL
 	setAudioTimePitchAlgorithm  objc.SEL
 	addContentKeyRecipient      objc.SEL
 	removeContentKeyRecipient   objc.SEL
@@ -135,6 +142,12 @@ func avInitSelectors() {
 		seekToTime:                  r("seekToTime:"),
 		seekTolerant:                r("seekToTime:toleranceBefore:toleranceAfter:"),
 		timeControlStatus:           r("timeControlStatus"),
+		status:                      r("status"),
+		error:                       r("error"),
+		domain:                      r("domain"),
+		errorLog:                    r("errorLog"),
+		events:                      r("events"),
+		count:                       r("count"),
 		setAudioTimePitchAlgorithm:  r("setAudioTimePitchAlgorithm:"),
 		addContentKeyRecipient:      r("addContentKeyRecipient:"),
 		removeContentKeyRecipient:   r("removeContentKeyRecipient:"),
@@ -178,6 +191,8 @@ var (
 	avMsgFloatArg         func(objc.ID, objc.SEL, float32) objc.ID
 	avMsgFloatRet         func(objc.ID, objc.SEL) float32
 	avDispatchCreateQueue func(string, uintptr) uintptr
+	avPoolPush            func() uintptr
+	avPoolPop             func(uintptr)
 )
 
 // avInitFramework loads AVFoundation/CoreMedia/Foundation and binds
@@ -214,6 +229,8 @@ func avInitFramework() error {
 		purego.RegisterFunc(&avMsgCMTimeRet, msgAddr)
 		purego.RegisterFunc(&avMsgFloatArg, msgAddr)
 		purego.RegisterFunc(&avMsgFloatRet, msgAddr)
+		purego.RegisterLibFunc(&avPoolPush, libobjc, "objc_autoreleasePoolPush")
+		purego.RegisterLibFunc(&avPoolPop, libobjc, "objc_autoreleasePoolPop")
 
 		libsys, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LOCAL|purego.RTLD_NOW)
 		if err != nil {
@@ -247,6 +264,19 @@ func avInitFramework() error {
 		}
 	})
 	return avInitErr
+}
+
+// avPool opens an autorelease pool, which the func it returns drains, keeping
+// the goroutine on its thread between: defer avPool()(). Without one, what
+// AVFoundation autoreleases on a Go thread is never let go: six objects for
+// each poll of a player, twenty times a second.
+func avPool() func() {
+	runtime.LockOSThread()
+	pool := avPoolPush()
+	return func() {
+		avPoolPop(pool)
+		runtime.UnlockOSThread()
+	}
 }
 
 // avRetainObj takes an ownership reference (+1) on an ObjC object; nil-safe.
@@ -363,7 +393,7 @@ func avNSError(domain string, code int64, message string) objc.ID {
 	if message != "" {
 		msgStr := avStringObj(message)
 		defer avReleaseObj(msgStr)
-		key := avStringObj("NSLocalizedDescriptionKey")
+		key := avStringObj("NSLocalizedDescription") // NSLocalizedDescriptionKey's value
 		defer avReleaseObj(key)
 		info = avRetainObj(objc.ID(avClasses.NSDictionary).Send(avSels.dictWithObject, msgStr, key))
 		defer avReleaseObj(info)
@@ -377,15 +407,34 @@ func avNSErrorText(errObj objc.ID) string {
 		return "unknown NSError"
 	}
 	msg := avObjString(errObj.Send(avSels.localizedDescription))
-	domain := ""
-	if errObj.Send(avSels.responds, avSels.code) != 0 {
-		code := int64(objc.Send[uintptr](errObj, avSels.code))
-		domain = fmt.Sprintf(" (code %d)", code)
-	}
 	if msg == "" {
 		msg = avObjString(errObj)
 	}
-	return strings.TrimSpace(msg + domain)
+	domain, code := avNSErrorCode(errObj)
+	return strings.TrimSpace(fmt.Sprintf("%s (%s %d)", msg, domain, code))
+}
+
+func avNSErrorCode(errObj objc.ID) (domain string, code int64) {
+	if errObj == 0 {
+		return "", 0
+	}
+	return avObjString(errObj.Send(avSels.domain)), int64(objc.Send[uintptr](errObj, avSels.code))
+}
+
+// avKeyTimeout is CoreMediaErrorDomain's code for a key that did not come
+// within its 20 seconds.
+const avKeyTimeout = -19152
+
+// avFault is the message a track fails with for errObj, of its item or its key
+// request, in the words the page's errors have, which Player.failed goes by:
+// networkError for what trying the song again can mend, a key that came late
+// among them, even one Spotify had granted; other otherwise.
+func avFault(errObj objc.ID, other string) string {
+	domain, code := avNSErrorCode(errObj)
+	if domain == "NSURLErrorDomain" || domain == "CoreMediaErrorDomain" && code == avKeyTimeout {
+		other = "networkError"
+	}
+	return other + " " + avShortLog(avNSErrorText(errObj))
 }
 
 // avDurationFromCMTime converts a numeric CMTime to time.Duration; ok=false

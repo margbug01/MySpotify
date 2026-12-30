@@ -184,6 +184,7 @@ func avOnProvideKeyRequest(session objc.ID, req objc.ID) {
 	}
 	avRetainObj(req)
 	go func() {
+		defer avPool()()
 		defer avReleaseObj(req)
 		b.handleContentKeyRequest(req)
 	}()
@@ -202,7 +203,7 @@ func avOnKeyRequestFailed(session objc.ID, req objc.ID, errObj objc.ID) {
 	}
 	// If handleContentKeyRequest already recorded a licence HTTP failure,
 	// failPlayback leaves o.err and o.licence untouched.
-	o.failPlayback("keySystemError keySystemSessionError " + avShortLog(msg))
+	o.failPlayback(avFault(errObj, "keySystemError keySystemSessionError"))
 }
 
 func avRejectKeyRequest(req objc.ID, reason string) {
@@ -268,12 +269,12 @@ func (b *AVPlayerBackend) handleContentKeyRequest(req objc.ID) {
 		avRejectKeyRequest(req, "no active encrypted track for this request")
 		return
 	}
-	ctx := b.ctx
-	select {
-	case <-ctx.Done():
+	// Ends with the track: gone on from, it asks for no more licences.
+	if o.ctx.Err() != nil {
 		return
-	default:
 	}
+	ctx, cancel := context.WithTimeout(o.ctx, licenseBudget)
+	defer cancel()
 
 	ident := avRetainObj(req.Send(avSels.identifier))
 	defer avReleaseObj(ident)
@@ -289,14 +290,15 @@ func (b *AVPlayerBackend) handleContentKeyRequest(req objc.ID) {
 	}
 	cert, err := keysSvc.Certificate(ctx, keySystem)
 	if err != nil {
-		if ctx.Err() != nil {
+		if o.ctx.Err() != nil {
 			return
 		}
 		log.Printf("player: avplayer track %d certificate error: %v", o.gen, err)
 		// Record o.err BEFORE processContentKeyResponseError: AVFoundation may
 		// invoke didFailWithError concurrently on the delegate queue, and
 		// failPlayback would otherwise claim o.err with a generic session error.
-		o.failLicense("keySystemError keySystemNoSession certificate", 0, 0)
+		status, wait := licFailure(err)
+		o.failLicense("keySystemError keySystemNoSession certificate", status, wait)
 		avRejectKeyRequest(req, "certificate error")
 		return
 	}
@@ -311,7 +313,7 @@ func (b *AVPlayerBackend) handleContentKeyRequest(req objc.ID) {
 	}
 	spc, err := spcMaker(ctx, req, cert, assetHex)
 	if err != nil {
-		if ctx.Err() != nil {
+		if o.ctx.Err() != nil {
 			return
 		}
 		log.Printf("player: avplayer track %d SPC error: %v", o.gen, err)
@@ -323,7 +325,7 @@ func (b *AVPlayerBackend) handleContentKeyRequest(req objc.ID) {
 	ckc, status, wait, exErr := keysSvc.Exchange(ctx, keySystem, "audio", spc, o.licenseOverride)
 	licence := avExchangeLicence(status, exErr, len(ckc))
 	o.answered(licence, wait)
-	if ctx.Err() != nil || o.isClosed() {
+	if o.ctx.Err() != nil {
 		return
 	}
 

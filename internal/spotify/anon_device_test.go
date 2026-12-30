@@ -35,7 +35,7 @@ func TestDeviceIDIsAStableUUID(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(b)) != id {
 		t.Fatalf("persisted device-id = %q, %v, want %q", b, err, id)
 	}
-	if st, err := os.Stat(filepath.Join(filepath.Dir(ClientTokenFile), "device-id")); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(filepath.Join(filepath.Dir(ClientTokenFile), "device-id")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows has no such bits
 		t.Fatalf("device-id mode = %v, err %v, want 0600", st, err)
 	}
 
@@ -89,7 +89,7 @@ func TestClientTokenCachesUntilRefreshAndSendsWebPlayerData(t *testing.T) {
 			_, hasContainer := js["container_version"]
 			_, hasPlatform := js["platform_identifier"]
 			_, hasJSCV := js["client_version"]
-			osName, osVer := clientOSName(), clientOSVersion()
+			osName, osVer := "windows", "NT 10.0" // Edge's
 			if runtime.GOOS == "darwin" {
 				osName, osVer = "macos", "10.15.7"
 			}
@@ -190,5 +190,46 @@ func TestClientTokenFailureFallsBackThroughCache(t *testing.T) {
 	down = true
 	if _, err := clientToken("cid"); err == nil {
 		t.Fatal("clientToken returned no error on HTTP 500 after refresh deadline")
+	}
+}
+
+// A 401 may be for the client token: the renewal after one asks for another,
+// where it went back to the one refused until its refresh time, and where
+// none is to be had, goes on with the one there was.
+func TestRefusedClientTokenIsAskedForAnew(t *testing.T) {
+	oldFile, oldClient, oldRenew := ClientTokenFile, Client, Renew
+	ClientTokenFile = filepath.Join(t.TempDir(), "client-token")
+	defer func() {
+		ClientTokenFile, Client, Renew = oldFile, oldClient, oldRenew
+		resetClientTokenCache()
+		SignOut()
+	}()
+	resetClientTokenCache()
+	SignOut()
+	asks, down := 0, false
+	Client = &http.Client{Transport: lyricsTransport(func(*http.Request) (*http.Response, error) {
+		asks++
+		if down {
+			return &http.Response{StatusCode: 500, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("no"))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
+			`{"granted_token":{"token":"ct-` + strconv.Itoa(asks) + `","expires_after_seconds":1209600,"refresh_after_seconds":3600}}`))}, nil
+	})}
+	Renew = func() (Identity, error) {
+		ct, err := clientToken("cid")
+		if err != nil {
+			ct = lastClientToken()
+		}
+		return Identity{Token: "t", ClientToken: ct, Expires: time.Now().Add(time.Hour)}, nil
+	}
+	for _, step := range []struct {
+		down bool
+		want string
+	}{{false, "ct-1"}, {false, "ct-2"}, {true, "ct-2"}} {
+		down = step.down
+		id, err := RenewedIdentity()
+		if err != nil || id.ClientToken != step.want {
+			t.Fatalf("renewed after a 401: client token %q, %v; want %q", id.ClientToken, err, step.want)
+		}
 	}
 }

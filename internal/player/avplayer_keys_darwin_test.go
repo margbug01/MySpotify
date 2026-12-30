@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -142,8 +143,10 @@ func TestAVKeyExchangeSuccess200AndIdentifierUnchanged(t *testing.T) {
 		t.Fatalf("expected licence 200 within 8s: Fault=(%q,%d,%v), certCalls=%d exCalls=%d gotAssetHex=%q", msg, lic, w, c, ex, gotAssetHex)
 	}
 	msg, lic, w := o.Fault()
-	if msg != "" || lic != 200 || w != 0 {
-		t.Fatalf("Fault after success = (%q, %d, %v), want empty/200/0", msg, lic, w)
+	// The licence is made up, which AVFoundation finds out a moment later and
+	// may have said by now: only the exchange is not to be what failed.
+	if strings.Contains(msg, "LicenseRequestFailed") || strings.Contains(msg, "NoSession") || lic != 200 || w != 0 {
+		t.Fatalf("Fault after success = (%q, %d, %v), want the licence noted as granted", msg, lic, w)
 	}
 	cCalls, exCalls, body, ks, media, override := fake.snapshot()
 	if cCalls != 1 || exCalls != 1 {
@@ -161,8 +164,8 @@ func TestAVKeyExchangeSuccess200AndIdentifierUnchanged(t *testing.T) {
 	if gotCIDString != avTestSKDHex {
 		t.Errorf("default contentIdentifier string = %q, want %s", gotCIDString, avTestSKDHex)
 	}
-	if got := atomic.LoadInt32(endCount); got != 0 {
-		t.Fatalf("OnEnd fired %d times on licence success, want 0", got)
+	if got := atomic.LoadInt32(endCount); got > 1 {
+		t.Fatalf("OnEnd fired %d times, want once at most", got)
 	}
 }
 
@@ -423,5 +426,49 @@ func TestAVOutForKeyRequestRecipientMapping(t *testing.T) {
 	defer relOld()
 	if got := b.outForKeyRequest(hOld); got != nil {
 		t.Fatalf("closed track's old asset still mapped to %p, want nil", got)
+	}
+}
+
+// A key that came too late for CoreMedia is the network's failure, tried again
+// even with its licence granted, where another of the key session's is not;
+// and a licence still asked for ends with its track.
+func TestAVLateKeyIsTriedAgain(t *testing.T) {
+	late := avNSError("CoreMediaErrorDomain", avKeyTimeout, "")
+	other := avNSError("CoreMediaErrorDomain", -12881, "")
+	defer avReleaseObj(late)
+	defer avReleaseObj(other)
+	if msg := avFault(late, "keySystemError keySystemSessionError"); !pageNetFault(msg, http.StatusOK) {
+		t.Errorf("a late key fails with %q, which passes the song over", msg)
+	}
+	if msg := avFault(other, "keySystemError keySystemSessionError"); pageNetFault(msg, http.StatusOK) {
+		t.Errorf("another failure fails with %q, which asks for another licence", msg)
+	}
+
+	asked, ended := make(chan struct{}), make(chan struct{})
+	b, o, _ := avStartLocalEncryptedPlayer(t, &avTestFakeKeyService{cert: []byte("c")}, func(ctx context.Context, _ objc.ID, _ []byte, _ string) ([]byte, error) {
+		if _, bounded := ctx.Deadline(); !bounded {
+			t.Error("a key is asked for with no time limit")
+		}
+		close(asked)
+		<-ctx.Done()
+		close(ended)
+		return nil, ctx.Err()
+	})
+	_ = b
+	if !avWaitCond(t, 10*time.Second, func() bool {
+		select {
+		case <-asked:
+			return true
+		default:
+			return false
+		}
+	}) {
+		t.Fatal("no key was asked for")
+	}
+	o.Close()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still asking for the licence of a song gone on from")
 	}
 }

@@ -284,6 +284,9 @@ func identity(stale bool) (Identity, error) {
 	if wait == nil {
 		wait = make(chan struct{})
 		renewing = wait
+		if stale {
+			refuseClientToken(id.ClientToken)
+		}
 		go func() {
 			next, err := Renew()
 			next = withClientToken(next)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -26,7 +27,17 @@ const (
 	licDefaultCertTTL    = 50 * time.Minute
 	licCertMargin        = 600 * time.Second
 	licMelodyMargin      = 60 * time.Second
+	// licMelodyWait is how long melody is waited on: the web player gives it
+	// a second and goes on without it.
+	licMelodyWait = 3 * time.Second
 )
+
+// licenseBudget is how long a track's key request may take, certificate and
+// retries included. CoreMedia gives up on a key after 20 seconds
+// (CoreMediaErrorDomain -19152) and startTimeout on a track as late, both
+// without a word of why: answered before them, a 429 is known for one and
+// waited out, rather than taken for a DRM that does not work.
+const licenseBudget = 15 * time.Second
 
 // defaultLicenseHost is licenseHost's platform value, before tests or
 // callers point licenseHost at their own server.
@@ -79,6 +90,26 @@ type licIdentityError struct{ err error }
 func (e *licIdentityError) Error() string { return e.err.Error() }
 func (e *licIdentityError) Unwrap() error { return e.err }
 
+// licStatusError is an answer of the certificate service other than 200,
+// with how long it asked to wait.
+type licStatusError struct {
+	status int
+	wait   time.Duration
+	msg    string
+}
+
+func (e *licStatusError) Error() string { return e.msg }
+
+// licFailure is the licence status and wait a track is to note for err: the
+// service's own answer, or 0 when none came.
+func licFailure(err error) (status int, wait time.Duration) {
+	var se *licStatusError
+	if errors.As(err, &se) {
+		return se.status, se.wait
+	}
+	return 0, 0
+}
+
 // LicenseClient talks to Spotify's key/certificate service without a page:
 // melody/v1/license_url resolution with caching, unified browser headers,
 // identity renewal on 401 and transparent retries of 429s that carry no
@@ -87,12 +118,19 @@ type LicenseClient struct {
 	mu     sync.Mutex
 	certs  map[string]licCertEntry
 	melody map[string]licMelodyEntry
+	// throttled says the last licence was a 429 to the end of its retries:
+	// the player waits it out, and asks once a time until one is granted.
+	throttled bool
+	// certGate is held by the one fetching a certificate, apart from mu: a
+	// slow fetch held up every licence, even of a track gone since.
+	certGate chan struct{}
 }
 
 func NewLicenseClient() *LicenseClient {
 	return &LicenseClient{
-		certs:  make(map[string]licCertEntry),
-		melody: make(map[string]licMelodyEntry),
+		certs:    make(map[string]licCertEntry),
+		melody:   make(map[string]licMelodyEntry),
+		certGate: make(chan struct{}, 1),
 	}
 }
 
@@ -136,9 +174,16 @@ func licCertTTL(maxAge int64, ok bool) time.Duration {
 // Certificate returns the key system's application certificate, cached for
 // its Cache-Control max-age (defaulting to 50 minutes).
 func (c *LicenseClient) Certificate(ctx context.Context, keySystem string) ([]byte, error) {
+	select {
+	case c.certGate <- struct{}{}:
+		defer func() { <-c.certGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if entry, ok := c.certs[keySystem]; ok && time.Now().Before(entry.expires) {
+	entry, ok := c.certs[keySystem]
+	c.mu.Unlock()
+	if ok && time.Now().Before(entry.expires) {
 		return bytes.Clone(entry.data), nil
 	}
 	var (
@@ -175,10 +220,13 @@ func (c *LicenseClient) Certificate(ctx context.Context, keySystem string) ([]by
 		}
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("application-certificate: %s: %s", res.Status, bytes.TrimSpace(out[:min(len(out), 200)]))
+		return nil, &licStatusError{res.StatusCode, spotify.RetryAfter(res.Header),
+			fmt.Sprintf("application-certificate: %s: %s", res.Status, bytes.TrimSpace(out[:min(len(out), 200)]))}
 	}
 	maxAge, ok := licCacheMaxAge(res.Header.Get("Cache-Control"))
+	c.mu.Lock()
 	c.certs[keySystem] = licCertEntry{data: bytes.Clone(out), expires: time.Now().Add(licCertTTL(maxAge, ok))}
+	c.mu.Unlock()
 	return out, nil
 }
 
@@ -224,6 +272,8 @@ func (c *LicenseClient) melodyURL(ctx context.Context, keySystem, mediaType stri
 	}
 	c.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(ctx, licMelodyWait)
+	defer cancel()
 	endpoint := licMelodyEndpoint + "?keysystem=" + url.QueryEscape(keySystem) +
 		"&mediatype=" + url.QueryEscape(mediaType) +
 		"&sdk_name=harmony&sdk_version=" + url.QueryEscape(spotify.CurrentHarmonyVersion())
@@ -311,8 +361,14 @@ func (c *LicenseClient) licenseTarget(ctx context.Context, keySystem, mediaType,
 	return target, nil
 }
 
+func (c *LicenseClient) setThrottled(on bool) {
+	c.mu.Lock()
+	c.throttled = on
+	c.mu.Unlock()
+}
+
 // licRetryBackoff is the wait before 429 retry i, jittered by ±20% around
-// 1.5s, 3.5s, 7s: about twelve seconds altogether, inside startTimeout.
+// 1.5s, 3.5s, 7s: about twelve seconds altogether, inside licenseBudget.
 func licRetryBackoff(i int) time.Duration {
 	steps := [...]time.Duration{1500 * time.Millisecond, 3500 * time.Millisecond, 7 * time.Second}
 	base := steps[min(max(i, 0), len(steps)-1)]
@@ -325,8 +381,10 @@ func licRetryBackoff(i int) time.Duration {
 // video's licence path on spclient), takes precedence over melody's URL.
 // It renews the identity once on 401. A 429 carrying a positive Retry-After
 // is returned at once with status 429 and wait set. A 429 without a positive
-// Retry-After is retried transparently a few times (bounded by the context)
-// before returning 429. A 200 returns status 200 and err nil. For any HTTP
+// Retry-After is retried transparently a few times, while ctx's deadline
+// leaves room, before returning 429; and not at all while the last licence
+// was such a 429, as the player is waiting it out already: each of its tries
+// made four of them. A 200 returns status 200 and err nil. For any HTTP
 // answer err is nil and status/out carry the answer; err non-nil accompanies
 // failures to reach Spotify or get its identity (status then the HTTP code
 // the page should see, 401 or 502, or 0 when the caller's context ended).
@@ -378,8 +436,12 @@ func (c *LicenseClient) Exchange(ctx context.Context, keySystem, mediaType strin
 			if wait > 0 {
 				return nil, status, wait, nil
 			}
-			if throttles < license429MaxRetries {
-				d := licRetryBackoff(throttles)
+			c.mu.Lock()
+			hot := c.throttled
+			c.mu.Unlock()
+			d := licRetryBackoff(throttles)
+			until, bounded := ctx.Deadline()
+			if !hot && throttles < license429MaxRetries && (!bounded || time.Until(until) > d) {
 				throttles++
 				if !licenseRetrySleep(ctx, d) {
 					if ctx.Err() != nil {
@@ -389,7 +451,11 @@ func (c *LicenseClient) Exchange(ctx context.Context, keySystem, mediaType strin
 				}
 				continue
 			}
+			c.setThrottled(true)
 			return nil, status, 0, nil
+		}
+		if status == http.StatusOK {
+			c.setThrottled(false)
 		}
 		if status == http.StatusUnauthorized && renews == 0 {
 			renews++

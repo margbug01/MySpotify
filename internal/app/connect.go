@@ -52,15 +52,57 @@ type connectState struct {
 	// volLocal is when the listener last turned the volume here: Spotify
 	// sends what it was told back, a step behind.
 	volLocal time.Time
-	// handoff is the URI of the song playing here given Spotify again, to
-	// play on (upnext): the state that comes back seeks to where it was
-	// then, which it has played on from meanwhile.
-	handoff string
+	// handed are the songs that play here already and Spotify was asked to
+	// play too, oldest first: the states that come back are of what plays, or
+	// played, here, and only say what Spotify calls it. asked is the last one
+	// handed over as Spotify had no state of it (hereRef), which is done once.
+	handed []handedSong
+	asked  string
+	// mine says the queue here was changed here since Spotify last listed the
+	// same song next: a shorter list of Spotify's may be the one before.
+	mine bool
 	// options are shuffle and repeat as Spotify last said; shuffle and
 	// repeat what the listener set since, which it may not say yet.
 	options spotify.ConnectOptions
 	shuffle held[bool]
 	repeat  held[player.RepeatMode]
+}
+
+// handedSong is a song Spotify was asked to play on from here, and when.
+type handedSong struct {
+	track spotify.Track
+	at    time.Time
+}
+
+// handedFor is how long a state answering a handed song is waited for: past
+// it, the same song coming is someone else picking it.
+const handedFor = 15 * time.Second
+
+// hand notes that Spotify is asked to play track, which plays here.
+func (s *connectState) hand(track *spotify.Track) {
+	if track == nil {
+		return
+	}
+	s.handed = slices.DeleteFunc(s.handed, func(h handedSong) bool { return time.Since(h.at) >= handedFor })
+	s.handed = append(s.handed, handedSong{*track, time.Now()})
+}
+
+// isHanded reports whether track was handed over and is yet to come back.
+func (s *connectState) isHanded(track *spotify.Track) bool {
+	return slices.ContainsFunc(s.handed, func(h handedSong) bool {
+		return h.track.Same(track) && time.Since(h.at) < handedFor
+	})
+}
+
+// handedBack takes a state of track as the answer to handing it over, if it
+// was: those handed before it have been passed over.
+func (s *connectState) handedBack(track *spotify.Track) bool {
+	if !s.isHanded(track) {
+		return false
+	}
+	i := slices.IndexFunc(s.handed, func(h handedSong) bool { return h.track.Same(track) })
+	s.handed = s.handed[i+1:]
+	return true
 }
 
 // setActiveLocked retires controls for the previous device. Until the
@@ -79,7 +121,6 @@ func (s *connectState) retireControlsLocked() {
 	s.activeGen++
 	s.pendingPlay, s.volQueued = nil, false
 	s.shuffle.on, s.repeat.on = false, false
-	s.handoff = ""
 }
 
 func (s *connectState) currentDevice(gen uint64) bool {
@@ -425,10 +466,10 @@ func (a *app) reportConnect() {
 	if state == nil || state.applying || !state.receiver || state.ref == nil || a.pl.IsRemote() || a.pl.Loading() {
 		return
 	}
-	index := state.ref.Index
-	if index < 0 || index >= len(state.machine.States) {
+	if state.ref.Index < 0 || state.ref.Index >= len(state.machine.States) || !a.hereRef(state) {
 		return
 	}
+	index := state.ref.Index
 	paused := !a.pl.Playing()
 	state.ref.Paused = paused
 	sent := state.machine.States[index].ID
@@ -454,6 +495,64 @@ func (a *app) reportConnect() {
 		}
 		return nil
 	})
+}
+
+// hereRef points state.ref at the state of the song playing here, which
+// Next, Prev and a song's end change without asking Spotify, and reports
+// whether there is one. Where the machine has none, as it holds only the song
+// and the one after, Spotify is handed the queue from the song on, once, and
+// answers with a state of it. Told the old state instead, Spotify went on
+// showing the old song elsewhere, and its next answer, as to a shuffle, put
+// that song back on here.
+func (a *app) hereRef(state *connectState) bool {
+	cur := a.pl.Current()
+	if cur == nil {
+		return true
+	}
+	is := func(index int) bool {
+		track, err := state.machine.Track(index)
+		return err == nil && track.Same(cur)
+	}
+	if is(state.ref.Index) {
+		return true
+	}
+	if next := state.machine.States[state.ref.Index].Transitions.Advance; next != nil && is(next.Index) {
+		state.ref.Index = next.Index
+		return true
+	}
+	for i := range state.machine.States {
+		if is(i) {
+			state.ref.Index = i
+			return true
+		}
+	}
+	if state.asked == cur.URI() || state.isHanded(cur) || !state.observer {
+		return false
+	}
+	state.mu.RLock()
+	gen := state.activeGen
+	state.mu.RUnlock()
+	state.asked = cur.URI()
+	state.hand(cur)
+	body := a.resumeBody(state, !a.pl.Playing())
+	a.connectJob(func() error { return state.command(gen, state.client.ID, "play", body) })
+	return false
+}
+
+// resumeBody is the command that has Spotify play, on this computer, the
+// queue here from the song playing and where it is.
+func (a *app) resumeBody(state *connectState, paused bool) map[string]any {
+	queue := append([]spotify.Track(nil), a.pl.Queue()...)
+	order, at := a.pl.PlayOrder()
+	start := 0
+	if at >= 0 && at < len(order) {
+		start = order[at]
+	}
+	body := a.connectQueueBody(state, state.client.ID, player.QueueRequest{Tracks: queue, Start: start, ContextURI: a.resumeContextURI()})
+	options := body["options"].(map[string]any)
+	options["seek_to"] = a.pl.Position().Milliseconds()
+	options["initially_paused"] = paused
+	return body
 }
 
 // connectTurnedDown takes Spotify's refusal of the state sent, which it would
@@ -559,7 +658,7 @@ func (a *app) connectEvent(event spotify.ConnectEvent) {
 				a.pl.MirrorConnect(track, time.Duration(max(0, position))*time.Millisecond, playing)
 				state.applying = false
 				a.syncConnectSource(track, cluster.Player.ContextURI)
-				a.showConnectQueue(cluster.Queue())
+				a.showConnectQueue(cluster.Queue(), true)
 			} else {
 				a.pl.StopConnect()
 				a.playSource = playSource{}
@@ -691,6 +790,21 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	state.err = ""
 	copyRef := *ref
 	state.ref, state.lost = &copyRef, false
+	if !a.isRemote() && a.pl.Current() != nil && state.handedBack(&track) {
+		// What plays here already, as Spotify has it: it plays on where it
+		// is, or the one the listener has gone on to does, which Spotify
+		// hears next. Put on again, it undid a Next pressed meanwhile.
+		state.applying = true
+		a.connectOptions(state.machine.Attributes.Options)
+		if a.pl.Shuffle() {
+			state.mine = false // the order is Spotify's to say
+		}
+		a.connectQueue(ref.Index)
+		state.applying = false
+		a.reportConnect()
+		return
+	}
+	state.mine = false
 	wasRemote := a.isRemote()
 	state.mu.Lock()
 	cluster := state.cluster
@@ -703,10 +817,6 @@ func (a *app) applyConnect(ref *spotify.ConnectRef, seek *int64) {
 	if seek != nil {
 		position = time.Duration(max(0, *seek)) * time.Millisecond
 	}
-	if state.handoff == track.URI() {
-		position = -1
-	}
-	state.handoff = ""
 	state.applying = true
 	a.connectOptions(state.machine.Attributes.Options)
 	a.pl.ApplyConnect(track, position, ref.Paused)
@@ -758,26 +868,29 @@ func (a *app) connectQueue(index int) {
 		return
 	}
 	state.mu.RLock()
-	queue := state.cluster.Queue()
+	cluster := state.cluster
 	state.mu.RUnlock()
-	for i := range queue {
-		if queue[i].URI() == cur.URI() {
-			// Slice from what is actually playing here, never from a machine
-			// state that lagged behind or ran ahead of local playback.
-			a.showConnectQueue(queue[i:])
-			return
+	queue := cluster.Queue()
+	// From what is actually playing here, never from a machine state that
+	// lagged behind or ran ahead of local playback.
+	if i := slices.IndexFunc(queue, func(t spotify.Track) bool { return t.Same(cur) }); i >= 0 {
+		if a.pl.NextIs(queue[i:]) {
+			state.mine = false
 		}
+		// One from before shuffle was pressed is not Spotify's latest word.
+		shuffled := cluster.Player.Options.Shuffle
+		a.showConnectQueue(queue[i:], !state.mine && (shuffled == nil || *shuffled == a.pl.Shuffle()))
+		return
 	}
-	// Cluster hasn't caught up to the current track yet: only let the
-	// machine fill in an already tiny queue, never trim a fuller one.
-	if len(a.pl.Queue()) <= 2 {
-		a.pl.ConnectQueue(state.machine.Queue(index))
-	}
+	// Until the cluster comes to the song, the machine's two, which never
+	// cut a fuller queue.
+	a.pl.ConnectQueue(state.machine.Queue(index), false)
 }
 
 // showConnectQueue shows queue, naming the tracks the cluster gives only
-// the URIs of: from what Spotify said before, or once it says.
-func (a *app) showConnectQueue(queue []spotify.Track) {
+// the URIs of: from what Spotify said before, or once it says. latest says
+// it is Spotify's latest word on it (ConnectQueue).
+func (a *app) showConnectQueue(queue []spotify.Track, latest bool) {
 	state := a.connect
 	missing := false
 	for i, t := range queue {
@@ -791,7 +904,7 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 			missing = true
 		}
 	}
-	a.pl.ConnectQueue(queue)
+	a.pl.ConnectQueue(queue, latest)
 	if !missing || state.decorating {
 		return
 	}
@@ -818,7 +931,13 @@ func (a *app) showConnectQueue(queue []spotify.Track) {
 				}
 			}
 			if state.ref != nil || a.pl.IsRemote() {
-				a.showConnectQueue(append([]spotify.Track(nil), a.pl.Queue()...))
+				queue := a.pl.Queue()
+				order, at := a.pl.PlayOrder()
+				var rest []spotify.Track
+				for _, i := range order[max(at, 0):] {
+					rest = append(rest, queue[i])
+				}
+				a.showConnectQueue(rest, false)
 			}
 		})
 	}()
@@ -901,15 +1020,7 @@ func (a *app) connectControl(action string, value any) bool {
 	var fallback *player.QueueRequest
 	extra := map[string]any{}
 	if action == "toggle" && target == state.client.ID && state.ref == nil && a.pl.Current() != nil {
-		queue := append([]spotify.Track(nil), a.pl.Queue()...)
-		order, at := a.pl.PlayOrder()
-		start := 0
-		if at >= 0 && at < len(order) {
-			start = order[at]
-		}
-		extra = a.connectQueueBody(state, target, player.QueueRequest{Tracks: queue, Start: start, ContextURI: a.resumeContextURI()})
-		extra["options"].(map[string]any)["seek_to"] = a.pl.Position().Milliseconds()
-		extra["options"].(map[string]any)["initially_paused"] = a.pl.Playing()
+		extra = a.resumeBody(state, a.pl.Playing())
 		a.connectJob(func() error { return state.command(gen, target, "play", extra) })
 		return true
 	}
@@ -922,10 +1033,9 @@ func (a *app) connectControl(action string, value any) bool {
 			// message; the Connect job below still syncs server state_ref.
 			req := value.(player.QueueRequest)
 			if len(req.Tracks) > 0 {
-				control := a.pl.Control
-				a.pl.Control = nil
-				a.pl.PlayQueue(req.Tracks, req.Start)
-				a.pl.Control = control
+				a.here(func() { a.pl.StartQueue(req.Tracks, req.Start) })
+				state.hand(a.pl.Current())
+				state.mine = true
 			}
 		}
 	case "toggle", "set_playing":
@@ -989,6 +1099,11 @@ func (a *app) connectControl(action string, value any) bool {
 			ask := state.shuffle.set(v)
 			answered = func(took bool) { state.shuffle.answered(ask, took) }
 			action, extra["value"] = "set_shuffling_context", v
+			if target == state.client.ID && !a.isRemote() {
+				// The queue here is what Next steps through: shuffled at
+				// once, until Spotify lists the order it picked.
+				a.here(a.pl.ToggleShuffle)
+			}
 		} else {
 			mode := value.(player.RepeatMode)
 			ask := state.repeat.set(mode)
@@ -1046,6 +1161,12 @@ func (a *app) connectControl(action string, value any) bool {
 		action = "add_to_queue"
 		track := value.(spotify.Track)
 		extra["track"] = map[string]any{"uri": track.URI(), "metadata": map[string]string{"is_queued": "true"}, "provider": "queue"}
+		if target == state.client.ID && !a.isRemote() {
+			// Next steps through the queue here, which Spotify's list may
+			// come late to, or be too short to replace.
+			a.pl.QueueUp(track)
+			state.mine = true
+		}
 	case "upnext":
 		// Played through Connect, what comes next is Spotify's: a radio's
 		// songs, or none on leaving it, made the queue here only were put
@@ -1061,13 +1182,14 @@ func (a *app) connectControl(action string, value any) bool {
 			// Spotify is given the exact same queue below, so its later
 			// snapshot agrees; stale smaller ones fail ConnectQueue's guard.
 			a.pl.ApplyUpNext(queue)
+			state.mine = true
 		}
 		action, extra = "play", connectPlayBody(player.QueueRequest{Tracks: queue})
 		options := extra["options"].(map[string]any)
 		options["seek_to"] = a.pl.Position().Milliseconds()
 		options["initially_paused"] = !a.pl.Playing()
 		if !a.pl.IsRemote() {
-			state.handoff = queue[0].URI()
+			state.hand(&queue[0])
 		}
 	case "reorder":
 		// Played through Connect, the queue is Spotify's: moved here, it
@@ -1080,7 +1202,24 @@ func (a *app) connectControl(action string, value any) bool {
 		cluster := state.cluster
 		state.mu.RUnlock()
 		order, at := a.pl.PlayOrder()
-		body := reorderedQueue(cluster, a.pl.Queue(), order, at, value.(player.QueueMove))
+		move := value.(player.QueueMove)
+		body := reorderedQueue(cluster, a.pl.Queue(), order, at, move)
+		if body == nil && target == state.client.ID && !a.isRemote() {
+			// Longer than Spotify lists, or ahead of it: moved here, and
+			// Spotify given the queue as it is then.
+			tracks := []spotify.Track{}
+			for _, i := range player.MovedOrder(order, at, move.From, move.To)[max(at, 0):] {
+				tracks = append(tracks, a.pl.Queue()[i])
+			}
+			body := connectPlayBody(player.QueueRequest{Tracks: tracks})
+			options := body["options"].(map[string]any)
+			options["seek_to"] = a.pl.Position().Milliseconds()
+			options["initially_paused"] = !a.pl.Playing()
+			state.hand(a.pl.Current())
+			state.mine = true
+			a.connectJob(func() error { return state.command(gen, target, "play", body) })
+			return false
+		}
 		if body == nil {
 			a.toast = l10n.T("这个播放队列无法调整顺序")
 			return true
@@ -1138,9 +1277,17 @@ func reorderedQueue(cluster spotify.ConnectCluster, queue []spotify.Track, order
 			shown = append(shown, k)
 		}
 	}
-	if at != 0 || len(order) != len(shown)+1 {
+	// What played before the song now stays: the places from it on.
+	if at < 0 || at >= len(order) || len(order)-at != len(shown)+1 {
 		return nil
 	}
+	order = order[at:]
+	from := make([]int, len(move.From))
+	for i, k := range move.From {
+		from[i] = k - at
+	}
+	move.From, move.To = from, move.To-at
+	at = 0
 	for k := 1; k < len(order); k++ {
 		if queue[order[k]].URI() != cluster.Player.Next[shown[k-1]].URI {
 			return nil

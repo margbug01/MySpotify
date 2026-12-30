@@ -64,3 +64,19 @@ func TestNativeAudioYieldsToEffectsAndBack(t *testing.T) {
 		t.Fatal("loudness normalizing off still requests Web backend")
 	}
 }
+
+// Setting the crossfade with an effect on and no page yet, as a start does
+// from the settings, sets it for the page to come: it crashed on the page
+// that wasn't there.
+func TestCrossfadeSetBeforeTheEffectsPage(t *testing.T) {
+	p := New(func(func()) {})
+	p.NewBackend = func() (AudioBackend, error) { return &fxFakeBackend{}, nil }
+	p.NewWeb = func() (*Web, error) { return nil, errNoWeb }
+	p.SetNormalize(-14)
+	p.SetCrossfade(5)
+	p.Cue([]spotify.Track{{ID: "1"}})
+	p.open(p.gen, &spotify.Media{}, nil)
+	if p.crossfade != 5 || p.out != nil || p.Err() == "" {
+		t.Fatalf("crossfade %v; with no page to be had: out %v, err %q", p.crossfade, p.out, p.Err())
+	}
+}

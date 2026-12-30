@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,15 +89,26 @@ var (
 	ctExpires   time.Time
 	ctGoing     chan struct{} // closed when the clienttoken fetch under way ends
 	ctLastErr   error         // error of that fetch, shared with its waiters
+	ctRefused   string        // a token gone with a request Spotify turned down
 )
 
 // cachedClientTokenLocked returns the in-memory token if it is still before
 // its refresh and expiry deadlines; ctMu is held by the caller.
 func cachedClientTokenLocked() string {
-	if ctToken != "" && time.Now().Before(ctRefreshAt) && time.Now().Before(ctExpires) {
+	if ctToken != "" && ctToken != ctRefused && time.Now().Before(ctRefreshAt) && time.Now().Before(ctExpires) {
 		return ctToken
 	}
 	return ""
+}
+
+// refuseClientToken has the next identity ask for a client token anew: a 401
+// may be for the client token as much as for the access token, and one kept
+// till its refresh time, days off, failed every request until then. Where no
+// other can be had, lastClientToken still goes back to it.
+func refuseClientToken(token string) {
+	ctMu.Lock()
+	ctRefused = token
+	ctMu.Unlock()
 }
 
 // cachedClientToken is the unexpired in-memory client token, "" if there is
@@ -114,7 +124,7 @@ func cachedClientToken() string {
 func resetClientTokenCache() {
 	ctMu.Lock()
 	ctToken, ctRefreshAt, ctExpires = "", time.Time{}, time.Time{}
-	ctLastErr = nil
+	ctLastErr, ctRefused = nil, ""
 	ctMu.Unlock()
 }
 
@@ -139,7 +149,7 @@ func seedClientTokenFromFileLocked() bool {
 	token := strings.TrimSpace(lines[0])
 	expSec, err1 := strconv.ParseInt(strings.TrimSpace(lines[1]), 10, 64)
 	refSec, err2 := strconv.ParseInt(strings.TrimSpace(lines[2]), 10, 64)
-	if token == "" || err1 != nil || err2 != nil {
+	if token == "" || token == ctRefused || err1 != nil || err2 != nil {
 		return false
 	}
 	now := time.Now()
@@ -193,7 +203,7 @@ func clientToken(clientID string) (string, error) {
 		ctGoing = nil
 		ctLastErr = err
 		if err == nil {
-			ctToken, ctExpires, ctRefreshAt = tok, until, refreshAt
+			ctToken, ctExpires, ctRefreshAt, ctRefused = tok, until, refreshAt, ""
 		}
 		ctMu.Unlock()
 		close(wait)
@@ -208,6 +218,7 @@ func clientToken(clientID string) (string, error) {
 }
 
 func fetchClientToken(clientID string) (token string, until, refreshAt time.Time, err error) {
+	osName, osVersion := clientOS(BrowserUserAgent())
 	payload := map[string]any{"client_data": map[string]any{
 		"client_version": CurrentClientVersion(),
 		"client_id":      clientID,
@@ -216,8 +227,8 @@ func fetchClientToken(clientID string) (token string, until, refreshAt time.Time
 		"js_sdk_data": map[string]any{
 			"device_brand": "unknown",
 			"device_model": "unknown",
-			"os":           clientOSName(),
-			"os_version":   clientOSVersion(),
+			"os":           osName,
+			"os_version":   osVersion,
 			"device_id":    deviceID(),
 			"device_type":  "computer",
 		},
@@ -289,36 +300,6 @@ func keepClientTokenFile(token string, until, refreshAt time.Time) {
 		strconv.FormatInt(refreshAt.Unix(), 10),
 	}, "\n")
 	os.WriteFile(ClientTokenFile, []byte(text), 0o600)
-}
-
-// clientOSName is UAParser getOSName(true) for the host: OS_MAP names
-// lowercased ("macOS" -> "macos", "Windows" -> "windows").
-func clientOSName() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "macos"
-	case "windows":
-		return "windows"
-	case "linux":
-		return "linux"
-	default:
-		return strings.ToLower(runtime.GOOS)
-	}
-}
-
-// clientOSVersion is UAParser getOSVersion() for the host browser's UA.
-func clientOSVersion() string {
-	switch runtime.GOOS {
-	case "darwin":
-		// Safari freezes macOS 10.15.7 in its User-Agent.
-		return "10.15.7"
-	case "windows":
-		// UAParser's Windows rule captures group 1 "NT 10.0" as version
-		// (versionName "10" is used separately for platform_identifier).
-		return "NT 10.0"
-	default:
-		return "unknown"
-	}
 }
 
 var (

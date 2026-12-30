@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -367,6 +368,27 @@ func TestLicenseExchangeRetriesAndBackoff(t *testing.T) {
 		t.Fatalf("persistent 429: status %d wait %v hits %d sleeps %d err %v", status, wait, hits, len(sleeps), err)
 	}
 
+	// The player waits that out and asks again: once a time while Spotify still
+	// says no, not four times, and with the retries back after a licence.
+	hits = 0
+	c.Exchange(context.Background(), "ks", "audio", []byte("b"), "")
+	if hits != 1 {
+		t.Fatalf("still throttled: asked %d times, want 1", hits)
+	}
+	mode, hits = "429-backoff", 5
+	c.Exchange(context.Background(), "ks", "audio", []byte("b"), "")
+	mode, hits, sleeps = "429-always", 0, nil
+
+	// A deadline too near for the wait gives the 429 at once, with time left to
+	// say why the song did not start.
+	near, stop := context.WithTimeout(context.Background(), time.Second)
+	_, status, _, err = c.Exchange(near, "ks", "audio", []byte("b"), "")
+	stop()
+	if err != nil || status != 429 || len(sleeps) != 0 {
+		t.Fatalf("near its deadline: status %d err %v after sleeps %v", status, err, sleeps)
+	}
+	c.setThrottled(false)
+
 	// Cancelling ctx during backoff stops retrying immediately.
 	ctx, cancel := context.WithCancel(context.Background())
 	hits = 0
@@ -378,4 +400,100 @@ func TestLicenseExchangeRetriesAndBackoff(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) || hits != 1 {
 		t.Fatalf("cancelled backoff: hits %d err %v", hits, err)
 	}
+}
+
+// What this system's key system asks of melody and of the licence service:
+// Widevine's own name and address, with no assetId of FairPlay's, and its
+// binary messages passed through the page's /license byte for byte.
+func TestLicenseThroughThePageForThisKeySystem(t *testing.T) {
+	licTestEnv(t)
+	want := struct{ keySystem, fallback string }{"com.widevine.alpha", "https://spclient.wg.spotify.com/widevine-license/v1/audio/license"}
+	if runtime.GOOS == "darwin" {
+		want.keySystem, want.fallback = "com.apple.fps.1_0", "https://spclient.wg.spotify.com/fairplay-license/v1/audio/license?assetId=hex"
+	}
+	if got := licFallbackLicenseURL("audio"); got != want.fallback {
+		t.Errorf("without melody the licence is asked at %s, want %s", got, want.fallback)
+	}
+
+	challenge, licence := make([]byte, 512), make([]byte, 512)
+	for i := range challenge {
+		challenge[i], licence[i] = byte(i), byte(255-i)
+	}
+	var asked, query string
+	var got []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/melody" {
+			asked = r.URL.Query().Get("keysystem")
+			json.NewEncoder(w).Encode(map[string]any{"uri": "lic", "expires": time.Now().Add(time.Hour).Unix()})
+			return
+		}
+		query = r.URL.RawQuery
+		got, _ = io.ReadAll(r.Body)
+		w.Write(licence)
+	}))
+	defer srv.Close()
+	licMelodyEndpoint, licSpclientOrigin = srv.URL+"/melody", srv.URL
+
+	w := &Web{addr: "page", outs: map[int]*webOut{}, cmds: make(chan string, 1)}
+	o := &webOut{w: w, gen: 1}
+	w.outs[1] = o
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://page/license?gen=1", bytes.NewReader(challenge)))
+	if asked != want.keySystem {
+		t.Errorf("melody asked for %q, want %q", asked, want.keySystem)
+	}
+	if wantQuery := strings.TrimPrefix(want.fallback[strings.LastIndex(want.fallback, "license")+len("license"):], "?"); query != wantQuery {
+		t.Errorf("licence asked with query %q, want %q", query, wantQuery)
+	}
+	if rec.Code != http.StatusOK || !bytes.Equal(got, challenge) || !bytes.Equal(rec.Body.Bytes(), licence) || o.licence != http.StatusOK {
+		t.Errorf("page got http %d; challenge kept %v, licence kept %v, noted %d", rec.Code, bytes.Equal(got, challenge), bytes.Equal(rec.Body.Bytes(), licence), o.licence)
+	}
+}
+
+// A certificate Spotify throttles or fails is noted on the track as a licence
+// is, to be waited out: taken for the network's failure, the song was asked
+// for again two seconds later, and passed over.
+func TestLicenseCertificateFailureIsNoted(t *testing.T) {
+	licTestEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	licenseHost = srv.URL
+	w := &Web{addr: "page", outs: map[int]*webOut{}, cmds: make(chan string, 1)}
+	o := &webOut{w: w, gen: 1}
+	w.outs[1] = o
+	rec := httptest.NewRecorder()
+	w.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://page/cert?gen=1", nil))
+	if rec.Code != http.StatusTooManyRequests || o.licence != http.StatusTooManyRequests || o.wait != time.Minute {
+		t.Fatalf("page got http %d; noted %d, wait %v", rec.Code, o.licence, o.wait)
+	}
+}
+
+// Waiting on a certificate another track is fetching ends with one's own
+// track: a fetch that hung held up every track after.
+func TestLicenseCertificateWaitEndsWithTheTrack(t *testing.T) {
+	licTestEnv(t)
+	asked, hang := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(asked)
+		<-hang
+	}))
+	defer srv.Close()
+	licenseHost = srv.URL
+	c := NewLicenseClient()
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		c.Certificate(context.Background(), "ks")
+	}()
+	<-asked
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.Certificate(ctx, "ks"); err != context.Canceled {
+		t.Errorf("waiting on the fetch: %v, want cancelled", err)
+	}
+	close(hang)
+	<-first
 }
