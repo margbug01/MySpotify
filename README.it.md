@@ -25,7 +25,7 @@ Spotify, in una vera app desktop: interfaccia nativa, testi che scorrono, video 
 
 | | |
 | --- | --- |
-| **Sembra un programma desktop** | L'interfaccia è disegnata in modo nativo da [MyGo](https://github.com/egoist/mygo), non è una pagina web in una cornice: barra laterale, barra del player, schermata In riproduzione a tutto schermo, una scena a ritmo di musica, tasti multimediali del sistema, scorciatoie globali, temi chiaro e scuro. Chiudendo la finestra la musica continua dalla barra di sistema. Circa 190 MB in uso mentre navighi, più un processo di decifratura di circa 60 MB durante la riproduzione. |
+| **Sembra un programma desktop** | L'interfaccia è disegnata in modo nativo da [MyGo](https://github.com/egoist/mygo), non è una pagina web in una cornice: barra laterale, barra del player, schermata In riproduzione a tutto schermo, una scena a ritmo di musica, tasti multimediali del sistema, scorciatoie globali, temi chiaro e scuro. Chiudendo la finestra la musica continua dall'area di notifica. Circa 190 MB in uso mentre navighi, più un processo di decifratura di circa 60 MB durante la riproduzione. |
 | **Guarda senza accedere** | Ricerca, home, playlist, album e artisti sono lì appena apri l'app: come il web player, MySpotify si procura un'identità ospite, e i contenuti arrivano uno o due secondi dopo l'avvio a freddo. Accedi quando vuoi ascoltare. |
 | **Brani interi con un account gratuito** | Accedi dalla pagina ufficiale di Spotify. L'audio è decifrato dal modulo DRM del componente web del sistema, lo stesso percorso di quando ascolti in un browser, a 128k AAC: Widevine di WebView2 su Windows, FairPlay di WebKit su macOS. |
 | **Testi per quasi tutto, e scorrono** | Quello che manca a Spotify arriva da NetEase Cloud Music e LRCLIB. Hanno la precedenza i testi sincronizzati, e titolo e durata devono combaciare, così non finisce mai un'altra versione. Per i brani in lingua straniera, se esiste, sotto ogni riga c'è una riga di traduzione in cinese. Attiva «Mostra il testo sul desktop» in Impostazioni › Testo sul desktop per vedere la riga cantata sopra le altre finestre. Le parole si illuminano del colore della copertina. Blocca la finestra per lasciar passare i clic. Qui puoi anche scegliere dimensioni, colore e seconda riga (traduzione o riga successiva) e mostrare il pulsante nella barra di riproduzione, nascosto per impostazione predefinita. |
@@ -78,7 +78,7 @@ Spotify, in una vera app desktop: interfaccia nativa, testi che scorrono, video 
 2. L'exe non è firmato, quindi la prima volta può comparire «Windows ha protetto il PC»: clicca Ulteriori informazioni › Esegui comunque. Se preferisci verificare, confronta lo sha256 indicato nella release oppure [compilalo da solo](DEVELOPMENT.en.md#build-from-source).
 3. Servono Windows 10 o 11 e il [runtime WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (incluso in Windows 11 e già presente nella maggior parte dei Windows 10).
 
-Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Informazioni; in basso a sinistra nella barra laterale compare un avviso quando c'è una nuova versione. Da 0.3.0 o precedenti serve un aggiornamento manuale: clic destro sull'icona nella barra di sistema, esci da MySpotify, sovrascrivi i vecchi file con i nuovi e riaprilo. Impostazioni e accesso non stanno accanto all'exe, quindi non si perde nulla.
+Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Informazioni; in basso a sinistra nella barra laterale compare un avviso quando c'è una nuova versione. Da 0.3.0 o precedenti serve un aggiornamento manuale: clic destro sull'icona nell'area di notifica, esci da MySpotify, sovrascrivi i vecchi file con i nuovi e riaprilo. Impostazioni e accesso non stanno accanto all'exe, quindi non si perde nulla.
 
 ### macOS (Apple silicon / Intel)
 
@@ -118,7 +118,7 @@ In Impostazioni › Scorciatoie globali puoi anche dare a riproduci/pausa, succe
 
 ### Leggere cosa sta suonando con AppleScript (macOS)
 
-Gli script possono leggere, non modificare, cosa sta suonando, un po' come con Music:
+Gli script possono leggere, non modificare, cosa sta suonando, un po' come con Musica:
 
 ```applescript
 tell application "MySpotify"
@@ -223,7 +223,7 @@ Clicca il tuo avatar in basso a sinistra ed esci. Così si cancella l'accesso a 
 <details>
 <summary>Perché la musica continua dopo aver chiuso la finestra, e come esco?</summary>
 
-Chiudere la finestra la manda solo nella barra di sistema, e la musica continua. Clicca l'icona nella barra di sistema o riapri MySpotify per riportarla. Per uscire, clic destro sull'icona nella barra di sistema e scegli Esci da MySpotify.
+Chiudere la finestra la manda solo nell'area di notifica, e la musica continua. Clicca l'icona nell'area di notifica o riapri MySpotify per riportarla. Per uscire, clic destro sull'icona nell'area di notifica e scegli Esci da MySpotify.
 </details>
 
 ### Dove sono salvati impostazioni e accesso?

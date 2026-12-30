@@ -65,11 +65,11 @@
       ],
       "featureList": [
         "Interfaccia nativa Go + MyGo (non Electron): download <10 MB e ~190 MB di RAM",
-        "Testi fluttuanti sul desktop per macOS e Windows con blocco click-through",
+        "Testi fluttuanti sul desktop per macOS e Windows che lasciano passare i clic",
         "Testi sincronizzati integrati da NetEase Cloud Music e LRCLIB",
         "Video musicali, podcast video con trascrizioni e velocità 0,5x–3x",
         "Equalizzatore a 6 bande con curva trascinabile (22 preset) e dissolvenza incrociata su Windows",
-        "Mini player nella notch su macOS e supporto AppleScript in sola lettura",
+        "Mini player nel notch su macOS e supporto AppleScript in sola lettura",
         "Spotify Connect e speaker Google Cast / Nest sulla rete locale (sperimentale)",
         "Zero telemetria, cookie cifrati in locale e supporto proxy"
       ]
@@ -147,7 +147,7 @@
           "name": "Come imposto un proxy o esco completamente dall'app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Segue il proxy di sistema oppure puoi inserire 127.0.0.1:7890, http://, https:// o socks5:// in Impostazioni > Rete > Proxy. Chiudere la finestra manda l'app nella barra di sistema; clic destro sull'icona e scegli Esci da MySpotify per chiudere del tutto."
+            "text": "Segue il proxy di sistema oppure puoi inserire 127.0.0.1:7890, http://, https:// o socks5:// in Impostazioni > Rete > Proxy. Chiudere la finestra manda l'app nell'area di notifica; clic destro sull'icona e scegli Esci da MySpotify per chiudere del tutto."
           }
         }
       ]
@@ -216,7 +216,7 @@
         <article class="line" data-shot="artist" data-glow="#4a2a22">
           <time>[00:12.40]</time>
           <h3>Sembra un programma desktop.</h3>
-          <p>L'interfaccia è disegnata in modo nativo da <a href="https://github.com/egoist/mygo">MyGo</a>, non è una pagina web in una cornice. Barra laterale, In riproduzione a tutto schermo, scena a ritmo, mini player nella notch su macOS, tasti multimediali, scorciatoie globali, temi chiaro e scuro.</p>
+          <p>L'interfaccia è disegnata in modo nativo da <a href="https://github.com/egoist/mygo">MyGo</a>, non è una pagina web in una cornice. Barra laterale, In riproduzione a tutto schermo, scena a ritmo, mini player nel notch su macOS, tasti multimediali, scorciatoie globali, temi chiaro e scuro. Chiudendo la finestra la musica continua dall'area di notifica.</p>
         </article>
         <article class="line" data-shot="browse" data-glow="#3f2147">
           <time>[00:31.08]</time>
@@ -284,7 +284,7 @@
   <section class="section" id="compare">
     <p class="kicker">CONFRONTO</p>
     <h2>MySpotify vs client ufficiale e web player</h2>
-    <p class="note">A confronto: MySpotify punta su leggerezza nativa, testi sul desktop e zero telemetria; per audio lossless e offline usa il client Spotify.</p>
+    <p class="note">A confronto: MySpotify punta su leggerezza nativa, testi sul desktop e zero telemetria; per audio lossless e offline usa il client Spotify. <a href="compare-it.html">Leggi il confronto completo (con Spicetify e i client TUI)</a></p>
     <div class="compare-wrap">
       <table class="compare">
         <thead>
@@ -310,15 +310,21 @@
           </tr>
           <tr>
             <th>RAM tipica</th>
-            <td class="hl">~190 MB navigando (+~60 MB in play)</td>
+            <td class="hl">~190 MB navigando (+~60 MB in riproduzione)</td>
             <td>Spesso 500 MB – 1 GB+</td>
             <td>Dipende dal browser</td>
           </tr>
           <tr>
             <th>Testi sul desktop</th>
-            <td class="hl">Integrati (macOS e Windows, blocco clic)</td>
+            <td class="hl">Integrati (macOS e Windows, lasciano passare i clic)</td>
             <td>No</td>
             <td>No</td>
+          </tr>
+          <tr>
+            <th>Testi di riserva e traduzione</th>
+            <td class="hl">Spotify + NetEase + LRCLIB, traduzione in cinese</td>
+            <td>Solo il catalogo Spotify</td>
+            <td>Solo il catalogo Spotify</td>
           </tr>
           <tr>
             <th>Equalizzatore e crossfade</th>
@@ -361,10 +367,10 @@
     <div class="quiet">
       <div><h3>Spotify Connect e Google Cast (sperimentale)</h3><p>Il computer compare nell'elenco dispositivi sul telefono e può anche risvegliare e inviare musica agli speaker Google Cast / Nest sulla stessa rete locale.</p></div>
       <div><h3>Equalizzatore e dissolvenza incrociata su Windows</h3><p>Equalizzatore a 6 bande con curva trascinabile (22 preset, regolabile anche da tastiera) e crossfade da 0 a 12 secondi tra i brani.</p></div>
-      <div><h3>Notch su macOS e AppleScript</h3><p>Mini player integrato nella notch su macOS e supporto AppleScript in sola lettura compatibile con l'app Musica per script, Raycast o barre di stato.</p></div>
+      <div><h3>Notch su macOS e AppleScript</h3><p>Mini player integrato nel notch su macOS e supporto AppleScript in sola lettura compatibile con l'app Musica per script, Raycast o barre di stato.</p></div>
       <div><h3>Gli errori non lo bloccano</h3><p>Licenza scaduta, limite di richieste 429, errori 502 o cadute di rete vengono gestiti in automatico per riprendere esattamente da dove eri.</p></div>
       <div><h3>Mai scaricare un brano due volte</h3><p>I brani ascoltati restano in cache cifrata sul disco, con cartella e limite personalizzabili nelle impostazioni.</p></div>
-      <div><h3>I tuoi dati restano sul tuo computer</h3><p>Impostazioni e cronologia sono locali e i cookie di rinnovo sono cifrati con DPAPI su Windows o Portachiavi su macOS.</p></div>
+      <div><h3>I tuoi dati restano sul tuo computer</h3><p>Impostazioni e cronologia sono locali e i cookie di rinnovo sono cifrati con DPAPI su Windows o Portachiavi su macOS. L'app si connette solo a Spotify, Gravatar, NetEase e LRCLIB per i testi, Shazam quando riconosci un brano e GitHub per gli aggiornamenti.</p></div>
     </div>
   </section>
 
@@ -416,7 +422,7 @@
       <details><summary>Perché un brano dice che al momento non può essere riprodotto?</summary><p>Non è disponibile nella tua regione, oppure Spotify ha rifiutato la licenza (403). Se non lo riproduce nemmeno il web player, è una questione di licenze.</p></details>
       <details><summary>La barra del player dice che Spotify sta limitando le richieste. Cosa faccio?</summary><p>Niente. MySpotify aspetta il tempo chiesto da Spotify e poi riprende da dove era. Il limite scatta se avvii brani di continuo in poco tempo.</p></details>
       <details><summary>Se i brani sono in cache, perché serve comunque la rete?</summary><p>La cache contiene segmenti audio cifrati e per decifrarli serve una licenza rilasciata al momento da Spotify. La cache fa risparmiare dati e buffering e la cartella può essere cambiata nelle impostazioni.</p></details>
-      <details><summary>Come imposto un proxy o esco completamente dall'app?</summary><p>Segue il proxy di sistema oppure puoi inserire <code>127.0.0.1:7890</code>, <code>http://…</code>, <code>https://…</code> o <code>socks5://…</code> in Impostazioni › Rete › Proxy. Chiudere la finestra manda l'app nella barra di sistema; clic destro sull'icona e scegli Esci da MySpotify per chiudere del tutto.</p></details>
+      <details><summary>Come imposto un proxy o esco completamente dall'app?</summary><p>Segue il proxy di sistema oppure puoi inserire <code>127.0.0.1:7890</code>, <code>http://…</code>, <code>https://…</code> o <code>socks5://…</code> in Impostazioni › Rete › Proxy. Chiudere la finestra manda l'app nell'area di notifica; clic destro sull'icona e scegli Esci da MySpotify per chiudere del tutto.</p></details>
     </div>
     <p class="note"><a href="https://github.com/margbug01/MySpotify/blob/main/README.it.md#faq">Altre domande</a> · <a href="https://github.com/margbug01/MySpotify/issues">Segnala un problema</a></p>
   </section>
