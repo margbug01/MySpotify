@@ -15,11 +15,25 @@ var custom atomic.Pointer[url.URL]
 // system's proxy.
 func SetProxy(u *url.URL) { custom.Store(u) }
 
+// cdnDirect has the CDNs asked without the proxy.
+var cdnDirect atomic.Bool
+
+// SetCDNDirect chooses whether songs, videos and pictures come from Spotify's
+// CDNs directly, past the proxy: they are nearly all of the traffic, and their
+// signed URLs answer whatever address asks (#108).
+func SetCDNDirect(on bool) { cdnDirect.Store(on) }
+
+// onCDN reports whether host is one of Spotify's CDNs'.
+func onCDN(host string) bool {
+	return strings.HasSuffix(host, ".scdn.co") || strings.HasSuffix(host, ".spotifycdn.com")
+}
+
 // Proxy is the proxy Client's requests take: the listener's, else the
-// system's. The app's requests that go through another client take it too:
+// system's, and none for the CDNs if the listener has them asked directly. The app's requests that go through another client take it too:
 // MyGo's updater asks GitHub with http.DefaultClient.
 func Proxy(req *http.Request) (*url.URL, error) {
-	if h := req.URL.Hostname(); h == "localhost" || h == "127.0.0.1" {
+	h := req.URL.Hostname()
+	if h == "localhost" || h == "127.0.0.1" || cdnDirect.Load() && onCDN(h) {
 		return nil, nil
 	}
 	if u := custom.Load(); u != nil {

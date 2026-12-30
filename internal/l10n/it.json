@@ -590,5 +590,7 @@
   "滑动": "Scorrimento",
   "动画速度": "Velocità animazione",
   "快": "Veloce",
-  "慢": "Lenta"
+  "慢": "Lenta",
+  "歌曲和图片不走代理": "Brani e immagini senza proxy",
+  "歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉": "Brani, video e immagini si scaricano direttamente dai CDN di Spotify, risparmiando il traffico del proxy. L'accesso e tutto il resto passano ancora dal proxy. Disattivalo se i brani non partono."
 }

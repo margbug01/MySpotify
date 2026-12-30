@@ -55,7 +55,7 @@ type settings struct {
 	// Theme is the id of a built-in color theme (colorThemes), empty for
 	// the default palette following Appearance.
 	Theme string `json:"theme,omitempty"`
-	// NPAnim is how Now Playing opens and closes (npAnimStyles): empty or
+	// NPAnim is how Now Playing opens and closes (npAnimOptions): empty or
 	// "genie", "slide", "fade", or "none" to disable animation.
 	NPAnim string `json:"npAnim,omitempty"`
 	// NPAnimSpeed adjusts Now Playing's animation duration: "fast",
@@ -122,6 +122,8 @@ type settings struct {
 	// Proxy is the proxy the listener set, as spotify.ParseProxy reads
 	// it; empty goes by the system's.
 	Proxy string `json:"proxy,omitempty"`
+	// CDNDirect has songs, videos and pictures come past the proxy.
+	CDNDirect bool `json:"cdnDirect,omitempty"`
 	// Hotkeys are the global shortcuts the listener set, accelerators by
 	// what they do (hotkeyActions).
 	Hotkeys map[string]string `json:"hotkeys,omitempty"`

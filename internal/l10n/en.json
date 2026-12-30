@@ -590,5 +590,7 @@
   "滑动": "Slide",
   "动画速度": "Animation speed",
   "快": "Fast",
-  "慢": "Slow"
+  "慢": "Slow",
+  "歌曲和图片不走代理": "Songs and pictures skip the proxy",
+  "歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉": "Songs, videos and pictures download straight from Spotify’s CDNs, saving proxy data. Signing in and everything else still use the proxy. Turn it off if songs won’t play."
 }

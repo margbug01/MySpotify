@@ -204,7 +204,7 @@ Spotify、网易云、LRCLIB 三家都没有，或者只有不带时间轴的纯
 <details>
 <summary>代理怎么设？</summary>
 
-默认跟随系统代理：Windows 在「设置 › 网络和 Internet › 代理」，macOS 在「系统设置 › 网络 › 详细信息 › 代理」，环境变量 `HTTPS_PROXY` 优先。也可以在 MySpotify 的「设置 › 网络 › 代理」里单独填 `127.0.0.1:7890`、`http://…`、`https://…` 或 `socks5://…`。
+默认跟随系统代理：Windows 在「设置 › 网络和 Internet › 代理」，macOS 在「系统设置 › 网络 › 详细信息 › 代理」，环境变量 `HTTPS_PROXY` 优先。也可以在 MySpotify 的「设置 › 网络 › 代理」里单独填 `127.0.0.1:7890`、`http://…`、`https://…` 或 `socks5://…`。想省代理流量，打开同一页的「歌曲和图片不走代理」：歌曲、视频和图片直接从 Spotify 的 CDN 下载，登录和其他请求仍走代理。
 </details>
 
 <details>

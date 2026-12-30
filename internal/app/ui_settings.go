@@ -319,6 +319,12 @@ func (a *app) settingsPage(c *ui.Context) {
 				}
 				a.proxyTyping = in.Focused()
 			})
+			row(l10n.T("歌曲和图片不走代理"), l10n.T("歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉"), func() {
+				if ui.Switch(c.Key("cdn-direct"), &s.CDNDirect).Label(l10n.T("歌曲和图片不走代理")).Changed() {
+					a.applyProxy()
+					a.changed()
+				}
+			})
 		})
 
 		group(l10n.T("实验性功能"), func() {

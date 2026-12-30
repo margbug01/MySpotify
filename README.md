@@ -205,7 +205,7 @@ The cache holds encrypted audio, and decrypting it needs a license Spotify issue
 <details>
 <summary>How do I set a proxy?</summary>
 
-It follows the system proxy by default: Settings › Network & Internet › Proxy on Windows, System Settings › Network › Details › Proxies on macOS, with the `HTTPS_PROXY` environment variable taking priority. You can also enter `127.0.0.1:7890`, `http://…`, `https://…` or `socks5://…` under Settings › Network › Proxy in MySpotify.
+It follows the system proxy by default: Settings › Network & Internet › Proxy on Windows, System Settings › Network › Details › Proxies on macOS, with the `HTTPS_PROXY` environment variable taking priority. You can also enter `127.0.0.1:7890`, `http://…`, `https://…` or `socks5://…` under Settings › Network › Proxy in MySpotify. To save proxy data, turn on “Songs and pictures skip the proxy” there: songs, videos and pictures then download straight from Spotify’s CDNs, and signing in and everything else still use the proxy.
 </details>
 
 <details>

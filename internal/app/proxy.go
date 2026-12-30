@@ -10,6 +10,7 @@ import (
 func (a *app) applyProxy() {
 	u, _ := spotify.ParseProxy(a.settings.Proxy) // kept only once it reads
 	spotify.SetProxy(u)
+	spotify.SetCDNDirect(a.settings.CDNDirect)
 	webProxy(u)
 }
 

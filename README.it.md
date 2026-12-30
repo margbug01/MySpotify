@@ -205,7 +205,7 @@ La cache contiene audio cifrato, e per decifrarlo serve una licenza che Spotify 
 <details>
 <summary>Come imposto un proxy?</summary>
 
-Per impostazione predefinita segue il proxy di sistema: Impostazioni › Rete e Internet › Proxy su Windows, Impostazioni di Sistema › Rete › Dettagli › Proxy su macOS, con la variabile d'ambiente `HTTPS_PROXY` che ha la precedenza. Puoi anche inserire `127.0.0.1:7890`, `http://…`, `https://…` o `socks5://…` in Impostazioni › Rete › Proxy di MySpotify.
+Per impostazione predefinita segue il proxy di sistema: Impostazioni › Rete e Internet › Proxy su Windows, Impostazioni di Sistema › Rete › Dettagli › Proxy su macOS, con la variabile d'ambiente `HTTPS_PROXY` che ha la precedenza. Puoi anche inserire `127.0.0.1:7890`, `http://…`, `https://…` o `socks5://…` in Impostazioni › Rete › Proxy di MySpotify. Per risparmiare il traffico del proxy, attiva lì «Brani e immagini senza proxy»: brani, video e immagini si scaricano direttamente dai CDN di Spotify, mentre l'accesso e tutto il resto passano ancora dal proxy.
 </details>
 
 <details>
