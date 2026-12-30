@@ -26,6 +26,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +68,11 @@ type AVPlayerBackend struct {
 	closeOnce sync.Once
 }
 
+// avSimulator says this is an iPhone simulator, which has no FairPlay: asked for
+// a key session AVFoundation throws, and the app is gone. Without one only
+// what is not encrypted plays.
+var avSimulator = os.Getenv("SIMULATOR_UDID") != ""
+
 // NewAVPlayerBackend starts a native AVPlayer backend listening on
 // 127.0.0.1:0. It needs no window, WebView or running mygo.App event loop.
 func NewAVPlayerBackend() (*AVPlayerBackend, error) {
@@ -80,10 +86,13 @@ func NewAVPlayerBackend() (*AVPlayerBackend, error) {
 	if err != nil {
 		return nil, err
 	}
-	session := avRetainObj(objc.ID(avClasses.AVContentKeySession).Send(avSels.contentKeySessionWithKeySys, avFPSKeySystemConst))
-	if session == 0 {
-		ln.Close()
-		return nil, errors.New("AVContentKeySession creation failed")
+	var session objc.ID
+	if !avSimulator {
+		session = avRetainObj(objc.ID(avClasses.AVContentKeySession).Send(avSels.contentKeySessionWithKeySys, avFPSKeySystemConst))
+		if session == 0 {
+			ln.Close()
+			return nil, errors.New("AVContentKeySession creation failed")
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	b := &AVPlayerBackend{
@@ -95,11 +104,13 @@ func NewAVPlayerBackend() (*AVPlayerBackend, error) {
 		ctx:        ctx,
 		cancel:     cancel,
 	}
-	if err := avAttachKeySession(session, b); err != nil {
-		cancel()
-		ln.Close()
-		avReleaseObj(session)
-		return nil, err
+	if session != 0 {
+		if err := avAttachKeySession(session, b); err != nil {
+			cancel()
+			ln.Close()
+			avReleaseObj(session)
+			return nil, err
+		}
 	}
 	b.srv = &http.Server{
 		Handler:     b,
@@ -237,7 +248,7 @@ func (b *AVPlayerBackend) Open(m *spotify.Media) Output {
 		item.Send(avSels.setAudioTimePitchAlgorithm, avTimePitchTimeDomain)
 	}
 	o.asset, o.item, o.player = asset, item, player
-	o.recipientAdded = !o.file
+	o.recipientAdded = !o.file && b.keySession != 0
 	o.lastVolApplied = float32(o.fadeLevel * o.volume)
 	avMsgFloatArg(player, avSels.setVolume, o.lastVolApplied)
 
