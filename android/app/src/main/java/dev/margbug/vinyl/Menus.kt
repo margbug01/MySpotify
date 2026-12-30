@@ -182,7 +182,7 @@ fun TrackMenu(t: Track) {
                                     try {
                                         Vinyl.startRadio(t.uri, t.name)
                                     } catch (e: Exception) {
-                                        toast("电台没能开始：${e.message}")
+                                        toast(e.userMessage())
                                     }
                                 }
                             }
@@ -297,7 +297,7 @@ fun AddToPlaylist(t: Track) {
                                     Pages.drop("tracks:${p.uri}")
                                     Toast.makeText(context, "已添加到「${p.name}」", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "没能添加：${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }

@@ -876,7 +876,7 @@ fun TracksPage(uri: String) {
                                     Vinyl.save(uri, !on)
                                     Toast.makeText(context, if (on) "已从音乐库移除" else "已加入音乐库", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "没能保存：${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -1160,7 +1160,7 @@ private fun ArtistHeader(a: ArtistPage) {
                                     Vinyl.save(a.uri, want)
                                 } catch (e: Exception) {
                                     followed = !want
-                                    Toast.makeText(context, "没能${if (want) "关注" else "取消关注"}：${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -1184,7 +1184,7 @@ private fun ArtistHeader(a: ArtistPage) {
                             try {
                                 Vinyl.startRadio(a.uri, a.name)
                             } catch (e: Exception) {
-                                Toast.makeText(context, "电台没能开始：${e.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                             }
                             radio = false
                         }
