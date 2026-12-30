@@ -86,15 +86,6 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 // nothing.
 func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	layer := ui.Box(c.Key("now-playing-layer")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-	if !open && settled || a.pl.Current() == nil {
-		// Closed: nothing to paint or click, and the backdrop's canvases,
-		// a window's worth of pixels each, are let go until it opens again.
-		layer.Invisible()
-		a.queueAt = -1
-		a.mvShown = false
-		a.backdropCache = backdropCache{}
-		return
-	}
 	style := a.npAnimStyle()
 	pose := ui.Pose{}
 	if !open {
@@ -104,10 +95,23 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 			pose = ui.Pose{Y: h}
 		case npAnimFade:
 			pose = ui.Pose{Fade: 1}
+		case npAnimRise:
+			pose = ui.Pose{Y: 60, Fade: 1}
 		}
 	}
 	if style != npAnimNone {
+		// Closed too: a pose starts where the frame before had it, and
+		// without one there Now Playing would open at once.
 		layer.AnimatePose(pose, a.npAnimation())
+	}
+	if !open && settled || a.pl.Current() == nil {
+		// Closed: nothing to paint or click, and the backdrop's canvases,
+		// a window's worth of pixels each, are let go until it opens again.
+		layer.Invisible()
+		a.queueAt = -1
+		a.mvShown = false
+		a.backdropCache = backdropCache{}
+		return
 	}
 	if !open {
 		// On its way out, the window under it takes the clicks.
@@ -708,7 +712,8 @@ func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, on
 	mvFg, mvBorder := white.Alpha(0.6), white.Alpha(0.35)
 	badgeFg, badgeBg := white.Alpha(0.85), white.Alpha(0.14)
 	playingBg, hoverBg := white.Alpha(0.12), white.Alpha(0.08)
-	rowPadX, coverSize, rowHeight, fontSize := float32(10), float32(42), float32(58), float32(14)
+	coverSize, rowHeight, fontSize := float32(42), float32(58), float32(14)
+	gap, radius, artistSize := float32(14), float32(12), float32(12.5)
 	listKey := "queue"
 	if !onDark {
 		titleColor, playingTitle = p.text, p.accent
@@ -716,7 +721,8 @@ func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, on
 		mvFg, mvBorder = p.muted, p.hairline
 		badgeFg, badgeBg = p.text, p.press
 		playingBg, hoverBg = p.accent.Alpha(0.14), p.hover
-		rowPadX, coverSize, rowHeight, fontSize = 10, 38, 54, 13.5
+		coverSize, rowHeight, fontSize = 38, 54, 13.5
+		gap, radius, artistSize = 12, 10, 12
 		listKey = "side-queue"
 	}
 	list.Key = func(row int) any { return order[row] }
@@ -727,7 +733,7 @@ func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, on
 		i := order[r]
 		tr := &pl.Queue()[i]
 		playing := r == at
-		row := ui.ButtonBase(c.Key(i)).Height(rowHeight).PaddingX(rowPadX).Gap(12).Radius(10).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
+		row := ui.ButtonBase(c.Key(i)).Height(rowHeight).PaddingX(10).Gap(gap).Radius(radius).AlignItems(ui.Center).FocusRing(false).Label(tr.Name).
 			ContextMenu(func(m *ui.Menu) {
 				if r > at+1 && m.Item(l10n.T("上移")).Chosen() {
 					pl.MoveInQueue([]int{r}, r-1)
@@ -761,7 +767,7 @@ func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, on
 					if tr.Video {
 						ui.Text(c, mvName(tr)).FontSize(9).FontWeight(800).TextColor(mvFg).Padding(0, 4).Radius(3).Border(1, mvBorder)
 					}
-					ui.Text(c, tr.ArtistNames()).FontSize(12).TextColor(artistColor).SingleLine().Shrink(1)
+					ui.Text(c, tr.ArtistNames()).FontSize(artistSize).TextColor(artistColor).SingleLine().Shrink(1)
 				})
 			})
 			if at >= 0 && r == at+1 {

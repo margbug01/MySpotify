@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"testing"
 	"time"
@@ -149,15 +150,26 @@ func TestNowPlayingAlternativeAnimations(t *testing.T) {
 			a, tt := genieApp(t, 1180, 780)
 			a.settings.NPAnim = style
 			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			// Unposed while closed, it once opened at once, without its way in.
+			middle := func() color.Color { return tt.Image().At(590, 300) }
+			page := middle()
 			if err := tt.Click("打开正在播放"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
+			if middle() != page {
+				t.Error("Now Playing covers the page as soon as it is clicked")
+			}
 			if !a.npOpen {
 				t.Fatal("Now Playing did not open")
 			}
 			tt.Advance(a.npSettleDuration() + 50*time.Millisecond)
 			tt.Frame()
+			if middle() == page {
+				t.Error("Now Playing does not cover the page once open")
+			}
 			a.back()
 			tt.Frame()
 			tt.Advance(a.npSettleDuration() + 50*time.Millisecond)

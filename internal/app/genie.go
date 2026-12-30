@@ -70,6 +70,8 @@ const (
 	npAnimSlide = "slide"
 	npAnimFade  = "fade"
 	npAnimNone  = "none"
+	// npAnimRise is what the genie gives way to over a video, not a choice.
+	npAnimRise = "rise"
 )
 
 type npAnimOption struct {
@@ -113,14 +115,14 @@ func (a *app) npSpeedFactor() float64 {
 
 // npAnimStyle returns the effective animation style for opening and closing
 // Now Playing. When a video is showing, a shader effect cannot warp the web
-// view, so "genie" falls back to "slide".
+// view, so it rises and sinks a little instead.
 func (a *app) npAnimStyle() string {
 	style := a.settings.NPAnim
 	if style == "" {
 		style = npAnimGenie
 	}
 	if style == npAnimGenie && a.pl.VideoOn() {
-		return npAnimSlide
+		return npAnimRise
 	}
 	return style
 }
@@ -146,8 +148,15 @@ func (a *app) npAnimation() ui.Animation {
 	if a.npAnimStyle() == npAnimNone {
 		return ui.Animation{}
 	}
-	dur := time.Duration(float64(450*time.Millisecond) * a.npSpeedFactor())
-	return ui.Animation{Spring: ui.SpringOptions{Duration: dur, Bounce: 0.08}}
+	anim := npSpring
+	dur := time.Duration(float64(anim.Spring.Duration) * a.npSpeedFactor())
+	if a.npAnimStyle() == npAnimSlide {
+		// A curve: a spring would go past its place, the page under it
+		// showing along the edge, or creep on past npSettleDuration.
+		return ui.Animation{Duration: dur}
+	}
+	anim.Spring.Duration = dur
+	return anim
 }
 
 // genieAmount is how far Now Playing has gone into the cover at now: 0 open,

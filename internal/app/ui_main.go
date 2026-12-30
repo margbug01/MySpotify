@@ -35,7 +35,7 @@ func queueDockedWidth(w float32) float32 {
 // for the left sidebar and, when docked, the right queue sidebar.
 func (a *app) pageWidth(w float32) float32 {
 	out := w - sideWidth(w)
-	if a.queueOpen && !a.nowPlaying {
+	if a.queueOpen {
 		out -= queueDockedWidth(w)
 	}
 	return out
@@ -59,9 +59,10 @@ func (a *app) view(c *ui.Context) {
 	t := *c.Theme()
 	a.pal = paletteForTheme(a.settings.Theme, &t)
 	p := a.pal
-	t.Dark = p.dark
-	t.Text = p.text
-	if a.settings.Theme != "" {
+	if p.popFill != (ui.Color{}) {
+		// A color theme's: MyGo's own controls take it on too.
+		t.Dark = p.dark
+		t.Text = p.text
 		t.Background = p.bg
 		t.TextMuted = p.muted
 		t.Border = p.hairline
