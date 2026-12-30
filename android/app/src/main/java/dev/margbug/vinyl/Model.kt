@@ -178,6 +178,7 @@ data class Playback(
     val durationMs: Long = 0,
     val error: String = "",
     val shuffle: Boolean = false,
+    val rate: Double = 1.0,
     val repeat: Int = 0, // 0 off, 1 the queue, 2 the track
     val radio: String = "",
     val at: Int = -1,

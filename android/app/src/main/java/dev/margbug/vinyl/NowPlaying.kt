@@ -32,7 +32,16 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -149,9 +158,14 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     val t = p.track ?: return
     val scope = rememberCoroutineScope()
     // Wide enough, the lyrics or the queue stand beside the cover.
-    val wide = isTwoPane()
+    val screen = LocalConfiguration.current
+    val short = screen.screenHeightDp < 500
+    val wide = isTwoPane() || (short && screen.screenWidthDp >= 560)
 
     var view by rememberSaveable { mutableStateOf(NowPlayingView.Cover) }
+    BackHandler(enabled = !wide && view != NowPlayingView.Cover && app.nowPlaying && app.menu == null && app.addTo == null) {
+        view = NowPlayingView.Cover
+    }
     // The tablet's bar asks for the lyrics or the queue by name.
     LaunchedEffect(app.playerView) {
         app.playerView?.let { view = it; app.playerView = null }
@@ -159,9 +173,9 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     var containerHeightPx by remember { mutableFloatStateOf(2000f) }
     var tucked by remember { mutableStateOf(false) }
     var touches by remember { mutableIntStateOf(0) }
-    LaunchedEffect(view, p.playing, touches) {
+    LaunchedEffect(view, p.playing, touches, wide, p.lyrics, Vinyl.lyrics.lines.isEmpty()) {
         tucked = false
-        if (view == NowPlayingView.Lyrics && p.playing) {
+        if (!wide && view == NowPlayingView.Lyrics && p.playing && p.lyrics && Vinyl.lyrics.lines.isNotEmpty()) {
             delay(4000)
             tucked = true
         }
@@ -205,7 +219,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 .pointerInput(view, wide) {
                     // Whole-sheet swipe-down on Cover view; grabber/header swipe on Lyrics/Queue
                     // so vertical list scrolling inside Lyrics and Queue never conflicts.
-                    if (view != NowPlayingView.Cover && !wide) return@pointerInput
+                    if (wide || view != NowPlayingView.Cover) return@pointerInput
                     val tracker = VelocityTracker()
                     detectVerticalDragGestures(
                         onDragStart = { tracker.resetTracking() },
@@ -257,7 +271,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = if (wide) 48.dp else 24.dp),
+                    .padding(horizontal = if (wide && !short) 48.dp else 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Top drag grabber (always supports swipe-down even when viewing Lyrics/Queue)
@@ -322,6 +336,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     }
                 }
                 val radio = @Composable {
+                    if (t.episode) EpisodeSpeed(p.rate)
                     if (p.radio.isNotEmpty()) {
                         TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {
                             Icon(Icons.Rounded.Radio, null, tint = vc.accentOnDarkBackdrop, modifier = Modifier.size(16.dp))
@@ -332,12 +347,12 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 }
 
                 if (wide) {
-                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-                        Column(Modifier.weight(0.9f).fillMaxHeight()) {
-                            BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (short) 20.dp else 56.dp)) {
+                        Column(Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                            if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
                             TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                             error()
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(if (short) 2.dp else 12.dp))
                             AppleSeeker(p)
                             Spacer(Modifier.height(10.dp))
                             Transport(p)
@@ -425,6 +440,26 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeSpeed(rate: Double) {
+    var expanded by remember { mutableStateOf(false) }
+    fun label(value: Double) = value.toString().removeSuffix(".0") + "×"
+    Box {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = "播放速度 "+label(rate) }) {
+            Text(label(rate), color = Color.White)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (step in 2..12) {
+                val speed = step / 4.0
+                DropdownMenuItem(
+                    text = { Text(label(speed), fontWeight = if (rate == speed) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = { expanded = false; Mobile.setRate(speed) },
+                )
             }
         }
     }
@@ -808,11 +843,41 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
 }
 
 // QueueView shows "接下来播放" with Shuffle & Repeat toggles and the playable queue.
+// Go inserts before a slot in the original order, including the dragged row.
+internal fun queueInsertion(q: Queue, from: Int, target: Int): Int? {
+    if (from <= q.at || target <= q.at || from == target || target !in q.tracks.indices) return null
+    return if (target > from) target + 1 else target
+}
+
 @Composable
 private fun QueueView(p: Playback, accent: Color) {
     val q = Vinyl.queue
     val list = rememberLazyListState()
-    LaunchedEffect(Unit) { if (q.at > 0) list.scrollToItem(q.at) }
+    LaunchedEffect(q.tracks.isEmpty()) { if (q.at > 0) list.scrollToItem(q.at) }
+    var from by remember(q) { mutableIntStateOf(-1) }
+    var finger by remember(q) { mutableFloatStateOf(0f) }
+    val target by remember(q, list) {
+        derivedStateOf {
+            if (from < 0) -1 else list.layoutInfo.visibleItemsInfo
+                .filter { it.index > q.at }
+                .minByOrNull { kotlin.math.abs(it.offset + it.size / 2f - finger) }?.index ?: from
+        }
+    }
+    val edge = with(LocalDensity.current) { 32.dp.toPx() }
+    LaunchedEffect(from) {
+        if (from < 0) return@LaunchedEffect
+        while (true) {
+            withFrameMillis { }
+            val end = list.layoutInfo.viewportEndOffset
+            if (finger < edge && list.firstVisibleItemIndex > q.at + 1) list.scrollBy(-edge / 5)
+            else if (finger > end - edge) list.scrollBy(edge / 5)
+        }
+    }
+    fun move(source: Int, destination: Int): Boolean {
+        val before = queueInsertion(q, source, destination) ?: return false
+        Mobile.moveInQueue(source.toLong(), before.toLong())
+        return true
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -843,7 +908,28 @@ private fun QueueView(p: Playback, accent: Color) {
             )
         }
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().pointerInput(q) {
+                // The list keeps the gesture when its starting row scrolls off screen.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.x < size.width - 52.dp.toPx()) return@awaitEachGesture
+                    val row = list.layoutInfo.visibleItemsInfo.firstOrNull {
+                        down.position.y >= it.offset && down.position.y < it.offset + it.size
+                    } ?: return@awaitEachGesture
+                    if (row.index <= q.at || q.tracks.lastIndex <= q.at + 1) return@awaitEachGesture
+                    down.consume()
+                    finger = down.position.y
+                    from = row.index
+                    try {
+                        if (drag(down.id) { change ->
+                                change.consume()
+                                finger = change.position.y
+                            }) move(from, target)
+                    } finally {
+                        from = -1
+                    }
+                }
+            },
             state = list,
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
@@ -853,7 +939,11 @@ private fun QueueView(p: Playback, accent: Color) {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (now) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                        .background(when {
+                            k == target -> accent.copy(alpha = 0.36f)
+                            now || k == from -> Color.White.copy(alpha = 0.12f)
+                            else -> Color.Transparent
+                        })
                         .clickable { Vinyl.jumpTo(k) }
                         .padding(horizontal = 8.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -879,6 +969,15 @@ private fun QueueView(p: Playback, accent: Color) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (k > q.at && q.tracks.lastIndex > q.at + 1) {
+                        Icon(Icons.Rounded.DragHandle, "拖动排序", tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(44.dp).padding(10.dp).semantics {
+                                customActions = buildList {
+                                    if (k > q.at + 1) add(CustomAccessibilityAction("上移") { move(k, k - 1) })
+                                    if (k < q.tracks.lastIndex) add(CustomAccessibilityAction("下移") { move(k, k + 1) })
+                                }
+                            })
                     }
                 }
             }

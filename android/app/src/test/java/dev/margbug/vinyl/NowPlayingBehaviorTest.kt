@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NowPlayingBehaviorTest {
+    // Dropping below the last song appends it, and dragging across the playing song never rewrites history.
+    @Test
+    fun droppingUpcomingSongsUsesTheOriginalQueueSlots() {
+        val queue = Queue(at = 1, tracks = List(5) { Track(id = "$it") })
+        assertEquals(5, queueInsertion(queue, 2, 4))
+        assertEquals(2, queueInsertion(queue, 4, 2))
+        assertEquals(null, queueInsertion(queue, 3, 1))
+        assertEquals(null, queueInsertion(queue, 0, 4))
+    }
+
     // Swiping down Now Playing must dismiss past the distance threshold or on a
     // fast downward fling, while snapping back on short slow drags or upward swipes.
     @Test
