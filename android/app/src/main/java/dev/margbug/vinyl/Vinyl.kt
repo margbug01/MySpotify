@@ -90,7 +90,12 @@ object Vinyl : Host {
             // before, is tried again a while before it counts as signed out.
             for (wait in listOf(3_000L, 8_000L, 0L)) {
                 try {
-                    signedIn(io { Mobile.restore() })
+                    val restored = io { Mobile.restore() }
+                    if (restored.isNotEmpty()) {
+                        io { Mobile.restoreSession() }
+                        reread()
+                    }
+                    signedIn(restored)
                     break
                 } catch (e: Exception) {
                     e.userMessage()
@@ -125,7 +130,7 @@ object Vinyl : Host {
 
     private suspend fun signedIn(profileJson: String) {
         profile = if (profileJson.isEmpty()) null else json.decodeFromString<Profile>(profileJson)
-        loadLiked()
+        if (profile != null) loadLiked()
     }
 
     suspend fun signIn(cookies: String) = signedIn(readRemote { io { Mobile.signIn(cookies) } })
@@ -314,7 +319,9 @@ object Vinyl : Host {
         lastError = p.error
         if (p.queueKey != before.queueKey || p.at != before.at) {
             scope.launch {
-                queue = json.decodeFromString(io { Mobile.queue() })
+                val updated = json.decodeFromString<Queue>(io { Mobile.queue() })
+                if (playback.queueKey != p.queueKey || playback.at != p.at) return@launch
+                queue = updated
                 changed()
             }
         }

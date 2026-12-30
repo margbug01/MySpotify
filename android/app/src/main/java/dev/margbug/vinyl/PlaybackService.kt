@@ -77,10 +77,12 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiped away paused, nothing is left to keep; playing, it goes on.
+        Mobile.saveSession()
         if (!Vinyl.playback.playing) stopSelf()
     }
 
     override fun onDestroy() {
+        Mobile.saveSession()
         Vinyl.onPage(null)
         Vinyl.offChange(listener)
         Mobile.release()
