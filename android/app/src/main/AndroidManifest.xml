@@ -10,6 +10,7 @@
     <!-- The page that plays is served on 127.0.0.1 over http. -->
     <application
         android:label="MySpotify"
+        android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
