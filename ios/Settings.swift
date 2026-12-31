@@ -68,7 +68,7 @@ final class SettingsPage: UITableViewController {
         var tap: ((UITableViewCell) -> Void)?
     }
     private var groups: [(title: String, foot: String, rows: [Row])] = []
-    private let caches = [(0, "不缓存"), (512, "512 MB"), (1024, "1 GB"), (2048, "2 GB"), (4096, "4 GB")]
+    private let caches = [(0, String(localized: "不缓存")), (512, "512 MB"), (1024, "1 GB"), (2048, "2 GB"), (4096, "4 GB")]
 
     /// Shows it over whatever is on the screen: a sheet, on a pad a form.
     static func show() {
@@ -80,7 +80,7 @@ final class SettingsPage: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "设置"
+        title = String(localized: "设置")
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         NotificationCenter.default.addObserver(self, selector: #selector(fill), name: .account, object: nil)
         fill()
@@ -99,33 +99,38 @@ final class SettingsPage: UITableViewController {
         let set = Settings.shared, vinyl = Vinyl.shared
         let account: [Row] = if let me = vinyl.profile {
             [Row(title: me.name, detail: me.userId == me.name ? "" : me.userId),
-             Row(title: "退出登录", color: .systemRed, tap: { [weak self] in self?.leave($0) })]
+             Row(title: String(localized: "退出登录"), color: .systemRed, tap: { [weak self] in self?.leave($0) })]
         } else {
-            [Row(title: vinyl.restoring ? "正在登录…" : "登录 Spotify", color: accent, tap: { [weak self] _ in self?.dismiss(animated: true) { SignIn.show() } })]
+            [Row(title: vinyl.restoring ? String(localized: "正在登录…") : String(localized: "登录 Spotify"), color: accent, tap: { [weak self] _ in self?.dismiss(animated: true) { SignIn.show() } })]
         }
         let size = UIButton(configuration: .plain())
-        size.configuration?.title = caches.first { $0.0 == set.cacheMB }?.1 ?? "\(set.cacheMB) MB"
+        size.configuration?.title = caches.first { $0.0 == set.cacheMB }?.1 ?? "\(set.cacheMB.formatted(.number.locale(appLocale))) MB"
         size.configuration?.contentInsets = .zero
         size.showsMenuAsPrimaryAction = true
-        size.accessibilityLabel = "缓存上限"
+        size.accessibilityLabel = String(localized: "缓存上限")
         size.menu = UIMenu(children: caches.map { mb, name in
             UIAction(title: name, state: mb == set.cacheMB ? .on : .off) { [weak self] _ in set.cacheMB = mb; self?.fill() }
         })
         size.sizeToFit()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         groups = [
-            ("账号", vinyl.profile == nil ? "不登录也可以浏览和搜索；播放和自己的音乐库需要登录。" : "", account),
-            ("播放", "高音质需要 Premium，免费账号会自动用普通音质，从下一首歌开始生效。听过的歌存在本机，再听时不用重新下载。", [
-                Row(title: "高音质", view: toggle(set.highQuality, "高音质") { set.highQuality = $0 }),
-                Row(title: "缓存上限", view: size),
+            (String(localized: "账号"), vinyl.profile == nil ? String(localized: "不登录也可以浏览和搜索；播放和自己的音乐库需要登录。") : "", account),
+            ("", "", [
+                Row(title: String(localized: "语言"), detail: appLocale.localizedString(forIdentifier: appLocale.identifier) ?? appLocale.identifier, tap: { _ in
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }),
             ]),
-            ("网络", "代理留空则跟随系统；可填 http、https 或 socks5 代理，如 127.0.0.1:7890。\n歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉。", [
-                Row(title: "代理", detail: set.proxy.isEmpty ? "跟随系统" : set.proxy, tap: { [weak self] _ in self?.askProxy() }),
-                Row(title: "歌曲和图片不走代理", view: toggle(set.cdnDirect, "歌曲和图片不走代理") { set.cdnDirect = $0 }),
+            (String(localized: "播放设置"), String(localized: "高音质需要 Premium，免费账号会自动用普通音质，从下一首歌开始生效。听过的歌存在本机，再听时不用重新下载。"), [
+                Row(title: String(localized: "高音质"), view: toggle(set.highQuality, String(localized: "高音质")) { set.highQuality = $0 }),
+                Row(title: String(localized: "缓存上限"), view: size),
             ]),
-            ("关于", "", [
+            (String(localized: "网络"), String(localized: "代理留空则跟随系统；可填 http、https 或 socks5 代理，如 127.0.0.1:7890。\n歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉。"), [
+                Row(title: String(localized: "代理"), detail: set.proxy.isEmpty ? String(localized: "跟随系统") : set.proxy, tap: { [weak self] _ in self?.askProxy() }),
+                Row(title: String(localized: "歌曲和图片不走代理"), view: toggle(set.cdnDirect, String(localized: "歌曲和图片不走代理")) { set.cdnDirect = $0 }),
+            ]),
+            (String(localized: "关于"), "", [
                 Row(title: "MySpotify", detail: version),
-                Row(title: "导出日志", color: accent, tap: { [weak self] cell in
+                Row(title: String(localized: "导出日志"), color: accent, tap: { [weak self] cell in
                     self?.share([Vinyl.logFile], from: cell)
                 }),
             ]),
@@ -134,16 +139,16 @@ final class SettingsPage: UITableViewController {
     }
 
     private func leave(_ cell: UITableViewCell) {
-        let sheet = UIAlertController(title: "退出登录？", message: "播放会停下，待播清单也会清空。", preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "退出登录", style: .destructive) { _ in Vinyl.shared.signOut() })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        let sheet = UIAlertController(title: String(localized: "退出登录？"), message: String(localized: "播放会停下，待播清单也会清空。"), preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: String(localized: "退出登录"), style: .destructive) { _ in Vinyl.shared.signOut() })
+        sheet.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel))
         sheet.popoverPresentationController?.sourceView = cell
         present(sheet, animated: true)
     }
 
     private func askProxy() {
-        prompt("代理", placeholder: "留空则跟随系统", text: Settings.shared.proxy, done: "保存", keyboard: .URL, blank: true) { [weak self] text in
-            if Settings.shared.choose(proxy: text) { self?.fill() } else { toast("代理格式不对，要有主机和端口") }
+        prompt(String(localized: "代理"), placeholder: String(localized: "留空则跟随系统"), text: Settings.shared.proxy, done: String(localized: "保存"), keyboard: .URL, blank: true) { [weak self] text in
+            if Settings.shared.choose(proxy: text) { self?.fill() } else { toast(String(localized: "代理格式不对，要有主机和端口")) }
         }
     }
 
@@ -156,6 +161,8 @@ final class SettingsPage: UITableViewController {
         let cell = UITableViewCell()
         var c = UIListContentConfiguration.valueCell()
         c.text = row.title
+        c.textProperties.numberOfLines = 0
+        c.secondaryTextProperties.numberOfLines = 0
         c.textProperties.color = row.color
         c.secondaryText = row.detail.isEmpty ? nil : row.detail
         cell.contentConfiguration = c

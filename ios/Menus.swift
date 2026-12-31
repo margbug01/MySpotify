@@ -28,7 +28,7 @@ extension UIViewController {
             field.clearButtonMode = .whileEditing
             if keyboard == .URL { field.autocapitalizationType = .none; field.autocorrectionType = .no }
         }
-        ask.addAction(UIAlertAction(title: "取消", style: .cancel))
+        ask.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel))
         ask.addAction(UIAlertAction(title: done, style: .default) { [unowned ask] _ in
             let text = (ask.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if blank || !text.isEmpty { got(text) }
@@ -42,7 +42,7 @@ extension UIViewController {
     guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first else { return }
     let tag = 7301
     window.viewWithTag(tag)?.removeFromSuperview()
-    let words = label(text, 14, .semibold, .white, lines: 2)
+    let words = label(text, 14, .semibold, .white, lines: 0)
     words.textAlignment = .center
     let box = pad(words, 18, 11, 11)
     box.tag = tag
@@ -81,8 +81,8 @@ func webLink(_ uri: String) -> URL? {
 
 @MainActor func newPlaylist(with t: Track? = nil) {
     Vinyl.shared.signedIn {
-        UIViewController.top?.prompt("新建歌单", placeholder: "歌单名称", done: "创建") { name in
-            attempt(t == nil ? "已创建「\(name)」" : "已添加到「\(name)」", "没能创建") {
+        UIViewController.top?.prompt(String(localized: "新建歌单"), placeholder: String(localized: "歌单名称"), done: String(localized: "创建")) { name in
+            attempt(t == nil ? String(localized: "已创建「\(name)」") : String(localized: "已添加到「\(name)」"), String(localized: "没能创建")) {
                 let list = try await Vinyl.shared.createPlaylist(name)
                 if let t { try await Vinyl.shared.add(t, to: list) }
             }
@@ -119,34 +119,34 @@ final class TrackMenu: UIViewController {
         let t = track, vinyl = Vinyl.shared
         func mine(_ what: @escaping () -> Void) -> () -> Void { { vinyl.signedIn(what) } }
         var items: [(String, String, () -> Void)] = [
-            ("text.line.first.and.arrowtriangle.forward", "下一首播放", mine { vinyl.playNext(t); toast("会在这首之后播放") }),
-            ("text.line.last.and.arrowtriangle.forward", "加入待播清单", mine { vinyl.addToQueue(t); toast("已加入待播清单") }),
+            ("text.line.first.and.arrowtriangle.forward", String(localized: "下一首播放"), mine { vinyl.playNext(t); toast(String(localized: "会在这首之后播放")) }),
+            ("text.line.last.and.arrowtriangle.forward", String(localized: "加入待播清单"), mine { vinyl.addToQueue(t); toast(String(localized: "已加入待播清单")) }),
         ]
         if !t.episode {
             let liked = vinyl.isLiked(t)
             items += [
-                (liked ? "heart.fill" : "heart", liked ? "取消喜欢" : "喜欢", mine { vinyl.like(t, !liked) }),
-                ("plus.circle", "添加到歌单", mine { AddToPlaylist.show(t) }),
-                ("dot.radiowaves.left.and.right", "开始电台", mine { vinyl.startRadio(t.uri, t.name) }),
+                (liked ? "heart.fill" : "heart", liked ? String(localized: "取消喜欢") : String(localized: "喜欢"), mine { vinyl.like(t, !liked) }),
+                ("plus.circle", String(localized: "添加到歌单"), mine { AddToPlaylist.show(t) }),
+                ("dot.radiowaves.left.and.right", String(localized: "开始电台"), mine { vinyl.startRadio(t.uri, t.name) }),
             ]
         }
         if let list, vinyl.isMine(list), !t.uid.isEmpty {
-            items.append(("minus.circle", "从这张歌单移除", {
-                attempt("已移除", "没能移除") {
+            items.append(("minus.circle", String(localized: "从这张歌单移除"), {
+                attempt(String(localized: "已移除"), String(localized: "没能移除")) {
                     try await vinyl.remove(t, from: list.uri)
                     NotificationCenter.default.post(name: .library, object: list.uri)
                 }
             }))
         }
         if !t.album.id.isEmpty {
-            items.append(("square.stack", t.episode ? "查看播客" : "查看专辑", { Root.current?.open(.item(Item(t.album))) }))
+            items.append(("square.stack", t.episode ? String(localized: "查看播客") : String(localized: "查看专辑"), { Root.current?.open(.item(Item(t.album))) }))
         }
         if !t.episode {
             for a in t.artists where !a.id.isEmpty {
-                items.append(("music.mic", t.artists.count == 1 ? "查看艺人" : "查看艺人：\(a.name)", { Root.current?.open(.item(Item(a))) }))
+                items.append(("music.mic", t.artists.count == 1 ? String(localized: "查看艺人") : String(localized: "查看艺人：\(a.name)"), { Root.current?.open(.item(Item(a))) }))
             }
         }
-        items.append(("square.and.arrow.up", "分享", {
+        items.append(("square.and.arrow.up", String(localized: "分享"), {
             if let link = webLink(t.uri), let top = UIViewController.top { top.share([link], from: top.view) }
         }))
         return items
@@ -159,8 +159,8 @@ final class TrackMenu: UIViewController {
         let head = stack(.horizontal, 12, [cover(track.album.picUrl, 56), stack(.vertical, 2, [label(track.name, 17, .semibold), label(about, 13, .regular, .secondaryLabel)])], align: .center)
         let rows = stack(.vertical, 0, items.map { icon, title, act in
             let i = symbol(icon, 19, accent, .medium); fix(i, 30)
-            let row = stack(.horizontal, 14, [i, label(title, 17), UIView()], align: .center)
-            fix(row, nil, 48)
+            let row = stack(.horizontal, 14, [i, label(title, 17, lines: 0), UIView()], align: .center)
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
             let press = Press(row) { [weak self] in self?.dismiss(animated: true) { act() } }
             press.depth = 0.98
             press.isAccessibilityElement = true
@@ -188,7 +188,7 @@ final class TrackMenu: UIViewController {
 final class AddToPlaylist: UITableViewController {
     private let track: Track
     private var lists: [Playlist] = []
-    private var note: String? = "正在加载…"
+    private var note: String? = String(localized: "正在加载…")
 
     static func show(_ t: Track) {
         let nav = UINavigationController(rootViewController: AddToPlaylist(t))
@@ -200,7 +200,7 @@ final class AddToPlaylist: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "添加到歌单"
+        title = String(localized: "添加到歌单")
         tableView.rowHeight = 64
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         load()
@@ -212,7 +212,7 @@ final class AddToPlaylist: UITableViewController {
                 _ = try await Vinyl.shared.loadLibrary()
                 lists = Vinyl.shared.ownLists
                 note = nil
-            } catch { note = "\(error.localizedDescription)，点一下重试" }
+            } catch { note = String(localized: "\(error.localizedDescription)，点一下重试") }
             tableView.reloadData()
         }
     }
@@ -225,9 +225,9 @@ final class AddToPlaylist: UITableViewController {
             let plus = symbol("plus", 18, accent); fix(plus, 48, 48)
             plus.backgroundColor = .tertiarySystemFill
             plus.layer.cornerRadius = 6
-            row = stack(.horizontal, 12, [plus, label("新建歌单", 16, .semibold)], align: .center)
+            row = stack(.horizontal, 12, [plus, label(String(localized: "新建歌单"), 16, .semibold)], align: .center)
         } else if let note {
-            row = label(note, 15, .regular, .secondaryLabel)
+            row = label(note, 15, .regular, .secondaryLabel, lines: 0)
         } else {
             let list = lists[at.row - 1]
             row = stack(.horizontal, 12, [cover(list.cover, 48, radius: 6), label(list.name, 16)], align: .center)
@@ -241,10 +241,10 @@ final class AddToPlaylist: UITableViewController {
         table.deselectRow(at: at, animated: true)
         let track = track
         if at.row == 0 { return dismiss(animated: true) { newPlaylist(with: track) } }
-        guard note == nil else { note = "正在加载…"; table.reloadData(); return load() }
+        guard note == nil else { note = String(localized: "正在加载…"); table.reloadData(); return load() }
         let list = lists[at.row - 1]
         dismiss(animated: true) {
-            attempt("已添加到「\(list.name)」", "没能添加") { try await Vinyl.shared.add(track, to: list) }
+            attempt(String(localized: "已添加到「\(list.name)」"), String(localized: "没能添加")) { try await Vinyl.shared.add(track, to: list) }
         }
     }
 }

@@ -721,7 +721,7 @@ func HomeFeed(facet string) (*Home, error) {
 		case "HomeFeedBaselineSectionData":
 			// The feed's cards come one by one: those of a title go
 			// together, in the section of that title if there is one.
-			h.addFeed(cmp.Or(title, feedTitle), items)
+			h.addFeed(cmp.Or(title, l10n.T(feedTitle)), items)
 			continue
 		}
 		h.Sections = append(h.Sections, HomeSection{URI: s.URI, Title: title, Total: max(s.SectionItems.TotalCount, len(items)), Items: items,

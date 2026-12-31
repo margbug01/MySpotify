@@ -22,10 +22,10 @@ final class Tabs: UITabBarController {
         pages = [home, library, search]
         if #available(iOS 26.0, *), system {
             let searchTab = UISearchTab { _ in search }
-            searchTab.title = "搜索"
+            searchTab.title = String(localized: "搜索")
             tabs = [
-                UITab(title: "首页", image: UIImage(systemName: "house.fill"), identifier: "home") { _ in home },
-                UITab(title: "音乐库", image: UIImage(systemName: "square.stack.fill"), identifier: "library") { _ in library },
+                UITab(title: String(localized: "首页"), image: UIImage(systemName: "house.fill"), identifier: "home") { _ in home },
+                UITab(title: String(localized: "音乐库"), image: UIImage(systemName: "square.stack.fill"), identifier: "library") { _ in library },
                 searchTab,
             ]
             // iOS 27 only sets search apart, as its own round button, when it is asked to.
@@ -33,7 +33,7 @@ final class Tabs: UITabBarController {
             tabBarMinimizeBehavior = .onScrollDown
             bottomAccessory = UITabAccessory(contentView: mini)
         } else {
-            for (page, item) in zip(pages, [("首页", "house.fill"), ("音乐库", "square.stack.fill"), ("搜索", "magnifyingglass")]) {
+            for (page, item) in zip(pages, [(String(localized: "首页"), "house.fill"), (String(localized: "音乐库"), "square.stack.fill"), (String(localized: "搜索"), "magnifyingglass")]) {
                 page.tabBarItem = UITabBarItem(title: item.0, image: UIImage(systemName: item.1), tag: 0)
             }
             viewControllers = pages
@@ -99,7 +99,7 @@ final class FloatingBar: UIView {
         mini.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mini.frame = player.contentView.bounds
         player.contentView.addSubview(mini)
-        for (i, title) in ["首页", "音乐库", "搜索"].enumerated() {
+        for (i, title) in [String(localized: "首页"), String(localized: "音乐库"), String(localized: "搜索")].enumerated() {
             var c = UIButton.Configuration.plain()
             c.image = UIImage(systemName: icons[i], withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold))
             c.imagePlacement = .top

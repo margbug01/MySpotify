@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/egoist/mygo/i18n"
+
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
@@ -41,9 +43,14 @@ var (
 // nativeAudio, if set, has the player play without a page (ios.go).
 var nativeAudio func(*player.Player)
 
+// SetLanguage selects the app's language before Start makes any requests.
+func SetLanguage(tag string) {
+	i18n.SetLocaleFunc(func() string { return tag })
+}
+
 // Start sets up the app's Go side: dataDir is where it keeps the listener's
 // sign-in and what it learns of Spotify, cache where it keeps the parts of
-// tracks played, which the system may clear. It is called once, first.
+// tracks played, which the system may clear. It is called once.
 func Start(dataDir, cache string, h Host) {
 	dir, cacheDir = dataDir, cache
 	spotify.OpsFile = filepath.Join(dir, "queries.json")

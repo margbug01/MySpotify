@@ -3,9 +3,26 @@ package mobile
 import (
 	"testing"
 
+	"github.com/egoist/mygo/i18n"
+
+	"vinyl/internal/l10n"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
+
+// The phone's language determines the language Spotify receives, including regional variants.
+func TestLanguage(t *testing.T) {
+	defer SetLanguage(i18n.Locale())
+	for tag, want := range map[string]string{
+		"zh-Hans": "zh-CN", "zh-Hant": "zh-TW", "zh-Hant-HK": "zh-TW", "en-US": "en",
+		"es-419": "es", "it": "it", "ja": "ja", "fr": "zh-CN",
+	} {
+		SetLanguage(tag)
+		if got := l10n.Language(); got != want {
+			t.Errorf("%s: got %s, want %s", tag, got, want)
+		}
+	}
+}
 
 // An app the system ended picks up the queue where it was, paused; signed
 // out, the queue is not left for whoever signs in next.

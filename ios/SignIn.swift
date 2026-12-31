@@ -21,7 +21,7 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "登录 Spotify"
+        title = String(localized: "登录 Spotify")
         view.backgroundColor = .systemBackground
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .refresh, primaryAction: UIAction { [weak self] _ in self?.begin() })
@@ -81,7 +81,7 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
         guard let text else { return }
         let words = label(text, 15, .regular, .secondaryLabel, lines: 0)
         words.textAlignment = .center
-        let again = button(.tinted(), "重试")
+        let again = button(.tinted(), String(localized: "重试"))
         again.addAction(UIAction { [weak self] _ in self?.begin() }, for: .touchUpInside)
         problem.addArrangedSubview(words)
         problem.addArrangedSubview(again)
@@ -110,9 +110,9 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
                 do {
                     try await Vinyl.shared.signIn(cookies: mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; "))
                     self.dismiss(animated: true)
-                    toast("已登录")
+                    toast(String(localized: "已登录"))
                 } catch {
-                    self.say("登录没能完成：" + error.localizedDescription)
+                    self.say(String(localized: "登录没能完成：\(error.localizedDescription)"))
                 }
                 self.spinner.stopAnimating()
             }
@@ -126,7 +126,7 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
         // Cancelled by the next page, or handed to an app: not a failure.
         guard !handed, e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
         log("sign-in page: \(e.domain) \(e.code)")
-        say("打不开 Spotify 的登录页，检查网络或代理")
+        say(String(localized: "打不开 Spotify 的登录页，检查网络或代理"))
     }
 
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) { web.reload() }

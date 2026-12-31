@@ -20,7 +20,7 @@ struct Item: Hashable {
         let bySpotify = p.byline.isEmpty || p.byline == "Spotify"
         self.init(uri: p.uri, name: p.uri == likedURI ? likedName : p.name, cover: p.uri == likedURI ? likedURI : p.cover, note: bySpotify && !said.isEmpty ? said : p.byline)
     }
-    init(_ a: ArtistCard) { self.init(uri: a.uri, name: a.name, cover: a.avatar, note: "艺人") }
+    init(_ a: ArtistCard) { self.init(uri: a.uri, name: a.name, cover: a.avatar, note: String(localized: "艺人")) }
     init(_ a: Artist) { self.init(uri: a.uri, name: a.name, cover: "") }
     init(_ a: AlbumRef) { self.init(uri: a.id, name: a.name, cover: a.picUrl) }
     init(_ t: Track) { self.init(uri: t.uri, name: t.name, cover: t.album.picUrl, note: t.by); episode = t }
@@ -29,7 +29,18 @@ struct Item: Hashable {
     }
 }
 
-enum Shelved: String { case playlists = "歌单", albums = "专辑", artists = "艺人", podcasts = "播客" }
+enum Shelved {
+    case playlists, albums, artists, podcasts
+
+    var title: String {
+        switch self {
+        case .playlists: String(localized: "全部歌单")
+        case .albums: String(localized: "全部专辑")
+        case .artists: String(localized: "全部艺人")
+        case .podcasts: String(localized: "播客")
+        }
+    }
+}
 
 /// A page.
 enum Route: Equatable {
@@ -209,7 +220,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
             list.refreshControl?.endRefreshing()
         }
     }
-    private func problem(_ error: Error) -> UIView { Notice(error.localizedDescription, "重试") { [weak self] in self?.load() } }
+    private func problem(_ error: Error) -> UIView { Notice(error.localizedDescription, String(localized: "重试")) { [weak self] in self?.load() } }
     func arrived() {}
 
     /// Swaps what is under the top, which stays as it is: a search field in it keeps the keyboard.
@@ -329,7 +340,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         case .tiles(let items), .strip(_, let items, _), .grid(_, let items): open(items[at.item])
         case .categories(_, let all): open(all[at.item].uri == chartsURI ? .charts : .category(all[at.item].uri, all[at.item].name))
         case .songs(_, let tracks, _, _, let from):
-            guard !tracks[at.item].unplayable else { return toast("这首歌在你的地区听不了") }
+            guard !tracks[at.item].unplayable else { return toast(String(localized: "这首歌在你的地区听不了")) }
             play(tracks, at.item, from)
         }
     }
@@ -463,7 +474,7 @@ private final class TileCell: PressCell {
 }
 
 private final class CategoryCell: PressCell {
-    private let art = cover("", 70, radius: 6), name = label("", 17, .bold, .white, lines: 2)
+    private let art = cover("", 70, radius: 6), name = label("", 17, .bold, .white, lines: 0)
     override init(frame: CGRect) {
         super.init(frame: frame)
         let box = UIView()
@@ -472,11 +483,15 @@ private final class CategoryCell: PressCell {
         contentView.layer.cornerCurve = .continuous
         contentView.clipsToBounds = true
         art.transform = CGAffineTransform(rotationAngle: 0.43)
+        let bottom = art.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: 7)
+        // Let the artwork slide down before compressing a translated title.
+        bottom.priority = .defaultLow
         for v in [art, name] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(v) }
         NSLayoutConstraint.activate([
             name.topAnchor.constraint(equalTo: box.topAnchor, constant: 13), name.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 13),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: box.trailingAnchor, constant: -40),
-            art.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: 10), art.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: 7),
+            name.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -13),
+            art.topAnchor.constraint(greaterThanOrEqualTo: name.bottomAnchor, constant: 10),
+            art.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: 10), bottom,
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -523,7 +538,7 @@ final class SongRow: UIView {
         number.adjustsFontSizeToFitWidth = true
         fix(number, 26)
         fix(wave, 26)
-        dots.accessibilityLabel = "更多"
+        dots.accessibilityLabel = String(localized: "更多")
         dots.isHidden = dark
         dots.addAction(UIAction { [weak self] _ in self?.more?() }, for: .touchUpInside)
         for l in [title, by] { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
@@ -540,11 +555,11 @@ final class SongRow: UIView {
     func show(_ t: Track, number n: Int?, covers: Bool) {
         track = t
         numbered = n != nil
-        number.text = n.map(String.init)
+        number.text = n.map { $0.formatted(.number.locale(appLocale)) }
         art.isHidden = !covers
         if covers { art.show(t.album.picUrl, points: 48) }
         title.text = t.name
-        by.text = t.episode && !covers ? [t.released, clock(Double(t.duration) / 1000)].filter { !$0.isEmpty }.joined(separator: " · ") : t.by
+        by.text = t.episode && !covers ? [t.releaseDate, clock(Double(t.duration) / 1000)].filter { !$0.isEmpty }.joined(separator: " · ") : t.by
         alpha = t.unplayable ? 0.4 : 1
         mark()
     }
@@ -561,7 +576,7 @@ final class SongRow: UIView {
 
 /// A shelf's title; it leads to all of it where there is more.
 private final class HeadView: UICollectionReusableView {
-    private let title = label("", 22, .bold), chevron = symbol("chevron.right", 14, .secondaryLabel, .bold)
+    private let title = label("", 22, .bold, lines: 0), chevron = symbol("chevron.right", 14, .secondaryLabel, .bold)
     private var press: Press!, above: NSLayoutConstraint!, below: NSLayoutConstraint!
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -636,7 +651,7 @@ final class Waiting: UIView {
         fix(self, nil, 160)
         spin.centerXAnchor.constraint(equalTo: centerXAnchor).isActive = true
         spin.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
-        accessibilityLabel = "正在加载"
+        accessibilityLabel = String(localized: "正在加载")
     }
     required init?(coder: NSCoder) { fatalError() }
 }

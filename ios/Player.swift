@@ -239,14 +239,14 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         }
         let heart = { [self] () -> Toggle in
             let t = Toggle("heart.fill", 22, off: "heart", dot: false)
-            t.accessibilityLabel = "喜欢"
+            t.accessibilityLabel = String(localized: "喜欢")
             t.tap = { [weak self] in self?.like() }
             hearts.append(t)
             return t
         }
         func more(_ pt: CGFloat) -> UIButton {
             let b = icon("ellipsis", pt, .white)
-            b.accessibilityLabel = "更多"
+            b.accessibilityLabel = String(localized: "更多")
             b.addAction(UIAction { _ in if let t = Vinyl.shared.track { TrackMenu.show(t) } }, for: .touchUpInside)
             return b
         }
@@ -261,16 +261,16 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             return t
         }
         let shuffle = toggle("shuffle", 18), again = toggle("repeat", 18), radio = toggle("dot.radiowaves.left.and.right", 18)
-        shuffle.accessibilityLabel = "随机播放"
+        shuffle.accessibilityLabel = String(localized: "随机播放")
         shuffle.tap = { Vinyl.shared.toggleShuffle() }
-        again.accessibilityLabel = "循环播放"
+        again.accessibilityLabel = String(localized: "循环播放")
         again.tap = { Vinyl.shared.cycleRepeat() }
-        radio.accessibilityLabel = "电台"
+        radio.accessibilityLabel = String(localized: "电台")
         radio.tap = {
             guard let t = Vinyl.shared.track, !t.episode else { return }
-            if Vinyl.shared.playback.radio.isEmpty { Vinyl.shared.startRadio(t.uri, t.name) } else { Vinyl.shared.endRadio(); toast("电台已停止") }
+            if Vinyl.shared.playback.radio.isEmpty { Vinyl.shared.startRadio(t.uri, t.name) } else { Vinyl.shared.endRadio(); toast(String(localized: "电台已停止")) }
         }
-        let queueTitle = stack(.horizontal, 6, [label("接下来播放", 17, .semibold, .white), UIView(), shuffle, again, radio], align: .center)
+        let queueTitle = stack(.horizontal, 6, [label(String(localized: "接下来播放"), 17, .semibold, .white, lines: 2), UIView(), shuffle, again, radio], align: .center)
         // Cut off where the screen is too low for all of it, as a phone held sideways is: it must
         // not push the controls away.
         let list = stack(.vertical, 12, [queueTitle, queueList])
@@ -286,7 +286,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
         slider.addTarget(self, action: #selector(slid), for: .valueChanged)
         slider.addTarget(self, action: #selector(slidTo), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        slider.accessibilityLabel = "播放进度"
+        slider.accessibilityLabel = String(localized: "播放进度")
         slider.minimumTrackTintColor = UIColor(white: 1, alpha: 0.9)
         slider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.2)
         if #available(iOS 26.0, *) { slider.sliderStyle = .thumbless } else { slider.setThumbImage(UIImage(), for: .normal) }
@@ -305,19 +305,19 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             transport(symbol("forward.fill", 30, .white)) { [weak self] in self?.skip(1) },
         ])
         buttons.distribution = .fillEqually
-        for (b, name) in zip(buttons.arrangedSubviews, ["上一首", "播放或暂停", "下一首"]) { b.accessibilityLabel = name }
+        for (b, name) in zip(buttons.arrangedSubviews, [String(localized: "上一首"), String(localized: "播放或暂停"), String(localized: "下一首")]) { b.accessibilityLabel = name }
         let lyricsToggle = toggle("quote.bubble", 21), queueToggle = toggle("list.bullet", 21)
         lyricsToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .lyrics && !$0.split ? .cover : .lyrics) } }
         queueToggle.tap = { [weak self] in self.map { $0.show(mode: $0.mode == .queue && !$0.split ? .cover : .queue) } }
-        lyricsToggle.accessibilityLabel = "歌词"
-        queueToggle.accessibilityLabel = "待播清单"
+        lyricsToggle.accessibilityLabel = String(localized: "歌词")
+        queueToggle.accessibilityLabel = String(localized: "待播清单")
         // The system's own button and list of speakers.
         let route = AVRoutePickerView()
         route.tintColor = dimText
         route.activeTintColor = accent
         fix(route, 40, 44)
         speed.showsMenuAsPrimaryAction = true
-        speed.accessibilityLabel = "播放速度"
+        speed.accessibilityLabel = String(localized: "播放速度")
         speed.configuration?.contentInsets = .zero
         fix(speed, 56, 44)
         let tools = stack(.horizontal, 0, [lyricsToggle, speed, route, queueToggle])
@@ -475,6 +475,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private func say() {
         let p = vinyl.playback
         for l in [names[1], smallNames[1]] {
+            l.numberOfLines = p.error.isEmpty ? 1 : 2
             l.text = p.error.isEmpty ? p.track?.by : p.error
             l.textColor = p.error.isEmpty ? UIColor(white: 1, alpha: 0.6) : UIColor(rgb: 0xFFB340)
         }
@@ -502,12 +503,12 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         }
         playIcon.alpha = p.loading && p.playing ? 0.4 : 1
         let rate = p.rate > 0 ? p.rate : 1
-        let words = rate.formatted() + "×"
+        let words = rate.formatted(.number.locale(appLocale)) + "×"
         if speed.configuration?.title != words {
             speed.configuration?.title = words
             speed.configuration?.baseForegroundColor = rate == 1 ? UIColor(white: 1, alpha: 0.6) : accent
-            speed.menu = UIMenu(title: "播放速度", children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { r in
-                UIAction(title: r.formatted() + "×", state: r == rate ? .on : .off) { _ in Vinyl.shared.setRate(r) }
+            speed.menu = UIMenu(title: String(localized: "播放速度"), children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { r in
+                UIAction(title: r.formatted(.number.locale(appLocale)) + "×", state: r == rate ? .on : .off) { _ in Vinyl.shared.setRate(r) }
             })
         }
     }
@@ -859,7 +860,7 @@ final class QueueList: UITableView, UITableViewDataSource, UITableViewDelegate {
         first = q.at + 1
         songs = q.tracks.indices.contains(q.at) ? Array(q.tracks[first...]) : []
         reloadData()
-        let none = label("后面没有歌了", 15, .regular, UIColor(white: 1, alpha: 0.5))
+        let none = label(String(localized: "后面没有歌了"), 15, .regular, UIColor(white: 1, alpha: 0.5))
         none.textAlignment = .center
         backgroundView = songs.isEmpty ? none : nil
     }
@@ -969,7 +970,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
 
     @objc private func say() {
         note.isHidden = !lines.isEmpty
-        note.text = Vinyl.shared.playback.lyrics ? (Vinyl.shared.track?.episode == true ? "这集没有文稿" : "这首歌没有歌词") : "正在找歌词…"
+        note.text = Vinyl.shared.playback.lyrics ? (Vinyl.shared.track?.episode == true ? String(localized: "这集没有文稿") : String(localized: "这首歌没有歌词")) : String(localized: "正在找歌词…")
     }
 
     /// The line at the song's position: the last begun, -1 before the first.

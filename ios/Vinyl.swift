@@ -22,14 +22,14 @@ struct Failure: LocalizedError {
     init(_ error: Error) {
         let raw = error.localizedDescription, said = raw.lowercased()
         func has(_ words: String...) -> Bool { words.contains { said.contains($0) } }
-        errorDescription = if error is DecodingError { "Spotify 返回的内容看不懂，稍后再试" }
-            else if has("signed out") { "登录后才能使用" }
-            else if has("429", "too many") { "Spotify 暂时限流，稍后再试" }
-            else if has("404", "not found") { "找不到这个内容" }
-            else if has("proxy") { "代理连不上，检查一下设置" }
-            else if has("timeout", "deadline", "no such host", "dial", "connection", "network", "unreachable", "eof", "tls") { "连不上 Spotify，检查网络或代理" }
-            else if has(" 50", "server") { "Spotify 服务异常，稍后再试" }
-            else { "暂时加载不出来，稍后再试" }
+        errorDescription = if error is DecodingError { String(localized: "Spotify 返回的内容看不懂，稍后再试") }
+            else if has("signed out") { String(localized: "登录后才能使用") }
+            else if has("429", "too many") { String(localized: "Spotify 暂时限流，稍后再试") }
+            else if has("404", "not found") { String(localized: "找不到这个内容") }
+            else if has("proxy") { String(localized: "代理连不上，检查一下设置") }
+            else if has("timeout", "deadline", "no such host", "dial", "connection", "network", "unreachable", "eof", "tls") { String(localized: "连不上 Spotify，检查网络或代理") }
+            else if has(" 50", "server") { String(localized: "Spotify 服务异常，稍后再试") }
+            else { String(localized: "暂时加载不出来，稍后再试") }
         log("failed: \(raw)")
     }
 }
@@ -96,6 +96,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         try? files.createDirectory(at: home, withIntermediateDirectories: true)
         MobileLogTo(Vinyl.logFile.path, nil)
         host.changed = { [weak self] in self?.took($0) }
+        MobileSetLanguage(appLocale.identifier)
         MobileStart(home.path, files.urls(for: .cachesDirectory, in: .userDomainMask)[0].path, host)
         let chosen = Settings.shared
         MobileSetHighQuality(chosen.highQuality)
@@ -205,7 +206,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
                 drop("list:" + likedURI)
             } catch {
                 mark(!on)
-                toast(on ? "没能喜欢这首歌" : "没能取消喜欢")
+                toast(on ? String(localized: "没能喜欢这首歌") : String(localized: "没能取消喜欢"))
             }
         }
     }
@@ -337,14 +338,14 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     func endRadio() { tell { MobileEndRadio() } }
 
     func startRadio(_ uri: String, _ name: String) {
-        toast("电台准备中…")
+        toast(String(localized: "电台准备中…"))
         Task {
             do {
                 _ = try await io { MobileStartRadio(uri, name, $0) }
                 context = ""
                 Audio.shared.willPlay()
                 refresh()
-            } catch { toast("电台没能开始，稍后再试") }
+            } catch { toast(String(localized: "电台没能开始，稍后再试")) }
         }
     }
 

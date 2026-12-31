@@ -18,7 +18,7 @@ targets:
     platform: iOS
     sources:
       - path: .
-        includes: ["*.swift", "Assets.xcassets"]
+        includes: ["*.swift", "Assets.xcassets", "Localizable.xcstrings"]
     dependencies:
       - framework: build/Mobile.xcframework
         embed: false
@@ -36,7 +36,7 @@ targets:
       properties:
         CFBundleDisplayName: MySpotify
         CFBundleDevelopmentRegion: zh-Hans
-        CFBundleLocalizations: [zh-Hans]
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en, es, it, ja]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false

@@ -2,14 +2,14 @@
 import Mobile
 import UIKit
 
-let chartsURI = "app:charts"
+let chartsURI = "spotify:page:0JQ5DAudkNjCgYMM0TZXDw"
 /// Spotify's page of what it mixes for the listener.
 private let madeForYou = "spotify:page:0JQ5DAt0tbjZptfcdMSKl3"
 
 /// Under a phone's own page: its title, and a button.
 @MainActor private func header(_ title: UILabel, _ trailing: UIView?) -> UIView {
     let row = stack(.horizontal, 12, [title, UIView()] + (trailing.map { [$0] } ?? []), align: .center)
-    fix(row, nil, 44)
+    row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     return row
 }
 
@@ -28,7 +28,7 @@ final class AccountButton: UIControl {
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = "账户设置"
+        accessibilityLabel = String(localized: "账户设置")
         addAction(UIAction { _ in SettingsPage.show() }, for: .touchUpInside)
         NotificationCenter.default.addObserver(self, selector: #selector(sync), name: .account, object: nil)
         sync()
@@ -46,8 +46,8 @@ final class AccountButton: UIControl {
 
 final class HomePage: Feed {
     override var root: Bool { !wide }
-    private let heading = label("首页", 32, .bold)
-    private let facets = [("", "全部"), ("music-chip", "音乐"), ("podcasts-chip", "播客")]
+    private let heading = label(String(localized: "首页"), 32, .bold, lines: 0)
+    private let facets = [("", String(localized: "全部")), ("music-chip", String(localized: "音乐")), ("podcasts-chip", String(localized: "播客"))]
     private var facet = ""
     private var chips: [UIButton] = []
     private lazy var chipRow: UIView = {
@@ -62,7 +62,7 @@ final class HomePage: Feed {
     private var key: String { "home:" + facet }
 
     override func viewDidLoad() {
-        title = "首页"
+        title = String(localized: "首页")
         navigationItem.largeTitleDisplayMode = .always
         super.viewDidLoad()
         if wide { navigationItem.rightBarButtonItem = UIBarButtonItem(customView: AccountButton()) }
@@ -76,9 +76,10 @@ final class HomePage: Feed {
         for (b, (id, name)) in zip(chips, facets) {
             var c: UIButton.Configuration = id == facet ? .filled() : .gray()
             c.title = name
+            c.titleLineBreakMode = .byClipping
             c.cornerStyle = .capsule
             c.buttonSize = .small
-            c.contentInsets = .init(top: 7, leading: 16, bottom: 7, trailing: 16)
+            c.contentInsets = .init(top: 7, leading: 12, bottom: 7, trailing: 12)
             c.baseBackgroundColor = id == facet ? accent : nil
             c.baseForegroundColor = id == facet ? onAccent : .label
             b.configuration = c
@@ -112,12 +113,12 @@ final class HomePage: Feed {
             let daily = home.daily.isEmpty ? mixed.first?.uri ?? "" : home.daily
             if !wide, !daily.isEmpty { blocks.append(.view(Hero(daily))) }
             blocks.append(.tiles((home.shortcuts ?? []).compactMap(Item.init)))
-            if !mixed.isEmpty { blocks.append(.strip("为你打造", mixed.map(Item.init), .category(madeForYou, "为你打造"))) }
+            if !mixed.isEmpty { blocks.append(.strip(String(localized: "为你打造"), mixed.map(Item.init), .category(madeForYou, String(localized: "为你打造")))) }
         }
         for s in home.sections ?? [] {
             blocks.append(.strip(s.title, (s.items ?? []).compactMap(Item.init), s.uri.isEmpty ? nil : .section(s.uri, s.title)))
         }
-        if blocks.allSatisfy(\.isEmpty) { blocks = [.view(Notice("这里暂时没有内容"))] }
+        if blocks.allSatisfy(\.isEmpty) { blocks = [.view(Notice(String(localized: "这里暂时没有内容")))] }
         return blocks
     }
 
@@ -137,7 +138,7 @@ final class HomePage: Feed {
 /// The day's mix, at the top of a phone's home.
 private final class Hero: UIView {
     private let uri: String
-    private let title = label("每日推荐", 24, .bold, .white), by = label(" ", 13, .regular, UIColor(white: 1, alpha: 0.7), lines: 2)
+    private let title = label(String(localized: "每日推荐"), 24, .bold, .white), by = label(" ", 13, .regular, UIColor(white: 1, alpha: 0.7), lines: 2)
     private let art = cover("", 132, radius: 10)
 
     init(_ uri: String) {
@@ -152,8 +153,10 @@ private final class Hero: UIView {
         play.cornerStyle = .capsule
         play.baseBackgroundColor = accent
         play.baseForegroundColor = onAccent
-        let start = button(play, "播放", "play.fill", pt: 12)
+        let start = button(play, String(localized: "播放"), "play.fill", pt: 12)
         start.addAction(UIAction { [weak self] _ in self?.play() }, for: .touchUpInside)
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.65
         let info = stack(.vertical, 4, [title, by, UIView(), stack(.horizontal, 0, [start, UIView()])])
         art.transform = CGAffineTransform(rotationAngle: 0.07)
         let row = stack(.horizontal, 12, [info, art])
@@ -179,7 +182,7 @@ private final class Hero: UIView {
     @objc private func tapped() { Root.current?.open(.item(Item(uri: uri, name: title.text ?? "", cover: ""))) }
     private func play() {
         let uri = uri
-        attempt(nil, "没能播放") {
+        attempt(nil, String(localized: "没能播放")) {
             let got = try await Album.detail(uri)
             if let first = got.tracks.firstIndex(where: { !$0.unplayable }) { Vinyl.shared.play(got.tracks, at: first, from: uri) }
         }
@@ -198,10 +201,10 @@ final class LibraryPage: Feed {
         plus.configuration?.cornerStyle = .capsule
         plus.configuration?.baseForegroundColor = .label
         plus.configuration?.contentInsets = .zero
-        plus.accessibilityLabel = "新建歌单"
+        plus.accessibilityLabel = String(localized: "新建歌单")
         plus.addAction(UIAction { _ in newPlaylist() }, for: .touchUpInside)
         fix(plus, 36, 36)
-        return [.view(header(label("音乐库", 32, .bold), plus))]
+        return [.view(header(label(String(localized: "音乐库"), 32, .bold), plus))]
     }
 
     private var again = false
@@ -216,14 +219,14 @@ final class LibraryPage: Feed {
         let lists = lib.lists
         func count(_ of: String) -> Int { lists.filter { kind(of: $0.uri) == of }.count }
         let rows: [(String, String, Int, Route)] = [
-            ("music.note.list", "歌单", count("playlist"), .shelf(.playlists)), ("music.mic", "艺人", lib.artists.count, .shelf(.artists)),
-            ("square.stack", "专辑", count("album"), .shelf(.albums)), ("heart", likedName, vinyl.liked.count, .item(.liked)),
-            ("antenna.radiowaves.left.and.right", "播客", count("show"), .shelf(.podcasts)), ("clock", "最近播放", 0, .recent),
+            ("music.note.list", String(localized: "全部歌单"), count("playlist"), .shelf(.playlists)), ("music.mic", String(localized: "全部艺人"), lib.artists.count, .shelf(.artists)),
+            ("square.stack", String(localized: "全部专辑"), count("album"), .shelf(.albums)), ("heart", likedName, vinyl.liked.count, .item(.liked)),
+            ("antenna.radiowaves.left.and.right", String(localized: "播客"), count("show"), .shelf(.podcasts)), ("clock", String(localized: "最近播放"), 0, .recent),
         ]
         let entries = stack(.vertical, 0, rows.enumerated().map { i, r in
             let icon = symbol(r.0, 20, accent, .medium); fix(icon, 30)
-            let row = stack(.horizontal, 14, [icon, label(r.1, 20), UIView(), label(r.2 > 0 ? "\(r.2)" : "", 15, .regular, .secondaryLabel), symbol("chevron.right", 13, .tertiaryLabel)], align: .center)
-            fix(row, nil, 52)
+            let row = stack(.horizontal, 14, [icon, label(r.1, 20, lines: 0), UIView(), label(r.2 > 0 ? r.2.formatted(.number.locale(appLocale)) : "", 15, .regular, .secondaryLabel), symbol("chevron.right", 13, .tertiaryLabel)], align: .center)
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
             let press = Press(row) { [weak self] in self?.open(r.3) }
             press.depth = 0.98
             press.isAccessibilityElement = true
@@ -232,7 +235,7 @@ final class LibraryPage: Feed {
             let line = UIView(); line.backgroundColor = .separator; fix(line, nil, 1 / 3)
             return i == rows.count - 1 ? press : stack(.vertical, 0, [press, pad(line, 22)])
         })
-        return [.view(entries), .grid("最近添加", lists.map(Item.labelled))]
+        return [.view(entries), .grid(String(localized: "最近添加"), lists.map(Item.labelled))]
     }
 }
 
@@ -241,13 +244,13 @@ extension Item {
     /// Says its kind too, among others of other kinds.
     static func labelled(_ p: Playlist) -> Item {
         var item = Item(p)
-        let what = ["album": "专辑", "show": "播客"][kind(of: p.uri)] ?? "歌单"
+        let what = ["album": String(localized: "专辑"), "show": String(localized: "播客节目")][kind(of: p.uri)] ?? String(localized: "歌单")
         item.note = p.byline.isEmpty ? what : "\(what) · \(p.byline)"
         return item
     }
 }
 
-@MainActor private var signInFirst: Block { .view(Notice("登录 Spotify 后才能看到自己的音乐库", "登录") { SignIn.show() }) }
+@MainActor private var signInFirst: Block { .view(Notice(String(localized: "登录 Spotify 后才能看到自己的音乐库"), String(localized: "登录")) { SignIn.show() }) }
 
 // MARK: - Search
 
@@ -259,19 +262,18 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
     private var query = "", wait: DispatchWorkItem?
 
     override func viewDidLoad() {
-        title = "搜索"
+        title = String(localized: "搜索")
         navigationItem.largeTitleDisplayMode = .always
-        let hint = "歌曲、艺人、专辑、播客"
         if wide {
             finder.searchResultsUpdater = self
             finder.obscuresBackgroundDuringPresentation = false
-            finder.searchBar.placeholder = hint
+            finder.searchBar.placeholder = title
             navigationItem.searchController = finder
             navigationItem.hidesSearchBarWhenScrolling = false
             navigationItem.rightBarButtonItem = UIBarButtonItem(customView: AccountButton())
         } else {
             field.searchBarStyle = .minimal
-            field.placeholder = hint
+            field.placeholder = String(localized: "歌曲、艺人、专辑、播客")
             field.delegate = self
         }
         super.viewDidLoad()
@@ -287,7 +289,7 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
             field.topAnchor.constraint(equalTo: holder.topAnchor), field.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
             field.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: -8), field.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: 8),
         ])
-        return [.view(header(label("搜索", 32, .bold), AccountButton())), .view(holder)]
+        return [.view(header(label(String(localized: "搜索"), 32, .bold), AccountButton())), .view(holder)]
     }
 
     func updateSearchResults(for search: UISearchController) { typed(search.searchBar) }
@@ -317,20 +319,19 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
         guard !query.isEmpty else {
             var all: [Category] = try await Vinyl.shared.page("categories") { try await ask(MobileCategories) }
             // Spotify's own tile for the charts leads to the app's page of them.
-            guard let i = all.firstIndex(where: { $0.name == "排行榜" }) else {
-                return [.categories("浏览全部", [Category(uri: chartsURI, name: "排行榜", color: "#8D67AB")] + all)]
+            if !all.contains(where: { $0.uri == chartsURI }) {
+                all.insert(Category(uri: chartsURI, name: String(localized: "排行榜"), color: "#8D67AB"), at: 0)
             }
-            all[i].uri = chartsURI
-            return [.categories("浏览全部", all)]
+            return [.categories(String(localized: "浏览全部"), all)]
         }
         let found: Found = try await Vinyl.shared.page("search:" + query) { try await ask { MobileSearch(query, $0) } }
         let blocks: [Block] = [
-            .songs("歌曲", Array(found.tracks.prefix(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
-            .strip("艺人", found.artists.map(Item.init), nil), .strip("专辑", found.albums.map(Item.init), nil),
-            .strip("歌单", found.playlists.map(Item.init), nil), .strip("播客", found.podcasts.map(Item.init), nil),
-            .songs("更多歌曲", Array(found.tracks.dropFirst(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
+            .songs(String(localized: "歌曲"), Array(found.tracks.prefix(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
+            .strip(String(localized: "全部艺人"), found.artists.map(Item.init), nil), .strip(String(localized: "全部专辑"), found.albums.map(Item.init), nil),
+            .strip(String(localized: "全部歌单"), found.playlists.map(Item.init), nil), .strip(String(localized: "播客"), found.podcasts.map(Item.init), nil),
+            .songs(String(localized: "更多歌曲"), Array(found.tracks.dropFirst(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
         ]
-        return blocks.allSatisfy(\.isEmpty) ? [.view(Notice("没有找到「\(query)」"))] : blocks
+        return blocks.allSatisfy(\.isEmpty) ? [.view(Notice(String(localized: "没有找到「\(query)」")))] : blocks
     }
 }
 
@@ -340,9 +341,9 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
 final class ListPage: Feed {
     override func viewDidLoad() {
         title = switch route {
-        case .charts: "排行榜"
-        case .recent: "最近播放"
-        case .shelf(let what): what.rawValue
+        case .charts: String(localized: "排行榜")
+        case .recent: String(localized: "最近播放")
+        case .shelf(let what): what.title
         case .section(_, let name), .category(_, let name): name
         default: nil
         }
@@ -369,7 +370,7 @@ final class ListPage: Feed {
     override func fetch() async throws -> [Block] {
         let vinyl = Vinyl.shared, key = key
         var blocks: [Block] = []
-        var empty = "这里还没有内容"
+        var empty = String(localized: "这里还没有内容")
         switch route {
         case .charts:
             let lists: [Playlist] = try await vinyl.page(key) { try await ask(MobileCharts) }
@@ -377,8 +378,8 @@ final class ListPage: Feed {
         case .recent:
             guard vinyl.profile != nil else { return [signInFirst] }
             let got: RecentPlays = try await vinyl.page(key) { try await ask(MobileRecent) }
-            blocks = [.grid("", got.lists.map(Item.init)), .grid("艺人", got.artists.map(Item.init))]
-            empty = "还没有播放过内容"
+            blocks = [.grid("", got.lists.map(Item.init)), .grid(String(localized: "全部艺人"), got.artists.map(Item.init))]
+            empty = String(localized: "还没有播放过内容")
         case .shelf(let what):
             guard vinyl.profile != nil else { return [signInFirst] }
             let fresh = again
@@ -391,7 +392,12 @@ final class ListPage: Feed {
             case .podcasts: [.grid("", of("show"))]
             case .artists: [.grid("", lib.artists.map(Item.init))]
             }
-            empty = "这里还没有\(what.rawValue)"
+            empty = switch what {
+            case .playlists: String(localized: "还没有歌单")
+            case .artists: String(localized: "还没有关注艺人")
+            case .albums: String(localized: "还没有收藏专辑")
+            case .podcasts: String(localized: "还没有关注播客")
+            }
         case .section(let uri, _):
             let items: [HomeItem] = try await vinyl.page(key) { try await ask { MobileHomeSection(uri, $0) } }
             blocks = [.grid("", items.compactMap(Item.init))]
@@ -420,7 +426,7 @@ final class Album: Feed {
     private var artSide: NSLayoutConstraint!
     private lazy var head = buildHead()
     private lazy var name = label(item.name, 23, .bold, lines: 3)
-    private let by = label("", 19, .medium, accent, lines: 2), what = label("", 12, .medium, .secondaryLabel), about = label("", 13, .regular, .secondaryLabel, lines: 3)
+    private let by = label("", 19, .medium, accent, lines: 2), what = label("", 12, .medium, .secondaryLabel, lines: 0), about = label("", 13, .regular, .secondaryLabel, lines: 3)
     private var beside = false, placed = false
     private lazy var aside = head.widthAnchor.constraint(equalToConstant: 300)
     private let dock = playButton(54), play = playButton(68)
@@ -458,13 +464,13 @@ final class Album: Feed {
             item.cover = a.avatar
             fill()
             let songs = allSongs ? a.topTracks : Array(a.topTracks.prefix(5))
-            var blocks: [Block] = [.songs("热门歌曲", songs, numbers: true, covers: true, from: item.uri)]
+            var blocks: [Block] = [.songs(String(localized: "热门歌曲"), songs, numbers: true, covers: true, from: item.uri)]
             if a.topTracks.count > 5 { blocks.append(.view(moreSongs)) }
-            blocks += [("热门作品", a.popular), ("专辑", a.albums?.items ?? []), ("单曲和 EP", a.singles?.items ?? []), ("合辑", a.compilations?.items ?? [])]
+            blocks += [(String(localized: "热门作品"), a.popular), (String(localized: "全部专辑"), a.albums?.items ?? []), (String(localized: "单曲和 EP"), a.singles?.items ?? []), (String(localized: "全部合辑"), a.compilations?.items ?? [])]
                 .map { .strip($0.0, $0.1.map { p in Item(uri: p.uri, name: p.name, cover: p.cover, note: p.note) }, nil) }
-            blocks.append(.strip("相似艺人", a.related.map(Item.init), nil))
+            blocks.append(.strip(String(localized: "相似艺人"), a.related.map(Item.init), nil))
             let bio = plain(a.bio)
-            if !bio.isEmpty { blocks.append(.view(stack(.vertical, 10, [label("关于", 22, .bold), label(bio, 14, .regular, .secondaryLabel, lines: 0)]))) }
+            if !bio.isEmpty { blocks.append(.view(stack(.vertical, 10, [label(String(localized: "艺人简介"), 22, .bold), label(bio, 14, .regular, .secondaryLabel, lines: 0)]))) }
             return blocks
         }
         if item.uri == likedURI, Vinyl.shared.profile == nil { fill(); return [signInFirst] }
@@ -473,12 +479,12 @@ final class Album: Feed {
         tracks = p.tracks
         if item.uri != likedURI { item.name = p.name; if !p.cover.isEmpty { item.cover = p.cover } }
         fill()
-        guard !p.tracks.isEmpty else { return [.view(Notice("这里还没有歌曲"))] }
+        guard !p.tracks.isEmpty else { return [.view(Notice(String(localized: "这里还没有歌曲")))] }
         return [.songs("", p.tracks, numbers: item.isAlbum, covers: !item.isAlbum && kind(of: item.uri) != "show", from: item.uri)]
     }
 
     private var moreSongs: UIView {
-        let b = button(.plain(), allSongs ? "收起" : "显示更多")
+        let b = button(.plain(), allSongs ? String(localized: "收起") : String(localized: "显示更多"))
         b.configuration?.baseForegroundColor = accent
         b.configuration?.contentInsets = .init(top: 6, leading: 0, bottom: 6, trailing: 0)
         b.addAction(UIAction { [weak self] _ in self?.allSongs.toggle(); self?.load() }, for: .touchUpInside)
@@ -492,7 +498,7 @@ final class Album: Feed {
             guard let a = try? await Album.artist(by.uri) else { return }
             var seen: Set = [item.uri]
             let others = ((a.albums?.items ?? []) + (a.singles?.items ?? [])).filter { seen.insert($0.uri).inserted }
-            if !others.isEmpty { append(.strip("\(a.name)的更多专辑", others.map { Item(uri: $0.uri, name: $0.name, cover: $0.cover, note: $0.note) }, .item(Item(by)))) }
+            if !others.isEmpty { append(.strip(String(localized: "\(a.name)的更多专辑"), others.map { Item(uri: $0.uri, name: $0.name, cover: $0.cover, note: $0.note) }, .item(Item(by)))) }
         }
     }
 
@@ -507,12 +513,15 @@ final class Album: Feed {
         barTitle.text = item.name
         let k = kind(of: item.uri)
         if let artist {
-            by.text = "艺人"
-            what.text = artist.monthlyListeners > 0 ? "\(artist.monthlyListeners.formatted(.number.notation(.compactName).locale(Locale(identifier: "zh-Hans"))))位月听众" : ""
+            by.text = String(localized: "艺人")
+            let listeners = artist.monthlyListeners
+            let count = listeners.formatted(.number.notation(.compactName).locale(appLocale))
+            what.text = listeners > 0 ? (listeners == 1 ? String(localized: "1 位月听众") : String(localized: "\(count) 位月听众")) : ""
         } else if let got {
-            by.text = item.uri == likedURI ? "收藏" : got.byline
-            let unit = k == "show" ? "集" : "首歌曲"
-            what.text = [["album": "专辑", "show": "播客"][k] ?? "歌单", item.isAlbum && !got.byline.contains(got.note) ? got.note : "", "\(max(got.tracks.count, got.trackCount)) \(unit)"].filter { !$0.isEmpty }.joined(separator: " · ")
+            by.text = item.uri == likedURI ? String(localized: "音乐库") : got.byline
+            let count = max(got.tracks.count, got.trackCount)
+            let total = k == "show" ? String(localized: "\(count) 集") : String(localized: "\(count) 首歌曲")
+            what.text = [["album": String(localized: "专辑"), "show": String(localized: "播客节目")][k] ?? String(localized: "歌单"), item.isAlbum && !got.byline.contains(got.note) ? got.note : "", total].filter { !$0.isEmpty }.joined(separator: " · ")
             about.text = plain(got.about)
         }
         by.isHidden = (by.text ?? "").isEmpty
@@ -534,9 +543,9 @@ final class Album: Feed {
         info.setCustomSpacing(18, after: art)
         info.setCustomSpacing(8, after: what)
         // Icons alone: keep, play, shuffle.
-        keep.accessibilityLabel = "收藏"
+        keep.accessibilityLabel = String(localized: "收藏")
         keep.tap = { [weak self] in self?.toggleKept() }
-        shuffle.accessibilityLabel = "随机播放"
+        shuffle.accessibilityLabel = String(localized: "随机播放")
         shuffle.tap = { Vinyl.shared.toggleShuffle() }
         for b in [play, dock] { b.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside) }
         let buttons = stack(.horizontal, 36, [keep, play, shuffle], align: .center)
@@ -556,7 +565,7 @@ final class Album: Feed {
         if isPlayingThis { return Vinyl.shared.togglePlay() }
         let ready = tracks.indices.filter { !tracks[$0].unplayable }
         guard let first = Vinyl.shared.playback.shuffle ? ready.randomElement() : ready.first else {
-            if !tracks.isEmpty { toast("这里的歌在你的地区都听不了") }
+            if !tracks.isEmpty { toast(String(localized: "这里的歌在你的地区都听不了")) }
             return
         }
         Vinyl.shared.play(tracks, at: first, from: item.uri)
@@ -565,8 +574,8 @@ final class Album: Feed {
     private func toggleKept() {
         Vinyl.shared.signedIn {
             let on = !keep.on, item = item
-            let words = item.isArtist ? ("已关注", "已取消关注") : ("已加入音乐库", "已从音乐库移除")
-            attempt(on ? words.0 : words.1, "没能保存") { try await Vinyl.shared.save(item, on) }
+            let words = item.isArtist ? (String(localized: "已关注"), String(localized: "已取消关注")) : (String(localized: "已加入音乐库"), String(localized: "已从音乐库移除"))
+            attempt(on ? words.0 : words.1, String(localized: "没能保存")) { try await Vinyl.shared.save(item, on) }
         }
     }
 
@@ -574,19 +583,19 @@ final class Album: Feed {
         var actions: [UIMenuElement] = []
         if let got, Vinyl.shared.isMine(got) {
             let uri = item.uri, name = item.name
-            actions.append(UIAction(title: "重命名", image: UIImage(systemName: "pencil")) { [weak self] _ in
-                self?.prompt("重命名歌单", placeholder: "歌单名称", text: name, done: "保存") { new in
-                    attempt("已重命名", "没能重命名") {
+            actions.append(UIAction(title: String(localized: "重命名"), image: UIImage(systemName: "pencil")) { [weak self] _ in
+                self?.prompt(String(localized: "重命名歌单"), placeholder: String(localized: "歌单名称"), text: name, done: String(localized: "保存")) { new in
+                    attempt(String(localized: "已重命名"), String(localized: "没能重命名")) {
                         try await Vinyl.shared.rename(uri, new)
                         self?.load()
                     }
                 }
             })
-            actions.append(UIAction(title: "删除歌单", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
-                let ask = UIAlertController(title: "删除「\(name)」？", message: "歌单会从你的音乐库里移除。", preferredStyle: .alert)
-                ask.addAction(UIAlertAction(title: "取消", style: .cancel))
-                ask.addAction(UIAlertAction(title: "删除", style: .destructive) { _ in
-                    attempt("已删除", "没能删除") {
+            actions.append(UIAction(title: String(localized: "删除歌单"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                let ask = UIAlertController(title: String(localized: "删除「\(name)」？"), message: String(localized: "歌单会从你的音乐库里移除。"), preferredStyle: .alert)
+                ask.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel))
+                ask.addAction(UIAlertAction(title: String(localized: "删除"), style: .destructive) { _ in
+                    attempt(String(localized: "已删除"), String(localized: "没能删除")) {
                         try await Vinyl.shared.delete(uri)
                         self?.leave()
                     }
@@ -596,18 +605,18 @@ final class Album: Feed {
         }
         if artist != nil {
             let item = item
-            actions.append(UIAction(title: "艺人电台", image: UIImage(systemName: "dot.radiowaves.left.and.right")) { _ in
+            actions.append(UIAction(title: String(localized: "艺人电台"), image: UIImage(systemName: "dot.radiowaves.left.and.right")) { _ in
                 Vinyl.shared.signedIn { Vinyl.shared.startRadio(item.uri, item.name) }
             })
         }
         if let link = webLink(item.uri), item.uri != likedURI {
-            actions.append(UIAction(title: "分享", image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+            actions.append(UIAction(title: String(localized: "分享"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
                 guard let self else { return }
                 self.share([link], from: self.navigationController?.navigationBar ?? self.view)
             })
         }
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: actions))
-        more.accessibilityLabel = "更多"
+        more.accessibilityLabel = String(localized: "更多")
         navigationItem.rightBarButtonItem = actions.isEmpty ? nil : more
     }
 
@@ -634,7 +643,7 @@ final class Album: Feed {
         let playing = isPlayingThis && vinyl.isPlaying
         for (button, pt) in [(play, 26.0), (dock, 20.0)] {
             button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))
-            button.accessibilityLabel = playing ? "暂停" : "播放"
+            button.accessibilityLabel = playing ? String(localized: "暂停") : String(localized: "播放")
         }
     }
 

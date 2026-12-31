@@ -58,7 +58,17 @@ func Recent() (string, error) {
 func Detail(uri string) (string, error) { return asJSON(spotify.PlaylistDetail(uri)) }
 
 // Artist returns the artist uri names, spotify.ArtistPage's JSON.
-func Artist(uri string) (string, error) { return asJSON(spotify.ArtistDetail(uri)) }
+func Artist(uri string) (string, error) {
+	a, err := spotify.ArtistDetail(uri)
+	if err == nil {
+		for _, releases := range [][]spotify.Playlist{a.Popular, a.Albums.Items, a.Singles.Items, a.Compilations.Items} {
+			for i := range releases {
+				releases[i].Note = releases[i].DisplayNote()
+			}
+		}
+	}
+	return asJSON(a, err)
+}
 
 // found is what a search finds, of every kind.
 type found struct {

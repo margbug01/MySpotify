@@ -58,7 +58,13 @@ struct Track: Codable, Hashable {
 
     var uri: String { (episode ? "spotify:episode:" : "spotify:track:") + id }
     /// Who a row says it is by: a podcast for an episode.
-    var by: String { episode ? album.name : artists.map(\.name).joined(separator: "、") }
+    var by: String { episode ? album.name : artists.map(\.name).formatted(.list(type: .and).locale(appLocale)) }
+    var releaseDate: String {
+        // Spotify gives a calendar day, so a time zone must not move it to yesterday.
+        guard let day = try? Date(released, strategy: .iso8601.year().month().day()) else { return released }
+        return day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: appLocale, timeZone: .gmt))
+    }
+
     /// Hearts go by the ID asked for, where Spotify plays another of the song.
     var likeID: String { linkedFrom.isEmpty ? id : linkedFrom }
 }
@@ -70,7 +76,8 @@ struct Creator: Codable, Hashable {
 }
 
 let likedURI = "spotify:collection:tracks"
-let likedName = "喜欢的歌曲"
+let likedName = String(localized: "我喜欢的音乐")
+let appLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "zh-Hans")
 
 /// A playlist, an album, a podcast or the liked songs; tracks come with a page's own only.
 struct Playlist: Codable, Hashable {
@@ -89,7 +96,7 @@ struct Playlist: Codable, Hashable {
         case creator = "Creator", artists = "Artists", note = "Note", owner = "Owner", tracks = "Tracks"
     }
     var byline: String {
-        if !artists.isEmpty { return artists.map(\.name).joined(separator: "、") }
+        if !artists.isEmpty { return artists.map(\.name).formatted(.list(type: .and).locale(appLocale)) }
         if let name = creator?.nickname, !name.isEmpty { return name }
         return note
     }
@@ -242,7 +249,7 @@ func kind(of uri: String) -> String {
 
 func clock(_ seconds: Double) -> String {
     let s = Int(max(0, seconds))
-    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    return Duration.seconds(s).formatted(.time(pattern: s >= 3600 ? .hourMinuteSecond : .minuteSecond).locale(appLocale))
 }
 
 /// Spotify's descriptions carry links and entities.

@@ -122,7 +122,7 @@ func solidWhenScrolled(_ item: UINavigationItem) {
 
 final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
     let art = cover("", 32, radius: 7)
-    private let title = label("未在播放", 14, .semibold), artist = label("", 11, .regular, .secondaryLabel)
+    private let title = label(String(localized: "未在播放"), 14, .semibold), artist = label("", 11, .regular, .secondaryLabel)
     private let state = symbol("play.fill", 19)
     private var stateName = "play.fill"
     var open: (() -> Void)?
@@ -135,8 +135,8 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
         let play = Press(state) { Vinyl.shared.togglePlay() }
         let forward = Press(symbol("forward.fill", 17)) { Vinyl.shared.next() }
-        play.accessibilityLabel = "播放"
-        forward.accessibilityLabel = "下一首"
+        play.accessibilityLabel = String(localized: "播放")
+        forward.accessibilityLabel = String(localized: "下一首")
         for button in [play, forward] {
             button.depth = 0.75
             button.isAccessibilityElement = true
@@ -168,7 +168,7 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
 
     @objc private func sync() {
         let p = Vinyl.shared.playback
-        title.text = p.track?.name ?? "未在播放"
+        title.text = p.track?.name ?? String(localized: "未在播放")
         artist.text = p.error.isEmpty ? p.track?.by : p.error
         artist.isHidden = p.track == nil
         art.show(p.track?.album.picUrl ?? "", points: 32)
@@ -176,7 +176,7 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         if name != stateName {
             stateName = name
             swapSymbol(state, name, 19)
-            play?.accessibilityLabel = p.playing ? "暂停" : "播放"
+            play?.accessibilityLabel = p.playing ? String(localized: "暂停") : String(localized: "播放")
         }
         state.alpha = p.playing && p.loading ? 0.4 : 1
     }

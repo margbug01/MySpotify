@@ -133,18 +133,18 @@ private final class SideBar: UICollectionViewController {
     private func fill() {
         let vinyl = Vinyl.shared
         groups = [
-            (nil, [Row(name: "首页", symbol: "house", cover: nil, route: .home), Row(name: "搜索", symbol: "magnifyingglass", cover: nil, route: .search),
-                   Row(name: "排行榜", symbol: "chart.line.uptrend.xyaxis", cover: nil, route: .charts)]),
-            ("资料库", [
-                Row(name: "最近播放", symbol: "clock", cover: nil, route: .recent),
-                Row(name: "专辑", symbol: "square.stack", cover: nil, route: .shelf(.albums)),
-                Row(name: "艺人", symbol: "music.mic", cover: nil, route: .shelf(.artists)),
-                Row(name: "播客", symbol: "antenna.radiowaves.left.and.right", cover: nil, route: .shelf(.podcasts)),
+            (nil, [Row(name: String(localized: "首页"), symbol: "house", cover: nil, route: .home), Row(name: String(localized: "搜索"), symbol: "magnifyingglass", cover: nil, route: .search),
+                   Row(name: String(localized: "排行榜"), symbol: "chart.line.uptrend.xyaxis", cover: nil, route: .charts)]),
+            (String(localized: "音乐库"), [
+                Row(name: String(localized: "最近播放"), symbol: "clock", cover: nil, route: .recent),
+                Row(name: String(localized: "全部专辑"), symbol: "square.stack", cover: nil, route: .shelf(.albums)),
+                Row(name: String(localized: "全部艺人"), symbol: "music.mic", cover: nil, route: .shelf(.artists)),
+                Row(name: String(localized: "播客"), symbol: "antenna.radiowaves.left.and.right", cover: nil, route: .shelf(.podcasts)),
             ]),
         ]
         guard vinyl.profile != nil else { return }
         let lists = (vinyl.library?.lists ?? []).filter { kind(of: $0.uri) == "playlist" }.map(Item.init)
-        groups.append(("歌单", ([.liked] + lists).map { Row(name: $0.name, symbol: nil, cover: $0.cover, route: .item($0)) } + [Row(name: "新建歌单", symbol: "plus", cover: nil, route: nil)]))
+        groups.append((String(localized: "全部歌单"), ([.liked] + lists).map { Row(name: $0.name, symbol: nil, cover: $0.cover, route: .item($0)) } + [Row(name: String(localized: "新建歌单"), symbol: "plus", cover: nil, route: nil)]))
     }
 
     @objc private func changed() {
@@ -156,14 +156,17 @@ private final class SideBar: UICollectionViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        cell = .init { cell, _, row in
+        cell = .init { [weak self] cell, _, row in
             var c = cell.defaultContentConfiguration()
             c.text = row.name
+            c.textProperties.numberOfLines = 0
             c.image = row.symbol.flatMap { UIImage(systemName: $0) } ?? row.cover.flatMap { $0 == likedURI ? likedArt($0) : Covers.shared.ready($0, 84) }
             if let url = row.cover, url != likedURI, c.image == nil {
                 c.image = SideBar.blank
-                Covers.shared.load(url, 84) { [weak cell] image in
-                    guard let image, let cell, var now = cell.contentConfiguration as? UIListContentConfiguration, now.text == row.name else { return }
+                Covers.shared.load(url, 84) { [weak self, weak cell] image in
+                    guard let image, let cell, let self, let at = collectionView.indexPath(for: cell),
+                          groups[at.section].rows[at.item].cover == url,
+                          var now = cell.contentConfiguration as? UIListContentConfiguration else { return }
                     now.image = image
                     cell.contentConfiguration = now
                 }
