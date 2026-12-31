@@ -75,7 +75,6 @@ data class VinylColors(
     val glassFill: Color,
     val glassStroke: Color,
     val glassPillActive: Color,
-    val chromeButtonFill: Color,
     val error: Color,
 )
 
@@ -95,11 +94,10 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         accent = accent.dark,
         onAccent = accent.on,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
-        glassFill = Color(0xBA1C1C1E),
-        glassStroke = Color(0x38FFFFFF),
-        glassPillActive = Color(0x2BFFFFFF),
-        chromeButtonFill = Color(0xD9242426),
-        error = Color(0xFFFF6961),
+        glassFill = Color(0x992A2A2E),
+        glassStroke = Color(0x66FFFFFF),
+        glassPillActive = Color(0x1CFFFFFF),
+                error = Color(0xFFFF6961),
     )
 } else {
     VinylColors(
@@ -115,20 +113,27 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         accent = accent.light,
         onAccent = accent.on,
         accentOnDarkBackdrop = accent.onDarkBackdrop,
-        glassFill = Color(0xCCF7F7FA),
-        glassStroke = Color(0xD8FFFFFF),
+        glassFill = Color(0x8CFAFAFC),
+        glassStroke = Color(0xF2FFFFFF),
         glassPillActive = Color(0x14000000),
-        chromeButtonFill = Color(0xF2FFFFFF),
-        error = Color(0xFFD93025),
+                error = Color(0xFFD93025),
     )
 }
+
+// deepColors are for what stands on a cover's own dark colours, in light mode
+// too: the small text is brighter than on black, the glass clearer.
+fun deepColors(accent: AccentOption): VinylColors = vinylColorsFor(dark = true, accent).copy(
+    textSecondary = Color(0xC2FFFFFF),
+    textTertiary = Color(0x80FFFFFF),
+    divider = Color(0x24FFFFFF),
+    glassFill = Color(0x66303038),
+)
 
 object VinylDimens {
     val SleeveRadius = 6.dp
     val HeroSleeveRadius = 8.dp
     val CardRadius = 14.dp
-    val MiniPlayerRadius = 24.dp
-    val TabBarRadius = 34.dp
+    val MiniPlayerRadius = 28.dp
     val ScreenHorizontal = 20.dp
     val FloatingDockHeight = 154.dp
 }

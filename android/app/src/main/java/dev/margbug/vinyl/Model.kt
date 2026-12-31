@@ -36,6 +36,7 @@ data class Track(
     val video: Boolean = false,
     val linkedFrom: String? = null,
     val released: String? = null,
+    val discNumber: Int = 0,
 ) {
     val uri get() = (if (episode) "spotify:episode:" else "spotify:track:") + id
     val releaseDate get() = released?.takeIf { it.isNotBlank() }?.let {
@@ -63,6 +64,7 @@ data class Playlist(
     @SerialName("Note") val note: String = "",
     @SerialName("Owner") val owner: String = "",
     @SerialName("Tracks") val tracks: List<Track> = emptyList(),
+    @SerialName("Year") val year: Int = 0,
 ) {
     val kind get() = uri.split(":").getOrNull(1).orEmpty()
     val byline

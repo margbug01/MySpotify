@@ -41,7 +41,6 @@
     <string name="collection">收藏</string>
     <string name="compilations">合輯</string>
     <string name="daily">每日推薦</string>
-    <string name="daily_date">%1$s · 每日推薦</string>
     <string name="daily_hint">根據你的喜好每日更新</string>
     <string name="delete">刪除</string>
     <string name="delete_confirm">確定要從音樂庫刪除「%1$s」嗎？</string>
@@ -96,9 +95,7 @@
     <string name="pause">暫停</string>
     <string name="pink">緋紅粉</string>
     <string name="play">播放</string>
-    <string name="play_all">全部播放</string>
     <string name="play_next">下一首播放</string>
-    <string name="play_now">立即播放</string>
     <string name="playback">播放設定</string>
     <string name="playing_track">正在播放 %1$s</string>
     <string name="playlist">播放清單</string>
@@ -167,8 +164,12 @@
     <string name="verified">認證藝人</string>
     <string name="view_album">查看專輯</string>
     <string name="view_artist">查看藝人：%1$s</string>
-    <string name="view_playlist">查看播放清單</string>
     <string name="view_podcast">查看 Podcast</string>
+    <string name="disc_number">光碟 %1$d</string>
+    <string name="good_morning">早安</string>
+    <string name="good_afternoon">午安</string>
+    <string name="good_evening">晚安</string>
+    <string name="share">分享</string>
     <plurals name="song_total">
         <item quantity="other">%1$,d 首歌曲</item>
     </plurals>

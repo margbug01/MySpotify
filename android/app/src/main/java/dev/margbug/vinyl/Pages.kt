@@ -1,5 +1,23 @@
 package dev.margbug.vinyl
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Pause
+import android.content.Context
+import android.content.Intent
+import coil3.request.ImageRequest
+import java.time.LocalTime
 import dev.margbug.vinyl.Settings.resources
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
@@ -9,17 +27,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.shadow
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.AnimatedVisibility
 import android.text.Html
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -59,7 +67,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -148,17 +155,20 @@ fun HomePage() {
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState)
 
+    // By the clock here, read again as the app comes back: what Spotify said
+    // may be hours old.
+    val title = resources.getString(remember(appVisible) { greeting(LocalTime.now().hour) })
+
     if (Vinyl.restoring) {
         Box(Modifier.fillMaxSize().background(vc.background)) {
             Column {
-                LargeTitleRow(resources.getString(R.string.home), 0f)
+                LargeTitleRow(title, 0f)
                 Loaded(key, Remote.Loading) {}
             }
         }
         return
     }
     val home = remote(key) { json.decodeFromString<Home>(io { Mobile.homeFacet(facet) }) }
-    val title = (home as? Remote.Ok)?.value?.greeting?.ifEmpty { null } ?: resources.getString(R.string.home)
     val open = { item: HomeItem ->
         when {
             item.list != null -> app.open(pageOf(item.list.uri))
@@ -213,8 +223,7 @@ fun HomePage() {
                                     val selected = facet == id
                                     Box(
                                         Modifier
-                                            .clip(CircleShape)
-                                            .background(if (selected) vc.accent else vc.surface)
+                                            .glass(CircleShape, if (selected) vc.accent else null)
                                             .clickable { facet = if (selected && id.isNotEmpty()) "" else id }
                                             .padding(horizontal = 15.dp, vertical = 7.dp),
                                     ) {
@@ -242,8 +251,8 @@ fun HomePage() {
                             item(key = "daily-card") { DailyMixCard(heroUri, fallbackTitle = heroFallbackTitle, modifier = Modifier.widthIn(max = 720.dp)) }
                         }
 
-                        if (facet.isEmpty() && h.shortcuts.isNotEmpty()) {
-                            h.shortcuts.chunked(across).forEachIndexed { i, pair ->
+                        if (facet.isEmpty()) {
+                            homeShortcuts(h, if (across == 4) 8 else 6, except = heroUri).chunked(across).forEachIndexed { i, pair ->
                                 item(key = "shortcut:$i") {
                                     Row(
                                         Modifier.padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 4.dp),
@@ -296,6 +305,18 @@ fun HomePage() {
         StatusBarFill(Modifier.align(Alignment.TopCenter))
     }
 }
+
+// greeting is what to say at an hour of the day.
+fun greeting(hour: Int) = when (hour) {
+    in 5..11 -> R.string.good_morning
+    in 12..17 -> R.string.good_afternoon
+    else -> R.string.good_evening
+}
+
+// homeShortcuts are the home feed's first most, without the list the card over
+// them already shows.
+fun homeShortcuts(h: Home, most: Int, except: String = "") =
+    h.shortcuts.filter { except.isEmpty() || it.list?.uri != except }.take(most)
 
 @Composable
 private fun ShortcutTile(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
@@ -416,15 +437,12 @@ private fun SearchPillField(
     onClear: () -> Unit,
 ) {
     val vc = LocalVinylColors.current
-    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 6.dp)
             .heightIn(min = 46.dp)
-            .clip(shape)
-            .background(vc.surface)
-            .border(0.5.dp, vc.hairline, shape)
+            .glass(CircleShape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -657,11 +675,12 @@ fun LibraryCategoryPage(kind: LibraryKind) {
     var refreshing by remember { mutableStateOf(false) }
     if (lib !is Remote.Loading && refreshing) refreshing = false
 
+    val backdrop = rememberBackdrop()
     Box(Modifier.fillMaxSize().background(vc.background)) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { refreshing = true; Pages.drop(key) },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().recordedIn(backdrop).background(vc.background),
         ) {
             Loaded(key, lib) { l ->
                 val lists = shelved(l).filter {
@@ -719,6 +738,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
             collapseFraction = collapse,
             onBack = { app.back() },
             modifier = Modifier.align(Alignment.TopCenter),
+            backdrop = backdrop,
         )
     }
 }
@@ -768,192 +788,213 @@ fun ListRow(title: String, subtitle: String, image: String, round: Boolean = fal
 
 fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
 
-// TracksPage is a playlist, an album, a podcast or the liked songs (Plan C Vinyl Craft).
+// TracksPage is a playlist, an album, a podcast or the liked songs, on the
+// deep colours of its own cover from top to bottom, in light mode too.
 @Composable
 fun TracksPage(uri: String) {
+    val accent = ThemePrefs.accent
+    val deep = remember(accent) { deepColors(accent) }
+    CompositionLocalProvider(LocalVinylColors provides deep) { DeepTracksPage(uri) }
+}
+
+@Composable
+private fun DeepTracksPage(uri: String) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val key = "tracks:$uri"
     val r = remote(key) { json.decodeFromString<Playlist>(io { Mobile.detail(uri) }) }
     val p = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
-    val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
+    // The cover shrinks away under the bar first; the page's colour comes in
+    // there after it, and the name once the one below the cover has gone.
+    val veil = rememberCollapseFraction(listState, thresholdDp = 166.dp, from = 126.dp)
+    val named = rememberCollapseFraction(listState, thresholdDp = 262.dp, from = 236.dp)
+    val headerGone = rememberHeaderGone(listState, below = HeaderFoot)
     val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
-    val pageTitle = if (uri == LIKED) resources.getString(R.string.liked_songs) else p?.name.orEmpty()
     val beside = isTwoPane()
     val headerWidth = 340.dp
-    val desk = LocalShell.current != Shell.Phone
+    val phone = LocalShell.current == Shell.Phone
+    val backdrop = rememberBackdrop()
 
-    Box(Modifier.fillMaxSize().background(vc.background)) {
-        Loaded(key, r) { list ->
-            val album = list.kind == "album"
-            val playable = list.tracks.filter { !it.unplayable }
-            val palette = rememberArtworkColors(list.cover)
+    val art = if (uri == LIKED) likedColors(phone, vc.accent) else rememberArtworkColors(p?.cover.orEmpty())
+    val top by animateColorAsState(art.top, tween(400), label = "top")
+    val mid by animateColorAsState(art.mid, tween(400), label = "mid")
+    val bottom by animateColorAsState(art.bottom, tween(400), label = "bottom")
 
-            val songs: LazyListScope.() -> Unit = {
-                if (list.tracks.isEmpty()) {
-                    item(key = "empty") {
-                        Text(resources.getString(R.string.empty), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
-                    }
-                }
-                itemsIndexed(list.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-                    TrackRow(
-                        t = t,
-                        number = i + 1,
-                        showCover = !album,
-                        showDivider = i < list.tracks.lastIndex,
-                        playlist = if (mine) uri else null,
-                    ) { app.play(list.tracks, i) }
-                }
-            }
-            val room = LocalDockHeight.current + 24.dp
-            if (beside) {
-                Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.width(headerWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
-                        ListHeader(list, uri, playable.isNotEmpty(), palette)
-                    }
-                    // Its own place: the header is not in this list, so the
-                    // other layout's scroll position means nothing here.
-                    LazyColumn(
-                        state = rememberLazyListState(),
-                        modifier = Modifier.weight(1f).statusBarsPadding(),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = room),
-                        content = songs,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = room),
-                ) {
-                    item(key = "header") { ListHeader(list, uri, playable.isNotEmpty(), palette) }
-                    songs()
-                }
-            }
-        }
-
-        val barBottom = (if (desk) 0 else WindowInsets.statusBars.getTop(LocalDensity.current)) + with(LocalDensity.current) { 70.dp.toPx() }
-        val gone by remember(listState, barBottom) {
-            derivedStateOf {
-                val header = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf false
-                header.index > 0 || header.offset + header.size < barBottom
-            }
-        }
-        val playable = p?.tracks?.indexOfFirst { !it.unplayable } ?: -1
-        AnimatedVisibility(
-            visible = !beside && gone && playable >= 0,
-            enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.4f) + fadeIn(tween(150)),
-            exit = scaleOut(tween(150), targetScale = 0.4f) + fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 16.dp),
+    // On a tablet the page is a sheet between the bars, which keep their own colours.
+    Box(Modifier.fillMaxSize().then(if (phone) Modifier else Modifier.clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)))) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .recordedIn(backdrop)
+                .drawBehind { drawRect(Brush.verticalGradient(0f to top, 0.45f to mid, 1f to bottom)) },
         ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .press(depth = 0.88f) {
-                        val list = p ?: return@press
-                        if (Vinyl.profile == null) app.signingIn = true else Vinyl.play(list.tracks, playable, shuffle = false)
+            Loaded(key, r) { list ->
+                val album = list.takeIf { it.kind == "album" }
+                val parts = remember(list) { discs(list.tracks) }
+                val songs: LazyListScope.() -> Unit = {
+                    if (list.tracks.isEmpty()) {
+                        item(key = "empty") {
+                            Text(resources.getString(R.string.empty), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                        }
                     }
-                    .shadow(8.dp, CircleShape)
-                    .background(vc.accent, CircleShape)
-                    .semantics { contentDescription = resources.getString(R.string.play_all) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = vc.onAccent, modifier = Modifier.size(32.dp))
+                    parts.forEach { disc ->
+                        if (disc.number > 0) {
+                            item(key = "disc:${disc.first}") {
+                                Text(
+                                    resources.getString(R.string.disc_number, disc.number),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = vc.textSecondary,
+                                    modifier = Modifier.padding(start = VinylDimens.ScreenHorizontal, top = if (disc.first == 0) 2.dp else 20.dp, bottom = 6.dp).semantics { heading() },
+                                )
+                            }
+                        }
+                        itemsIndexed(disc.tracks, key = { i, t -> "${disc.first + i}:${t.id}" }) { i, t ->
+                            TrackRow(
+                                t = t,
+                                number = i + 1,
+                                showCover = album == null,
+                                showDivider = i < disc.tracks.lastIndex,
+                                playlist = if (mine) uri else null,
+                                album = album,
+                            ) { app.play(list.tracks, disc.first + i, from = uri) }
+                        }
+                    }
+                }
+                val room = LocalDockHeight.current + 24.dp
+                if (beside) {
+                    Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.width(headerWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
+                            ListHeader(list, uri, mine) { 0f }
+                        }
+                        // Its own place: the header is not in this list, so the
+                        // other layout's scroll position means nothing here.
+                        LazyColumn(
+                            state = rememberLazyListState(),
+                            modifier = Modifier.weight(1f).statusBarsPadding(),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = room),
+                            content = songs,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = room),
+                    ) {
+                        item(key = "header") {
+                            ListHeader(list, uri, mine) { if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat() }
+                        }
+                        songs()
+                    }
+                }
             }
         }
 
         FloatingPageTopBar(
-            title = pageTitle,
+            title = if (uri == LIKED) resources.getString(R.string.liked_songs) else p?.name.orEmpty(),
             // Side by side, the name is there to read all along.
-            collapseFraction = if (beside) 0f else collapse,
+            collapseFraction = if (beside) 0f else veil,
+            titleFraction = if (beside) 0f else named,
             onBack = { app.back() },
             modifier = if (beside) Modifier.align(Alignment.TopStart).width(headerWidth) else Modifier.align(Alignment.TopCenter),
+            backdrop = backdrop,
+            veil = top,
             actions = {
-                val list = p
-                val savable = list != null && uri != LIKED && Vinyl.profile != null && list.owner != Vinyl.profile?.userId
-                if (mine && list != null) {
-                    CircleChromeButton(icon = Icons.Rounded.Edit, description = resources.getString(R.string.rename_playlist),
-                        onClick = { app.edit = PlaylistEdit.Rename(list) })
-                    CircleChromeButton(icon = Icons.Rounded.DeleteOutline, description = resources.getString(R.string.delete_playlist),
-                        onClick = { app.edit = PlaylistEdit.Delete(list) })
-                } else if (savable) {
-                    val on = uri in Vinyl.saved
-                    CircleChromeButton(
-                        icon = if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        description = if (on) resources.getString(R.string.remove_library) else resources.getString(R.string.add_library),
-                        tint = if (on) vc.accent else vc.textPrimary,
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    Vinyl.save(uri, !on)
-                                    Toast.makeText(context, if (on) resources.getString(R.string.removed_library) else resources.getString(R.string.added_library), Toast.LENGTH_SHORT).show()
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                    )
+                val list = p ?: return@FloatingPageTopBar
+                BarPlay(!beside && headerGone && list.tracks.any { !it.unplayable }, Vinyl.isPlaying(uri, list.tracks), Color.White, Color.Black) {
+                    app.playOrPause(uri, list.tracks)
                 }
+                MoreButton(buildList {
+                    if (mine) {
+                        add(MoreAction(Icons.Rounded.Edit, resources.getString(R.string.rename_playlist)) { app.edit = PlaylistEdit.Rename(list) })
+                        add(MoreAction(Icons.Rounded.DeleteOutline, resources.getString(R.string.delete_playlist)) { app.edit = PlaylistEdit.Delete(list) })
+                    }
+                    if (uri != LIKED) add(shareAction(context, uri))
+                })
             },
         )
     }
 }
 
+// The liked songs have no cover to take colours from: the heart's own ground.
 @Composable
-private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: ArtworkColors) {
+private fun likedColors(phone: Boolean, accent: Color) = remember(phone, accent) {
+    val c = if (phone) accent else Color(0xFF450AF5)
+    buildArtworkColors(c, c)
+}
+
+private fun shareAction(context: Context, uri: String) = MoreAction(Icons.Rounded.Share, resources.getString(R.string.share)) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/${uriKind(uri)}/${uri.substringAfterLast(':')}")
+    context.startActivity(Intent.createChooser(send, null))
+}
+
+private val HeaderFoot = 14.dp
+
+// ListHeader is the cover, what it is, and the buttons. scrolled is how far it
+// has gone up, in pixels.
+@Composable
+private fun ListHeader(list: Playlist, uri: String, mine: Boolean, scrolled: () -> Float) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    val washTop = if (vc.dark) palette.top.copy(alpha = 0.44f) else palette.glow.copy(alpha = 0.11f)
-    val hasActions = uri != LIKED && Vinyl.profile != null
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val playable = list.tracks.any { !it.unplayable }
+    val shape = RoundedCornerShape(10.dp)
 
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(washTop, vc.background)))
             .statusBarsPadding()
-            .padding(top = if (LocalShell.current == Shell.Phone || hasActions) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
+            .padding(top = 58.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = HeaderFoot),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (uri == LIKED && LocalShell.current != Shell.Phone) {
-            LikedArt(Modifier.size(236.dp), 88.dp)
-        } else if (uri == LIKED) {
-            Box(
-                Modifier
-                    .size(236.dp)
-                    .clip(RoundedCornerShape(VinylDimens.HeroSleeveRadius))
-                    .background(vc.accent)
-                    .border(0.5.dp, vc.hairline, RoundedCornerShape(VinylDimens.HeroSleeveRadius)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(88.dp)) }
-        } else {
-            Cover(
-                url = list.cover,
-                size = 240.dp,
-                shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
-                elevation = 28.dp,
-                shadowColor = if (vc.dark) Color.Black else palette.top.copy(alpha = 0.50f),
-            )
+        // Pushed up, the cover shrinks towards its foot and fades, rather than
+        // being cut off by the bar.
+        Box(
+            Modifier.graphicsLayer {
+                val s = (1f - scrolled() / size.height).coerceIn(0.3f, 1f)
+                scaleX = s
+                scaleY = s
+                translationY = size.height / 2 * (1f - s)
+                alpha = ((s - 0.38f) / 0.35f).coerceIn(0f, 1f)
+            },
+        ) {
+            if (uri == LIKED && LocalShell.current != Shell.Phone) {
+                LikedArt(Modifier.size(204.dp), 76.dp)
+            } else if (uri == LIKED) {
+                Box(
+                    Modifier.size(204.dp).shadow(24.dp, shape).background(vc.accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(76.dp)) }
+            } else {
+                Cover(url = list.cover, size = 204.dp, shape = shape, elevation = 24.dp)
+            }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             if (uri == LIKED) resources.getString(R.string.liked_songs) else list.name,
-            fontSize = 23.sp,
+            fontSize = 22.sp,
+            lineHeight = 27.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.4).sp,
+            letterSpacing = (-0.3).sp,
             color = vc.textPrimary,
             textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
         )
         if (list.byline.isNotEmpty()) {
             Spacer(Modifier.height(3.dp))
             val primaryArtist = list.artists.firstOrNull { it.id.isNotEmpty() }
             Text(
                 list.byline,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = vc.accent,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = vc.textPrimary.copy(alpha = 0.92f),
                 textAlign = TextAlign.Center,
                 modifier = if (primaryArtist != null) {
                     Modifier.clickable { app.open(Page.Artist(artistUri(primaryArtist.id))) }
@@ -966,54 +1007,70 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
             list.kind == "show" -> resources.getString(R.string.podcast)
             else -> resources.getString(R.string.playlist)
         }
-        val meta = listOf(kindLabel, if (list.tracks.isNotEmpty()) resources.getQuantityString(R.plurals.song_total, list.tracks.size, list.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · ")
-        Spacer(Modifier.height(4.dp))
-        Text(meta, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = vc.textSecondary)
+        val meta = listOf(
+            if (list.year > 0) list.year.toString() else "",
+            kindLabel,
+            if (list.tracks.isNotEmpty()) resources.getQuantityString(R.plurals.song_total, list.tracks.size, list.tracks.size) else "",
+        ).filter { it.isNotEmpty() }.joinToString(" · ")
+        Spacer(Modifier.height(3.dp))
+        Text(meta, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = vc.textSecondary)
 
         val description = remember(list.description) { plain(list.description) }
         if (description.isNotEmpty()) {
             Text(
                 description,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 color = vc.textSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
 
-        Spacer(Modifier.height(18.dp))
-        // Side-by-side Play & Shuffle capsule buttons (Plan C: solid accent Play + warm tonal Shuffle)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CapsuleActionButton(
-                label = resources.getString(R.string.play),
-                icon = Icons.Rounded.PlayArrow,
-                container = if (playable) vc.accent else vc.surface,
-                content = if (playable) vc.onAccent else vc.textTertiary,
-                enabled = playable,
-                onClick = {
-                    val first = list.tracks.indexOfFirst { !it.unplayable }
-                    if (first >= 0) {
-                        if (Vinyl.profile == null) app.signingIn = true else Vinyl.play(list.tracks, first, shuffle = false)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (playable) {
+                val shuffled = Vinyl.playback.shuffle && Vinyl.isOn(uri, list.tracks)
+                GlassDisc(Icons.Rounded.Shuffle, resources.getString(R.string.shuffle), if (shuffled) vc.accent else vc.textPrimary) {
+                    app.shuffle(list.tracks, from = uri)
+                }
+                val playing = Vinyl.isPlaying(uri, list.tracks)
+                Row(
+                    Modifier
+                        .size(156.dp, 44.dp)
+                        .press(depth = 0.96f) { app.playOrPause(uri, list.tracks) }
+                        .background(Color.White, CircleShape),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(resources.getString(if (playing) R.string.pause else R.string.play), color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            if (uri != LIKED && !mine) {
+                val on = uri in Vinyl.saved
+                GlassDisc(
+                    if (on) Icons.Rounded.Check else Icons.Rounded.Add,
+                    resources.getString(if (on) R.string.remove_library else R.string.add_library),
+                    if (on) vc.accent else vc.textPrimary,
+                ) {
+                    if (Vinyl.profile == null) {
+                        app.signingIn = true
+                        return@GlassDisc
                     }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            CapsuleActionButton(
-                label = resources.getString(R.string.shuffle),
-                icon = Icons.Rounded.Shuffle,
-                container = vc.surface,
-                content = if (playable) vc.accent else vc.textTertiary,
-                enabled = playable,
-                onClick = {
-                    val ok = list.tracks.indices.filter { !list.tracks[it].unplayable }
-                    if (ok.isNotEmpty()) {
-                        if (Vinyl.profile == null) app.signingIn = true else Vinyl.play(list.tracks, ok.random(), shuffle = true)
+                    scope.launch {
+                        try {
+                            Vinyl.save(uri, !on)
+                            Toast.makeText(context, if (on) resources.getString(R.string.removed_library) else resources.getString(R.string.added_library), Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
+                        }
                     }
-                },
-                modifier = Modifier.weight(1f),
-            )
+                }
+            }
         }
     }
 }
@@ -1051,163 +1108,247 @@ fun CapsuleActionButton(
     }
 }
 
+private val PictureHeight = 300.dp
+
 @Composable
 fun ArtistPage(uri: String) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
+    val context = LocalContext.current
     val key = "artist:$uri"
     val r = remote(key) { json.decodeFromString<ArtistPage>(io { Mobile.artist(uri) }) }
+    val artist = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
-    val collapse = rememberCollapseFraction(listState, thresholdDp = 220.dp)
-    val artistName = (r as? Remote.Ok)?.value?.name.orEmpty()
+    val foot = PictureHeight - barHeight()
+    val collapse = rememberCollapseFraction(listState, thresholdDp = foot - 16.dp, from = foot - 56.dp)
+    val headerGone = rememberHeaderGone(listState)
+    val backdrop = rememberBackdrop()
+    val accent = ThemePrefs.accent
+    val overPicture = artist != null && collapse < 0.5f
+    LaunchedEffect(overPicture) { app.overPicture = overPicture }
+    val radio = rememberRadio(uri, artist?.name.orEmpty())
 
-    Box(Modifier.fillMaxSize().background(vc.background)) {
-        Loaded(key, r) { a ->
-            var more by rememberSaveable { mutableStateOf(false) }
-            val top = if (more) a.topTracks else a.topTracks.take(5)
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
-            ) {
-                item(key = "header") { ArtistHeader(a) }
-                if (a.topTracks.isNotEmpty()) item(key = "popular") { SectionTitle(resources.getString(R.string.popular)) }
-                itemsIndexed(top, key = { i, t -> "top$i:${t.id}" }) { i, t ->
-                    TrackRow(t, number = i + 1, showDivider = i < top.lastIndex) { app.play(a.topTracks, i) }
-                }
-                if (a.topTracks.size > 5) {
-                    item(key = "more") {
-                        TextButton(onClick = { more = !more }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                            Text(if (more) resources.getString(R.string.collapse) else resources.getString(R.string.show_more), color = vc.accent, fontWeight = FontWeight.SemiBold)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().recordedIn(backdrop).background(vc.background)) {
+            Loaded(key, r) { a ->
+                var more by rememberSaveable { mutableStateOf(false) }
+                val top = if (more) a.topTracks else a.topTracks.take(5)
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
+                ) {
+                    item(key = "header") {
+                        Column {
+                            ArtistPicture(a)
+                            ArtistButtons(a, radio)
                         }
                     }
-                }
-                cards(resources.getString(R.string.albums), a.albums.items) { app.open(pageOf(it.uri)) }
-                cards(resources.getString(R.string.singles), a.singles.items) { app.open(pageOf(it.uri)) }
-                cards(resources.getString(R.string.compilations), a.compilations.items) { app.open(pageOf(it.uri)) }
-                cards(resources.getString(R.string.featured), a.popular) { app.open(pageOf(it.uri)) }
-                artistCards(resources.getString(R.string.related), a.related) { app.open(Page.Artist(it.uri)) }
-                val bio = plain(a.bio)
-                if (bio.isNotEmpty()) {
-                    item(key = "bio-title") { SectionTitle(resources.getString(R.string.artist_about)) }
-                    item(key = "bio") {
-                        Text(
-                            bio,
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            color = vc.textSecondary,
-                            modifier = Modifier.padding(horizontal = VinylDimens.ScreenHorizontal),
-                        )
+                    if (a.topTracks.isNotEmpty()) item(key = "popular") { SectionTitle(resources.getString(R.string.popular), above = 12.dp, below = 6.dp) }
+                    itemsIndexed(top, key = { i, t -> "top$i:${t.id}" }) { i, t ->
+                        TrackRow(t, number = i + 1, showDivider = i < top.lastIndex) { app.play(a.topTracks, i, from = a.uri) }
+                    }
+                    if (a.topTracks.size > 5) {
+                        item(key = "more") {
+                            TextButton(onClick = { more = !more }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text(if (more) resources.getString(R.string.collapse) else resources.getString(R.string.show_more), color = vc.accent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    cards(resources.getString(R.string.albums), a.albums.items) { app.open(pageOf(it.uri)) }
+                    cards(resources.getString(R.string.singles), a.singles.items) { app.open(pageOf(it.uri)) }
+                    cards(resources.getString(R.string.compilations), a.compilations.items) { app.open(pageOf(it.uri)) }
+                    cards(resources.getString(R.string.featured), a.popular) { app.open(pageOf(it.uri)) }
+                    artistCards(resources.getString(R.string.related), a.related) { app.open(Page.Artist(it.uri)) }
+                    val bio = plain(a.bio)
+                    if (bio.isNotEmpty()) {
+                        item(key = "bio-title") { SectionTitle(resources.getString(R.string.artist_about)) }
+                        item(key = "bio") {
+                            Text(
+                                bio,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                color = vc.textSecondary,
+                                modifier = Modifier.padding(horizontal = VinylDimens.ScreenHorizontal),
+                            )
+                        }
                     }
                 }
             }
         }
-        FloatingPageTopBar(
-            title = artistName,
-            collapseFraction = collapse,
-            onBack = { app.back() },
-            modifier = Modifier.align(Alignment.TopCenter),
+        CompositionLocalProvider(LocalVinylColors provides if (overPicture) remember(accent) { deepColors(accent) } else vc) {
+            FloatingPageTopBar(
+                title = artist?.name.orEmpty(),
+                collapseFraction = collapse,
+                titleFraction = ((collapse - 0.5f) * 2f).coerceAtLeast(0f),
+                onBack = { app.back() },
+                modifier = Modifier.align(Alignment.TopCenter),
+                backdrop = backdrop,
+                veil = vc.background,
+                actions = {
+                    val a = artist ?: return@FloatingPageTopBar
+                    BarPlay(headerGone && a.topTracks.any { !it.unplayable }, Vinyl.isPlaying(a.uri, a.topTracks), vc.accent, vc.onAccent) {
+                        app.playOrPause(a.uri, a.topTracks)
+                    }
+                    MoreButton(listOf(
+                        MoreAction(Icons.Rounded.Radio, resources.getString(R.string.radio), radio.start),
+                        shareAction(context, a.uri),
+                    ))
+                },
+            )
+        }
+    }
+}
+
+// ArtistPicture is the top of an artist's page, up behind the clock: their
+// wide picture with the name on its foot, or their own, out of focus behind
+// itself.
+@Composable
+private fun ArtistPicture(a: ArtistPage) {
+    val wide = a.banner.isNotEmpty()
+    Box(Modifier.fillMaxWidth().height(PictureHeight).clipToBounds().background(ArtworkColors.FallbackDark.mid)) {
+        if (wide) {
+            AsyncImage(a.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else if (a.avatar.isNotEmpty()) {
+            // So small a picture is soft on its own where nothing can blur it.
+            AsyncImage(
+                ImageRequest.Builder(LocalContext.current).data(a.avatar).size(32).build(),
+                null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }.blur(32.dp, BlurredEdgeTreatment.Unbounded),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        }
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent, endY = 130.dp.toPx()))
+                drawRect(Brush.verticalGradient(0.35f to Color.Transparent, 0.68f to Color.Black.copy(alpha = 0.40f), 1f to Color.Black.copy(alpha = 0.78f)))
+            },
         )
+        val shade = Shadow(Color.Black.copy(alpha = 0.35f), blurRadius = 12f)
+        Column(
+            Modifier.align(if (wide) Alignment.BottomStart else Alignment.BottomCenter).padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 14.dp),
+            horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally,
+        ) {
+            if (!wide && a.avatar.isNotEmpty()) {
+                Cover(a.avatar, 128.dp, CircleShape, elevation = 16.dp)
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    a.name,
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold, shadow = shade),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                )
+                if (a.verified) {
+                    Icon(Icons.Rounded.Verified, resources.getString(R.string.verified), tint = Color(0xFF4CB3FF), modifier = Modifier.padding(start = 8.dp).size(24.dp))
+                }
+            }
+            if (a.monthlyListeners > 0) {
+                Text(
+                    resources.getQuantityString(R.plurals.listeners, a.monthlyListeners.toInt(), a.monthlyListeners),
+                    style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, shadow = shade),
+                    color = Color.White.copy(alpha = 0.88f),
+                )
+            }
+        }
+    }
+}
+
+// Radio is an artist's radio, which takes a while to start.
+private class ArtistRadio(val starting: Boolean, val start: () -> Unit)
+
+@Composable
+private fun rememberRadio(uri: String, name: String): ArtistRadio {
+    val app = LocalApp.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var starting by remember { mutableStateOf(false) }
+    return ArtistRadio(starting) {
+        when {
+            starting -> {}
+            Vinyl.profile == null -> app.signingIn = true
+            else -> {
+                starting = true
+                scope.launch {
+                    try {
+                        Vinyl.startRadio(uri, name)
+                    } catch (e: Exception) {
+                        Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
+                    }
+                    starting = false
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun ArtistHeader(a: ArtistPage) {
+private fun ArtistButtons(a: ArtistPage, radio: ArtistRadio) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var followed by remember(a.uri) { mutableStateOf(a.followed) }
-    var radio by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxWidth()) {
-        if (a.banner.isNotEmpty()) {
-            val banner = Modifier.fillMaxWidth()
-            Box(if (LocalContentWidth.current >= 600) banner.height(320.dp) else banner.aspectRatio(16f / 10f)) {
-                AsyncImage(a.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to vc.background))
-                )
-            }
-        } else {
-            Box(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(top = 64.dp, bottom = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Cover(a.avatar, 176.dp, CircleShape, elevation = 24.dp, shadowColor = Color.Black.copy(alpha = 0.45f))
+    Row(
+        Modifier.fillMaxWidth().padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .height(38.dp)
+                .press(depth = 0.94f) {
+                    if (Vinyl.profile == null) {
+                        app.signingIn = true
+                        return@press
+                    }
+                    val want = !followed
+                    followed = want
+                    scope.launch {
+                        try {
+                            Vinyl.save(a.uri, want)
+                        } catch (e: Exception) {
+                            followed = !want
+                            Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                .glass(CircleShape)
+                .padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                resources.getString(if (followed) R.string.following else R.string.follow),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (followed) vc.accent else vc.textPrimary,
+                maxLines = 1,
+            )
+        }
+        val playable = a.topTracks.any { !it.unplayable }
+        if (playable) {
+            val shuffled = Vinyl.playback.shuffle && Vinyl.isOn(a.uri, a.topTracks)
+            GlassDisc(Icons.Rounded.Shuffle, resources.getString(R.string.shuffle), if (shuffled) vc.accent else vc.textPrimary, size = 38.dp) {
+                app.shuffle(a.topTracks, from = a.uri)
             }
         }
-        Column(Modifier.padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a.name, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary, modifier = Modifier.weight(1f, fill = false))
-                if (a.verified) {
-                    Icon(Icons.Rounded.Verified, resources.getString(R.string.verified), tint = Color(0xFF3A8BFF), modifier = Modifier.padding(start = 8.dp).size(24.dp))
-                }
-            }
-            if (a.monthlyListeners > 0) {
-                Spacer(Modifier.height(3.dp))
-                Text(resources.getQuantityString(R.plurals.listeners, a.monthlyListeners.toInt(), a.monthlyListeners), fontSize = 13.sp, color = vc.textSecondary)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val first = a.topTracks.indexOfFirst { !it.unplayable }
-                if (first >= 0) {
-                    CapsuleActionButton(
-                        label = resources.getString(R.string.play),
-                        icon = Icons.Rounded.PlayArrow,
-                        container = vc.accent,
-                        content = vc.onAccent,
-                        onClick = { app.play(a.topTracks, first) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (Vinyl.profile != null) {
-                    CapsuleActionButton(
-                        label = if (followed) resources.getString(R.string.following) else resources.getString(R.string.follow),
-                        icon = null,
-                        container = if (followed) vc.accent.copy(alpha = 0.14f) else vc.surface,
-                        content = if (followed) vc.accent else vc.textPrimary,
-                        onClick = {
-                            val want = !followed
-                            followed = want
-                            scope.launch {
-                                try {
-                                    Vinyl.save(a.uri, want)
-                                } catch (e: Exception) {
-                                    followed = !want
-                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                CapsuleActionButton(
-                    label = resources.getString(R.string.radio),
-                    icon = Icons.Rounded.Radio,
-                    container = vc.surface,
-                    content = vc.accent,
-                    enabled = !radio,
-                    loading = radio,
-                    onClick = {
-                        if (Vinyl.profile == null) {
-                            app.signingIn = true
-                            return@CapsuleActionButton
-                        }
-                        radio = true
-                        scope.launch {
-                            try {
-                                Vinyl.startRadio(a.uri, a.name)
-                            } catch (e: Exception) {
-                                Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
-                            }
-                            radio = false
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+        GlassDisc(Icons.Rounded.Radio, resources.getString(R.string.radio), vc.textPrimary, size = 38.dp, loading = radio.starting, onClick = radio.start)
+        Spacer(Modifier.weight(1f))
+        if (playable) {
+            val playing = Vinyl.isPlaying(a.uri, a.topTracks)
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .press(depth = 0.88f) { app.playOrPause(a.uri, a.topTracks) }
+                    .background(vc.accent, CircleShape)
+                    .semantics { contentDescription = resources.getString(if (playing) R.string.pause else R.string.play) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = vc.onAccent, modifier = Modifier.size(32.dp))
             }
         }
     }

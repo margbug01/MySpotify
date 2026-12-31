@@ -1,10 +1,14 @@
 package dev.margbug.vinyl
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.rounded.Pause
 import dev.margbug.vinyl.Settings.resources
-import androidx.compose.foundation.layout.FlowRow
-import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -36,25 +39,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import dev.margbug.vinyl.mobile.Mobile
 import kotlinx.serialization.builtins.ListSerializer
-import android.icu.text.DateFormat
-import java.util.Date
 
 // Spotify's personalized Made For You hub (Daily Mix 1–6, Discover Weekly, Release Radar, Daylist).
 const val MADE_FOR_YOU_URI = "spotify:page:0JQ5DAt0tbjZptfcdMSKl3"
@@ -93,22 +89,21 @@ fun dailyArtists(tracks: List<Track>): List<String> = tracks.asSequence()
 
 // DailyMixCard leads the Home screen with the listener's Spotify Daily Mix
 // (or falls back to the top personalized Made For You playlist such as daylist
-// on newer accounts that don't have a Daily Mix yet).
+// on newer accounts that don't have a Daily Mix yet), in its cover's colour:
+// faint on a light page, deep on a dark one.
 @Composable
 fun DailyMixCard(dailyUri: String, fallbackTitle: String? = null, modifier: Modifier = Modifier) {
     val app = LocalApp.current
+    val vc = LocalVinylColors.current
     val key = "tracks:$dailyUri"
     val detail = remote(key) { json.decodeFromString<Playlist>(io { Mobile.detail(dailyUri) }) }
     val pl = (detail as? Remote.Ok)?.value
     val tracks = pl?.tracks.orEmpty()
-    val first = tracks.indexOfFirst { !it.unplayable }
-    val coverUrl = tracks.firstOrNull()?.album?.picUrl?.ifEmpty { null } ?: pl?.cover.orEmpty()
+    val coverUrl = pl?.cover?.ifEmpty { null } ?: tracks.firstOrNull()?.album?.picUrl.orEmpty()
     val palette = rememberArtworkColors(coverUrl)
-    val todayLabel = remember(Settings.locale) {
-        val date = DateFormat.getInstanceForSkeleton("MMMd", Settings.locale).format(Date())
-        resources.getString(R.string.daily_date, date)
-    }
-    val heading = if (fallbackTitle == null) resources.getString(R.string.daily) else pl?.name?.ifEmpty { null } ?: fallbackTitle
+    val from by animateColorAsState(if (vc.dark) palette.top else palette.glow.copy(alpha = 0.17f), tween(400), label = "from")
+    val to by animateColorAsState(if (vc.dark) palette.mid else palette.glow.copy(alpha = 0.09f), tween(400), label = "to")
+    val heading = pl?.name?.ifEmpty { null } ?: fallbackTitle ?: resources.getString(R.string.daily)
     val subtitle = remember(tracks, pl, Settings.locale) {
         val head = dailyArtists(tracks).joinToString(artistSeparator)
         when {
@@ -117,101 +112,36 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String? = null, modifier: Modi
             else -> resources.getQuantityString(R.plurals.daily_artists, tracks.size, tracks.size, head)
         }
     }
-    val shape = RoundedCornerShape(18.dp)
 
-    Box(
+    Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 6.dp)
+            .heightIn(min = 100.dp)
             .press(depth = 0.97f) { app.open(Page.Tracks(dailyUri)) }
-            .shadow(14.dp, shape, ambientColor = palette.top.copy(alpha = 0.45f), spotColor = palette.top.copy(alpha = 0.45f))
-            .clip(shape)
-            .background(palette.bottom)
+            .clip(RoundedCornerShape(20.dp))
+            .drawBehind { drawRect(Brush.linearGradient(listOf(from, to))) }
+            .glass(RoundedCornerShape(20.dp), Color.Transparent)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        if (coverUrl.isNotEmpty() && Build.VERSION.SDK_INT >= 31) {
-            val context = LocalContext.current
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(coverUrl).size(200).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }
-                    .blur(48.dp, BlurredEdgeTreatment.Unbounded),
-            )
+        Cover(url = coverUrl, size = 72.dp, shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius))
+        Column(Modifier.weight(1f)) {
+            Text(heading, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, color = vc.textPrimary.copy(alpha = if (vc.dark) 0.78f else 0.64f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        val playing = Vinyl.isPlaying(dailyUri, tracks)
         Box(
             Modifier
-                .matchParentSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to palette.bottom.copy(alpha = 0.88f),
-                        0.6f to palette.mid.copy(alpha = 0.72f),
-                        1f to palette.top.copy(alpha = 0.56f),
-                    )
-                )
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .size(44.dp)
+                .press(depth = 0.88f) { app.playOrPause(dailyUri, tracks) }
+                .background(vc.accent, CircleShape)
+                .semantics { contentDescription = resources.getString(if (playing) R.string.pause else R.string.play) },
+            contentAlignment = Alignment.Center,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    todayLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.78f),
-                    letterSpacing = 0.3.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    heading,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp,
-                    color = Color.White,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    subtitle,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = Color.White.copy(alpha = 0.82f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(14.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(LocalVinylColors.current.accent)
-                            .clickable(enabled = first >= 0) { app.play(tracks, first) }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = LocalVinylColors.current.onAccent, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(resources.getString(R.string.play_now), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = LocalVinylColors.current.onAccent)
-                    }
-                    Text(
-                        resources.getString(R.string.view_playlist),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.78f),
-                    )
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Cover(
-                url = coverUrl,
-                size = if (LocalContentWidth.current < 380) 72.dp else 110.dp,
-                shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
-                elevation = 16.dp,
-                shadowColor = Color.Black,
-            )
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = vc.onAccent, modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -344,11 +274,12 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
         if (page?.color.isNullOrEmpty()) null else parseHexColor(page!!.color)
     }
 
+    val backdrop = rememberBackdrop()
     Box(Modifier.fillMaxSize().background(vc.background)) {
         Loaded(key, r) { cat ->
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().recordedIn(backdrop).background(vc.background),
                 contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "cat-hero") {
@@ -420,6 +351,7 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
             collapseFraction = collapse,
             onBack = { app.back() },
             modifier = Modifier.align(Alignment.TopCenter),
+            backdrop = backdrop,
         )
     }
 }
@@ -444,11 +376,12 @@ fun HomeSectionPage(uri: String, facet: String) {
         }
     }
 
+    val backdrop = rememberBackdrop()
     Box(Modifier.fillMaxSize().background(vc.background)) {
         Loaded(key, r) { itemsList ->
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().recordedIn(backdrop).background(vc.background),
                 contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "sec-header") {
@@ -487,6 +420,7 @@ fun HomeSectionPage(uri: String, facet: String) {
             collapseFraction = collapse,
             onBack = { app.back() },
             modifier = Modifier.align(Alignment.TopCenter),
+            backdrop = backdrop,
         )
     }
 }

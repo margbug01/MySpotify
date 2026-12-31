@@ -41,7 +41,6 @@
     <string name="collection">Colección</string>
     <string name="compilations">Recopilatorios</string>
     <string name="daily">Selección diaria</string>
-    <string name="daily_date">%1$s · Selección diaria</string>
     <string name="daily_hint">Cada día según tus gustos</string>
     <string name="delete">Eliminar</string>
     <string name="delete_confirm">¿Eliminar «%1$s» de tu biblioteca?</string>
@@ -96,9 +95,7 @@
     <string name="pause">Pausar</string>
     <string name="pink">Rosa</string>
     <string name="play">Reproducir</string>
-    <string name="play_all">Reproducir todo</string>
     <string name="play_next">Reproducir a continuación</string>
-    <string name="play_now">Reproducir</string>
     <string name="playback">Reproducción</string>
     <string name="playing_track">Reproduciendo %1$s</string>
     <string name="playlist">Lista</string>
@@ -167,8 +164,12 @@
     <string name="verified">Artista verificado</string>
     <string name="view_album">Ver álbum</string>
     <string name="view_artist">Ver artista: %1$s</string>
-    <string name="view_playlist">Ver lista</string>
     <string name="view_podcast">Ver pódcast</string>
+    <string name="disc_number">Disco %1$d</string>
+    <string name="good_morning">Buenos días</string>
+    <string name="good_afternoon">Buenas tardes</string>
+    <string name="good_evening">Buenas noches</string>
+    <string name="share">Compartir</string>
     <plurals name="song_total">
         <item quantity="one">%1$,d canción</item>
         <item quantity="other">%1$,d canciones</item>

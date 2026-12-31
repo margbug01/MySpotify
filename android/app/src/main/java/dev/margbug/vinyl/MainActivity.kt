@@ -21,7 +21,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.LayoutDirection
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    protected val state = AppState()
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 VinylTheme(dark = systemDark) {
                     Updates.Installer()
                     App(
+                        state,
                         onSystemBarLightIcons = { forceDarkBars ->
                             val style = if (forceDarkBars || systemDark) {
                                 SystemBarStyle.dark(Color.TRANSPARENT)

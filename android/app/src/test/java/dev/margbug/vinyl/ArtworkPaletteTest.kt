@@ -1,13 +1,14 @@
 package dev.margbug.vinyl
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtworkPaletteTest {
-    // Bright yellow, white-border, light-paper, neon, B&W, and pure saturated
-    // covers must all yield Now Playing backdrop stops that keep white text
-    // above WCAG AA (4.5:1) so controls never wash out.
+    // White text, and the smaller text that is white let through a little, reads on the page of
+    // any cover: bright yellow, neon, light paper, plain black or white.
     @Test
     fun backdropStopsKeepWhiteTextLegibleAcrossExtremeCovers() {
         val cases = listOf(
@@ -20,14 +21,31 @@ class ArtworkPaletteTest {
             "solid vivid green" to Color(0xFF20C950),
             "crimson typography" to Color(0xFFC81E24),
         )
+        val small = deepColors(AccentOption.Green).textSecondary.alpha
         for ((name, raw) in cases) {
             val colors = buildArtworkColors(raw, raw)
-            val topContrast = contrastRatio(Color.White, colors.top)
-            val midContrast = contrastRatio(Color.White, colors.mid)
-            val bottomContrast = contrastRatio(Color.White, colors.bottom)
-            assertTrue("$name top contrast was $topContrast", topContrast >= 4.5f)
-            assertTrue("$name mid contrast was $midContrast", midContrast >= 6.0f)
-            assertTrue("$name bottom contrast was $bottomContrast", bottomContrast >= 9.0f)
+            for (ground in listOf(colors.top, colors.mid, colors.bottom)) {
+                val white = contrastRatio(Color.White, ground)
+                assertTrue("$name: white was $white", white >= 4.8f)
+                val dim = Color(
+                    ground.red + (1 - ground.red) * small,
+                    ground.green + (1 - ground.green) * small,
+                    ground.blue + (1 - ground.blue) * small,
+                )
+                assertTrue("$name: small text was ${contrastRatio(dim, ground)}", contrastRatio(dim, ground) >= 4.5f)
+            }
         }
+    }
+
+    // A black sleeve with a thin rainbow across it stays grey: the Palette library, which leaves
+    // black pixels out of its count, made the page the rainbow's colour.
+    @Test
+    fun aSpeckOfColourDoesNotColourThePage() {
+        val pixels = IntArray(1600) { Color.Black.toArgb() }
+        for (i in 0 until 50) pixels[i] = Color.Red.toArgb()
+        assertEquals(ArtworkColors.FallbackDark, artworkColorsOf(pixels))
+        for (i in 0 until 400) pixels[i] = Color.Red.toArgb()
+        val red = artworkColorsOf(pixels).top
+        assertTrue("$red", red.red > red.green * 2 && red.red > red.blue * 2)
     }
 }

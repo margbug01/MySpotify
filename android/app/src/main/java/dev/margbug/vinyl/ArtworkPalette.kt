@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.palette.graphics.Palette
+import androidx.core.graphics.scale
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -23,22 +23,18 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-// ArtworkColors holds cover-extracted atmospheric colors that always keep
-// white foreground text and controls legible on Now Playing.
-data class ArtworkColors(
-    val top: Color,
-    val mid: Color,
-    val bottom: Color,
-    val glow: Color,
-    val onSurface: Color = Color.White,
-) {
+// ArtworkColors are the colours a page takes from a cover: top, mid and bottom
+// run down it, deep enough for white text; glow is the cover's own colour, to
+// be laid thinly over a light page.
+data class ArtworkColors(val top: Color, val mid: Color, val bottom: Color, val glow: Color) {
     companion object {
+        // What stands before a cover is in, and for one without a colour of
+        // its own: black, white, grey.
         val FallbackDark = ArtworkColors(
-            top = Color(0xFF2B2825),
-            mid = Color(0xFF1C1A18),
-            bottom = Color(0xFF100F0E),
-            glow = Color(0xFF423D38),
-            onSurface = Color.White,
+            top = hslToColor(220f, 0.06f, 0.27f),
+            mid = hslToColor(220f, 0.06f, 0.19f),
+            bottom = hslToColor(220f, 0.06f, 0.10f),
+            glow = hslToColor(220f, 0.06f, 0.42f),
         )
     }
 }
@@ -46,7 +42,7 @@ data class ArtworkColors(
 private val paletteCache = LruCache<String, ArtworkColors>(48)
 
 // rememberArtworkColors loads a cover image off the main thread, extracts its
-// Palette swatches once per URL, and returns ArtworkColors with contrast safety.
+// colours once per URL, and returns ArtworkColors with contrast safety.
 @Composable
 fun rememberArtworkColors(url: String): ArtworkColors {
     val context = LocalContext.current
@@ -149,68 +145,57 @@ fun clampForBackdrop(
     return candidate
 }
 
-// extractArtworkColors pulls atmospheric swatches from the interior of a cover
-// (ignoring outer 12% borders so Polaroid/white-framed sleeves still pick real
-// artwork hues) and enforces contrast guarantees for readability.
+// extractArtworkColors takes the colours of the cover's inside: a white or
+// black frame round a sleeve is not its colour.
 fun extractArtworkColors(bitmap: Bitmap): ArtworkColors {
-    val w = bitmap.width
-    val h = bitmap.height
-    val insetX = (w * 0.12f).toInt().coerceAtMost(w / 4)
-    val insetY = (h * 0.12f).toInt().coerceAtMost(h / 4)
-    val palette = Palette.from(bitmap)
-        .maximumColorCount(16)
-        .apply {
-            if (w - insetX * 2 > 8 && h - insetY * 2 > 8) {
-                setRegion(insetX, insetY, w - insetX, h - insetY)
-            }
-        }
-        .generate()
-
-    val swatches = listOfNotNull(
-        palette.vibrantSwatch,
-        palette.darkVibrantSwatch,
-        palette.mutedSwatch,
-        palette.darkMutedSwatch,
-        palette.lightVibrantSwatch,
-        palette.dominantSwatch,
-    )
-    val primaryRaw = swatches.firstOrNull { sw ->
-        val hsl = rgbToHsl(Color(sw.rgb))
-        hsl[1] >= 0.14f && hsl[2] in 0.10f..0.88f
-    }?.let { Color(it.rgb) }
-        ?: swatches.firstOrNull()?.let { Color(it.rgb) }
-        ?: return ArtworkColors.FallbackDark
-
-    val secondaryRaw = swatches
-        .map { Color(it.rgb) }
-        .firstOrNull { candidate ->
-            val h1 = rgbToHsl(primaryRaw)[0]
-            val h2 = rgbToHsl(candidate)[0]
-            val diff = abs(h1 - h2).let { min(it, 360f - it) }
-            diff > 24f && rgbToHsl(candidate)[1] >= 0.14f
-        }
-        ?: palette.darkMutedSwatch?.let { Color(it.rgb) }
-        ?: primaryRaw
-
-    return buildArtworkColors(primaryRaw, secondaryRaw)
+    val n = 40
+    val insetX = (bitmap.width * 0.12f).toInt()
+    val insetY = (bitmap.height * 0.12f).toInt()
+    val inside = Bitmap.createBitmap(bitmap, insetX, insetY, bitmap.width - insetX * 2, bitmap.height - insetY * 2)
+    val pixels = IntArray(n * n)
+    inside.scale(n, n).getPixels(pixels, 0, n, 0, 0, n, n)
+    return artworkColorsOf(pixels)
 }
 
-// buildArtworkColors maps extracted swatches into contrast-safe backdrop stops.
-// Separated from Bitmap/Palette so JVM unit tests verify contrast guarantees directly.
-fun buildArtworkColors(primaryRaw: Color, secondaryRaw: Color): ArtworkColors {
-    val hsl = rgbToHsl(primaryRaw)
-    if (hsl[1] < 0.08f) {
-        val tintHue = 220f
-        val top = hslToColor(tintHue, 0.05f, 0.24f)
-        val mid = hslToColor(tintHue, 0.05f, 0.15f)
-        val bottom = hslToColor(tintHue, 0.05f, 0.09f)
-        val glow = hslToColor(tintHue, 0.07f, 0.33f)
-        return ArtworkColors(top = top, mid = mid, bottom = bottom, glow = glow, onSurface = Color.White)
+// artworkColorsOf sorts the pixels into hues of 20 degrees and takes the
+// strongest, and a second well away from it for the foot of the page. A speck
+// of colour on a black and white sleeve does not make its page that colour.
+internal fun artworkColorsOf(pixels: IntArray): ArtworkColors {
+    class Hue(var weight: Float = 0f, var count: Int = 0, var r: Float = 0f, var g: Float = 0f, var b: Float = 0f) {
+        val color get() = Color(r / weight, g / weight, b / weight)
     }
+    val hues = List(18) { Hue() }
+    for (pixel in pixels) {
+        val c = Color(pixel)
+        val (h, s, l) = rgbToHsl(c)
+        if (s < 0.14f || l !in 0.10f..0.88f) continue
+        val weight = max(c.red, max(c.green, c.blue)) - min(c.red, min(c.green, c.blue))
+        hues[(h / 20f).toInt().coerceIn(0, 17)].apply {
+            this.weight += weight
+            count++
+            r += c.red * weight
+            g += c.green * weight
+            b += c.blue * weight
+        }
+    }
+    val ranked = hues.filter { it.count > pixels.size / 25 }.sortedByDescending { it.weight }
+    val main = ranked.firstOrNull() ?: return ArtworkColors.FallbackDark
+    val hue = rgbToHsl(main.color)[0]
+    val other = ranked.drop(1).firstOrNull {
+        val away = abs(rgbToHsl(it.color)[0] - hue)
+        it.weight > main.weight / 4 && min(away, 360f - away) > 24f
+    } ?: main
+    return buildArtworkColors(main.color, other.color)
+}
 
-    val top = clampForBackdrop(primaryRaw, targetMaxLightness = 0.32f, targetMinLightness = 0.18f, maxSaturation = 0.68f, minContrastAgainstWhite = 4.8f)
-    val mid = clampForBackdrop(secondaryRaw, targetMaxLightness = 0.22f, targetMinLightness = 0.11f, maxSaturation = 0.60f, minContrastAgainstWhite = 6.5f)
-    val bottom = clampForBackdrop(secondaryRaw, targetMaxLightness = 0.12f, targetMinLightness = 0.06f, maxSaturation = 0.50f, minContrastAgainstWhite = 10.0f)
-    val glow = clampForBackdrop(primaryRaw, targetMaxLightness = 0.42f, targetMinLightness = 0.26f, maxSaturation = 0.78f, minContrastAgainstWhite = 3.5f)
-    return ArtworkColors(top = top, mid = mid, bottom = bottom, glow = glow, onSurface = Color.White)
+// buildArtworkColors makes the stops a page runs down, each dark enough for
+// white text, the smaller text at 76% of it too.
+fun buildArtworkColors(primaryRaw: Color, secondaryRaw: Color): ArtworkColors {
+    if (rgbToHsl(primaryRaw)[1] < 0.08f) return ArtworkColors.FallbackDark
+    return ArtworkColors(
+        top = clampForBackdrop(primaryRaw, targetMaxLightness = 0.34f, targetMinLightness = 0.20f, maxSaturation = 0.70f, minContrastAgainstWhite = 7f),
+        mid = clampForBackdrop(primaryRaw, targetMaxLightness = 0.21f, targetMinLightness = 0.12f, maxSaturation = 0.62f, minContrastAgainstWhite = 10f),
+        bottom = clampForBackdrop(secondaryRaw, targetMaxLightness = 0.11f, targetMinLightness = 0.07f, maxSaturation = 0.50f, minContrastAgainstWhite = 14f),
+        glow = clampForBackdrop(primaryRaw, targetMaxLightness = 0.55f, targetMinLightness = 0.38f, maxSaturation = 1f, minContrastAgainstWhite = 1f),
+    )
 }
