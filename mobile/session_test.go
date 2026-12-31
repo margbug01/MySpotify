@@ -3,10 +3,12 @@ package mobile
 import (
 	"bytes"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/i18n"
 
+	"vinyl/internal/connect"
 	"vinyl/internal/l10n"
 	"vinyl/internal/lyrics"
 	"vinyl/internal/player"
@@ -32,6 +34,43 @@ func TestLanguage(t *testing.T) {
 func TestMain(m *testing.M) {
 	player.SetLyricsFetcherForTest(func(spotify.Track) []lyrics.Line { return nil })
 	os.Exit(m.Run())
+}
+
+// A widget tap controls the named speaker only while that speaker is active.
+func TestWidgetControlsActiveSpeaker(t *testing.T) {
+	dir = t.TempDir()
+	setMe("listener")
+	defer SignOut()
+	s := &connect.State{Client: &spotify.Connect{ID: "phone"}, Observer: true, Receiver: true, Jobs: make(chan func() error, 4)}
+	s.Cluster.Active = "speaker"
+	old, command := phone.controller, connect.Command
+	defer func() {
+		loop.do(func() { phone.current, phone.controller = nil, old })
+		connect.Command = command
+	}()
+	loop.do(func() {
+		pl = player.New(loop.post)
+		pl.MirrorConnect(spotify.Track{ID: "song", Duration: 180000}, 0, true)
+		phone.current = s
+		phone.controller = connect.Controller{Current: &phone.current, Player: pl}
+	})
+	var sent []string
+	connect.Command = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
+		sent = append(sent, target+"/"+action)
+		return nil
+	}
+	WidgetCommand("old speaker", "skip_next")
+	WidgetCommand("speaker", "toggle")
+	WidgetCommand("speaker", "skip_prev")
+	WidgetCommand("speaker", "skip_next")
+	for len(s.Jobs) > 0 {
+		if err := (<-s.Jobs)(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(sent, []string{"speaker/pause", "speaker/skip_prev", "speaker/skip_next"}) {
+		t.Errorf("sent %v", sent)
+	}
 }
 
 // A stopped mirror still holds the other device's queue until the next local cue.
@@ -81,6 +120,9 @@ func TestSessionPicksUpAndGoesWithTheListener(t *testing.T) {
 
 	start()
 	RestoreSession()
+	// A tap for a speaker before Connect reconnects must leave this queue paused.
+	WidgetCommand("speaker", "skip_next")
+	WidgetCommand("speaker", "toggle")
 	loop.do(func() {
 		if cur := pl.Current(); cur == nil || cur.ID != "1" || len(pl.Queue()) != 2 || pl.Playing() {
 			t.Errorf("back with %v of %d, playing %v", cur, len(pl.Queue()), pl.Playing())

@@ -88,6 +88,8 @@
     <string name="no_lyrics">Lyrics aren’t available for this song</string>
     <string name="no_results">No results for “%1$s”</string>
     <string name="no_transcript">No transcript for this episode</string>
+    <string name="widget_description">Skip, pause or like a song from your home screen</string>
+    <string name="widget_empty">Open MySpotify to play a song</string>
     <string name="now_playing">Now Playing</string>
     <string name="offline">No internet connection</string>
     <string name="open_player">Open Now Playing</string>

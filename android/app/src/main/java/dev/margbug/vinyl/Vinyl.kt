@@ -90,6 +90,7 @@ object Vinyl : Host {
         Mobile.start(app.filesDir.path, app.cacheDir.path, this)
         ConnectVolume.start(app, main)
         installArtwork(app)
+        PlayerWidget.observe(app)
         Mobile.setCDNDirect(Settings.cdnDirect)
         Mobile.setHighQuality(Settings.highQuality)
         Mobile.setCache(Settings.cacheMb.toLong())
@@ -130,6 +131,7 @@ object Vinyl : Host {
                 }
             }
             restoring = false
+            changed()
         }
     }
 
@@ -190,20 +192,25 @@ object Vinyl : Host {
             e.userMessage()
             return
         }
-        if (user == profile?.userId) liked = ids
+        if (user == profile?.userId) {
+            liked = ids
+            changed()
+        }
     }
 
     // like hearts t, or not, at once on the screen: Spotify's answer puts
     // it back if it failed.
-    fun like(t: Track, on: Boolean) {
+    fun like(t: Track, on: Boolean): kotlinx.coroutines.Job {
         val id = t.likeId
         liked = if (on) liked + id else liked - id
-        scope.launch {
+        changed()
+        return scope.launch {
             try {
                 io { Mobile.like(id, on) }
                 Pages.drop("tracks:spotify:collection:tracks")
             } catch (e: Exception) {
                 liked = if (on) liked - id else liked + id
+                changed()
                 Toast.makeText(app, e.userMessage(), Toast.LENGTH_SHORT).show()
             }
         }

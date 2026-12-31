@@ -30,6 +30,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".PlayerWidget" android:exported="false" android:label="@string/now_playing">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/player_widget" />
+        </receiver>
         <receiver android:name=".UpdateResult" android:exported="false" />
         <service
             android:name=".PlaybackService"

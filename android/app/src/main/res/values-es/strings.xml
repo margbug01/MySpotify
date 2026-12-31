@@ -88,6 +88,8 @@
     <string name="no_lyrics">La letra de esta canción no está disponible</string>
     <string name="no_results">Sin resultados para «%1$s»</string>
     <string name="no_transcript">Este episodio no tiene transcripción</string>
+    <string name="widget_description">Cambia de canción, pausa o marca tus favoritas desde la pantalla de inicio</string>
+    <string name="widget_empty">Abre MySpotify para reproducir una canción</string>
     <string name="now_playing">Reproduciendo</string>
     <string name="offline">Sin conexión a internet</string>
     <string name="open_player">Abrir Reproduciendo</string>

@@ -88,6 +88,8 @@
     <string name="no_lyrics">Testo non disponibile per questo brano</string>
     <string name="no_results">Nessun risultato per “%1$s”</string>
     <string name="no_transcript">Trascrizione non disponibile per questo episodio</string>
+    <string name="widget_description">Cambia brano, metti in pausa o aggiungi ai preferiti dalla schermata Home</string>
+    <string name="widget_empty">Apri MySpotify per ascoltare un brano</string>
     <string name="now_playing">In riproduzione</string>
     <string name="offline">Nessuna connessione Internet</string>
     <string name="open_player">Apri In riproduzione</string>

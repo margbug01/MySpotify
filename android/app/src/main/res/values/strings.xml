@@ -88,6 +88,8 @@
     <string name="no_lyrics">这首歌暂时没有歌词</string>
     <string name="no_results">没有找到「%1$s」</string>
     <string name="no_transcript">这期节目暂时没有字幕</string>
+    <string name="widget_description">在桌面切歌、暂停或收藏正在播放的歌曲</string>
+    <string name="widget_empty">打开 MySpotify，播放一首歌</string>
     <string name="now_playing">正在播放</string>
     <string name="offline">没有网络连接</string>
     <string name="open_player">打开正在播放</string>

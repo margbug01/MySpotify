@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content" android:layout_height="44dp" android:gravity="center">
+    <ImageView android:id="@+id/widget_prev" style="@style/WidgetButton" android:src="@drawable/widget_prev" />
+    <ImageView android:id="@+id/widget_play" style="@style/WidgetButton" android:padding="2dp" />
+    <ImageView android:id="@+id/widget_next" style="@style/WidgetButton" android:src="@drawable/widget_next" />
+    <ImageView android:id="@+id/widget_like" style="@style/WidgetButton" />
+</LinearLayout>
