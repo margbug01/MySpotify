@@ -11,19 +11,6 @@ import (
 
 var setLocale = mygo.App.SetLocale
 
-// preferredLanguages is swapped in tests so the system fallback is stable.
-var preferredLanguages = mygo.App.PreferredLanguages
-
-// effectiveLanguage returns the tag to apply for a language choice: the
-// choice itself, or Spanish when following a system language the app does
-// not ship, instead of MyGo's fallback to the source language.
-func effectiveLanguage(tag string) string {
-	if tag == "" && !l10n.Supported(preferredLanguages()) {
-		return "es"
-	}
-	return tag
-}
-
 var languageOptions = []struct {
 	tag   string
 	label string
@@ -53,7 +40,7 @@ func (a *app) chooseLanguage(tag string) {
 	}
 	a.settings.Language = tag
 	a.settings.save()
-	setLocale(effectiveLanguage(tag))
+	setLocale(tag)
 }
 
 // languageChanged rebuilds native menus and refreshes Spotify's headings.

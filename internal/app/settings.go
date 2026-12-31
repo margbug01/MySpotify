@@ -14,7 +14,7 @@ import (
 // data directory.
 type settings struct {
 	history.CLISettings
-	// Language is empty to follow the system, or zh-Hans / zh-Hant / en / it / ja.
+	// Language is empty to follow the system, or zh-Hans / zh-Hant / en / es / it / ja.
 	Language string `json:"language,omitempty"`
 	// Notch shows the quick player around the notch: the listener turns
 	// it on.

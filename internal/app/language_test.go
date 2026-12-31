@@ -34,11 +34,9 @@ func testLanguage(t *testing.T, tag string) {
 func TestLanguageSelection(t *testing.T) {
 	testLanguage(t, "zh-Hans")
 	old := setLocale
-	oldPreferred := preferredLanguages
-	defer func() { setLocale = old; preferredLanguages = oldPreferred }()
+	defer func() { setLocale = old }()
 	var tags []string
 	setLocale = func(tag string) { tags = append(tags, tag); t.Setenv("MYGO_LOCALE", tag) }
-	preferredLanguages = func() []string { return []string{"fr-FR"} }
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
@@ -89,15 +87,14 @@ func TestLanguageSelection(t *testing.T) {
 	if saved := readSaved(); saved.Language != "es" || saved.Volume != 0.37 {
 		t.Fatalf("saved language %q, volume %v", saved.Language, saved.Volume)
 	}
-	// Following an unsupported system language (fr-FR) shows Spanish.
 	selectLanguage("Idioma de la interfaz", "")
-	if a.settings.Language != "" || len(tags) != 3 || tags[2] != "es" {
+	if a.settings.Language != "" || len(tags) != 3 || tags[2] != "" {
 		t.Fatalf("system choice %q, applied %v", a.settings.Language, tags)
 	}
 	if saved := readSaved(); saved.Language != "" {
 		t.Fatalf("saved system language %q, want empty", saved.Language)
 	}
-	selectLanguage("Idioma de la interfaz", "繁體中文")
+	selectLanguage("界面语言", "繁體中文")
 	if a.settings.Language != "zh-Hant" || len(tags) != 4 || tags[3] != "zh-Hant" {
 		t.Fatalf("traditional choice %q, applied %v", a.settings.Language, tags)
 	}

@@ -143,27 +143,6 @@ func TestSpanishMyGoOverrides(t *testing.T) {
 	}
 }
 
-// Supported recognizes the languages the app ships, including regional Spanish.
-func TestSupported(t *testing.T) {
-	for _, tc := range []struct {
-		langs []string
-		want  bool
-	}{
-		{[]string{"es-ES"}, true},
-		{[]string{"es-MX"}, true},
-		{[]string{"es-419"}, true},
-		{[]string{"en-GB"}, true},
-		{[]string{"zh-TW"}, true},
-		{[]string{"fr-FR", "es-ES"}, true},
-		{[]string{"fr-FR"}, false},
-		{nil, false},
-	} {
-		if got := Supported(tc.langs); got != tc.want {
-			t.Errorf("Supported(%v) = %v, want %v", tc.langs, got, tc.want)
-		}
-	}
-}
-
 // Traditional Chinese locales report zh-TW and match the zh-Hant catalog while sharing Chinese formatting.
 func TestLanguageAndChinese(t *testing.T) {
 	previous := i18n.Locale()
