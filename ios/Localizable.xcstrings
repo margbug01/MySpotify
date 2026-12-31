@@ -1038,7 +1038,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部专辑"
+            "value": "专辑"
           }
         },
         "en": {
@@ -1078,7 +1078,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部合辑"
+            "value": "合辑"
           }
         },
         "en": {
@@ -1118,7 +1118,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部歌单"
+            "value": "歌单"
           }
         },
         "en": {
@@ -1158,7 +1158,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部艺人"
+            "value": "艺人"
           }
         },
         "en": {
@@ -2558,7 +2558,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "播客节目"
+            "value": "播客"
           }
         },
         "en": {
@@ -2718,7 +2718,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "播放设置"
+            "value": "播放"
           }
         },
         "en": {
@@ -5078,7 +5078,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "艺人简介"
+            "value": "关于"
           }
         },
         "en": {

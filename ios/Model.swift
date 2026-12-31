@@ -58,7 +58,7 @@ struct Track: Codable, Hashable {
 
     var uri: String { (episode ? "spotify:episode:" : "spotify:track:") + id }
     /// Who a row says it is by: a podcast for an episode.
-    var by: String { episode ? album.name : artists.map(\.name).formatted(.list(type: .and).locale(appLocale)) }
+    var by: String { episode ? album.name : artists.map(\.name).joined(separator: nameComma) }
     var releaseDate: String {
         // Spotify gives a calendar day, so a time zone must not move it to yesterday.
         guard let day = try? Date(released, strategy: .iso8601.year().month().day()) else { return released }
@@ -78,6 +78,8 @@ struct Creator: Codable, Hashable {
 let likedURI = "spotify:collection:tracks"
 let likedName = String(localized: "我喜欢的音乐")
 let appLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "zh-Hans")
+/// Between artists' names, as credits are written, with no "and" before the last.
+let nameComma = ["zh", "ja"].contains(appLocale.language.languageCode?.identifier) ? "、" : ", "
 
 /// A playlist, an album, a podcast or the liked songs; tracks come with a page's own only.
 struct Playlist: Codable, Hashable {
@@ -96,7 +98,7 @@ struct Playlist: Codable, Hashable {
         case creator = "Creator", artists = "Artists", note = "Note", owner = "Owner", tracks = "Tracks"
     }
     var byline: String {
-        if !artists.isEmpty { return artists.map(\.name).formatted(.list(type: .and).locale(appLocale)) }
+        if !artists.isEmpty { return artists.map(\.name).joined(separator: nameComma) }
         if let name = creator?.nickname, !name.isEmpty { return name }
         return note
     }
