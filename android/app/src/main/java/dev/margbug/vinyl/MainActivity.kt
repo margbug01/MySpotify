@@ -41,6 +41,7 @@ open class MainActivity : ComponentActivity() {
         state.nowPlaying = savedInstanceState?.getBoolean("nowPlaying") == true && Vinyl.playback.track != null
         ThemePrefs.init(this)
         Vinyl.start(this)
+        if (savedInstanceState == null) openWidget(intent)
         Updates.start(applicationContext)
         if (savedInstanceState == null) openLink(intent)
         setContent {
@@ -82,6 +83,10 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openWidget(intent: android.content.Intent) {
+        if (intent.action == PlayerWidget.OPEN) state.openWidgetPlayer(this)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("nowPlaying", state.nowPlaying)
         super.onSaveInstanceState(outState)
@@ -92,6 +97,7 @@ open class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openWidget(intent)
         openLink(intent)
     }
 

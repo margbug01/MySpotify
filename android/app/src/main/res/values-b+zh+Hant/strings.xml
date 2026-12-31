@@ -88,6 +88,8 @@
     <string name="no_lyrics">這首歌沒有歌詞</string>
     <string name="no_results">找不到「%1$s」的相關結果</string>
     <string name="no_transcript">這集沒有逐字稿</string>
+    <string name="widget_description">在主畫面切歌、暫停或收藏正在播放的歌曲</string>
+    <string name="widget_empty">開啟 MySpotify，播放一首歌</string>
     <string name="now_playing">正在播放</string>
     <string name="offline">沒有網路連線</string>
     <string name="open_player">開啟「正在播放」</string>

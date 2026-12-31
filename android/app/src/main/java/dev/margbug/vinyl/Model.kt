@@ -186,6 +186,8 @@ data class Playback(
     val sleepSeconds: Int = 0,
     val remote: Boolean = false,
     val device: String = "",
+    val deviceId: String = "",
+    val clusterKnown: Boolean = false,
     val connecting: Boolean = false,
     val track: Track? = null,
     val playing: Boolean = false,

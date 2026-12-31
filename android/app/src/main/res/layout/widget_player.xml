@@ -1,0 +1,12 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_tint" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_background" android:alpha="0.88" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/widget_background" android:paddingHorizontal="8dp" android:paddingVertical="4dp">
+        <TextView android:id="@+id/widget_empty" style="@style/WidgetLabel" android:layout_gravity="center"
+            android:maxLines="3" android:gravity="center" android:textSize="14sp" android:text="@string/widget_empty" />
+        <LinearLayout android:id="@+id/widget_body" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center_vertical" android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

@@ -94,6 +94,11 @@ class PlaybackService : MediaSessionService() {
         Vinyl.onPage(::loadPage)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (PlayerWidget.startPlayback(this, intent, startId)) return START_NOT_STICKY
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {

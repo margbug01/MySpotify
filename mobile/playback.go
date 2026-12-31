@@ -56,6 +56,38 @@ func SetPlaying(on bool) {
 	loop.do(func() { pl.SetPlaying(on) })
 }
 
+// WidgetCommand checks the target on the player loop. A stale remote tap must
+// never fall through to the local queue, even while Connect is reconnecting.
+func WidgetCommand(deviceID, action string) {
+	loop.do(func() {
+		if pl.Current() == nil || signedIn() == "" {
+			return
+		}
+		if deviceID != "" {
+			s := phone.current
+			if !s.IsRemoteActive() || s.Cluster.Active != deviceID || connecting() {
+				return
+			}
+			switch action {
+			case "toggle", "skip_next", "skip_prev":
+				phone.controller.Control(action, nil)
+			}
+			return
+		}
+		if remote() || pl.MirroredQueue() {
+			return
+		}
+		switch action {
+		case "toggle":
+			pl.TogglePlay()
+		case "skip_next":
+			pl.Next()
+		case "skip_prev":
+			pl.Prev()
+		}
+	})
+}
+
 func TogglePlay()       { loop.do(func() { pl.TogglePlay() }) }
 func Next()             { loop.do(func() { pl.Next() }) }
 func Prev()             { loop.do(func() { pl.Prev() }) }
@@ -126,6 +158,8 @@ type playback struct {
 	SleepSeconds int64  `json:"sleepSeconds"`
 	Remote       bool   `json:"remote"`
 	Device       string `json:"device"`
+	DeviceID     string `json:"deviceId,omitempty"`
+	ClusterKnown bool   `json:"clusterKnown,omitempty"`
 	// Connecting is only for playback elsewhere: what plays here needs no link.
 	Connecting  bool           `json:"connecting"`
 	Track       *spotify.Track `json:"track"`
@@ -166,9 +200,14 @@ func state() string {
 		// A one-time notice on the phones. The song itself is playing.
 		message = ""
 	}
+	var deviceID string
+	if s := phone.current; s.IsRemoteActive() {
+		deviceID = s.Cluster.Active
+	}
 	b, _ := json.Marshal(playback{
 		SleepSeconds: sleepSeconds(),
 		Remote:       away, Device: activeDevice(), Connecting: away && connecting(),
+		DeviceID: deviceID, ClusterKnown: phone.current != nil && phone.current.Cluster.Devices != nil,
 		HasVideo:    !away && pl.HasVideo(),
 		VideoOn:     !away && pl.VideoOn(),
 		ShowsVideo:  !away && pl.ShowsVideo(),

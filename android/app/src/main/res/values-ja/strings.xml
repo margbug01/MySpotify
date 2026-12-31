@@ -88,6 +88,8 @@
     <string name="no_lyrics">この曲の歌詞はありません</string>
     <string name="no_results">「%1$s」に一致する結果はありません</string>
     <string name="no_transcript">このエピソードには文字起こしがありません</string>
+    <string name="widget_description">ホーム画面で曲をスキップ、一時停止、お気に入りに追加</string>
+    <string name="widget_empty">MySpotify を開いて曲を再生してください</string>
     <string name="now_playing">再生中</string>
     <string name="offline">インターネットに接続されていません</string>
     <string name="open_player">再生中の画面を開く</string>
