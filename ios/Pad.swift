@@ -26,7 +26,8 @@ final class Desk: UIViewController {
     private let side = SideBar()
     private var tiled: Bool?
 
-    var route: Route { (pages.topViewController as? Feed)?.route ?? .home }
+    var showing: Feed? { pages.topViewController as? Feed }
+    var route: Route { showing?.route ?? .home }
 
     override func viewDidLoad() {
         super.viewDidLoad()

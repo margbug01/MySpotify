@@ -40,6 +40,13 @@ final class Tabs: UITabBarController {
         }
     }
 
+    /// Gives the bars style. The system's glass goes by this controller's own, so the pages, which would
+    /// follow it too, are held to around, the look of the app.
+    func dress(_ style: UIUserInterfaceStyle, around: UIUserInterfaceStyle) {
+        for page in pages { page.overrideUserInterfaceStyle = style == .unspecified ? .unspecified : around }
+        overrideUserInterfaceStyle = style
+    }
+
     func select(_ i: Int) {
         // The tab shown, tapped again, goes back to its own page.
         if selectedIndex == i, floating != nil { pages[i].popToRootViewController(animated: true) }

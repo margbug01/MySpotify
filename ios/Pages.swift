@@ -66,6 +66,23 @@ final class HomePage: Feed {
         navigationItem.largeTitleDisplayMode = .always
         super.viewDidLoad()
         if wide { navigationItem.rightBarButtonItem = UIBarButtonItem(customView: AccountButton()) }
+        NotificationCenter.default.addObserver(self, selector: #selector(greet), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        greet()
+    }
+
+    /// By the clock here: what Spotify said may be hours old.
+    @objc private func greet() {
+        let words = switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: "早上好"
+        case 12..<18: "下午好"
+        default: "晚上好"
+        }
+        heading.text = words
+        if wide { navigationItem.title = words }
     }
 
     override func top() -> [Block] {
@@ -104,15 +121,18 @@ final class HomePage: Feed {
         // Without them home is still home.
         async let mixes: CategoryPage? = mine ? try? vinyl.page("category:" + madeForYou) { try await ask { MobileCategory(madeForYou, $0) } } : nil
         let home = try await feed, made = await mixes
-        if !home.greeting.isEmpty { heading.text = home.greeting; if wide { navigationItem.title = home.greeting } }
+        greet()
         var blocks: [Block] = []
         var seen: Set<String> = []
         let mixed = (made?.shelves ?? []).flatMap(\.lists).filter { !$0.uri.isEmpty && seen.insert($0.uri).inserted }
         if facet.isEmpty {
             let daily = home.daily.isEmpty ? mixed.first?.uri ?? "" : home.daily
-            if !wide, !daily.isEmpty { blocks.append(.view(Hero(daily))) }
-            blocks.append(.tiles((home.shortcuts ?? []).compactMap(Item.init)))
-            if !mixed.isEmpty { blocks.append(.strip("为你打造", mixed.map(Item.init), .category(madeForYou, "为你打造"))) }
+            // What the card at the top shows is not shown again under it.
+            let hero = wide ? "" : daily
+            if !hero.isEmpty { blocks.append(.view(Hero(hero))) }
+            blocks.append(.tiles(Array((home.shortcuts ?? []).compactMap(Item.init).filter { $0.uri != hero }.prefix(wide ? 8 : 6))))
+            let rest = mixed.filter { $0.uri != hero }
+            if !rest.isEmpty { blocks.append(.strip("为你打造", rest.map(Item.init), .category(madeForYou, "为你打造"))) }
         }
         for s in home.sections ?? [] {
             blocks.append(.strip(s.title, (s.items ?? []).compactMap(Item.init), s.uri.isEmpty ? nil : .section(s.uri, s.title)))
@@ -134,47 +154,52 @@ final class HomePage: Feed {
     }
 }
 
-/// The day's mix, at the top of a phone's home.
+/// The day's mix, at the top of a phone's home: a card in its cover's own colour, faint on a light page
+/// and deep on a dark one.
 private final class Hero: UIView {
     private let uri: String
-    private let title = label("每日推荐", 24, .bold, .white), by = label(" ", 13, .regular, UIColor(white: 1, alpha: 0.7), lines: 2)
-    private let art = cover("", 132, radius: 10)
+    private let title = label("每日推荐", 18, .bold), by = label(" ", 13, .regular, UIColor { $0.userInterfaceStyle == .dark ? deepDim : UIColor(white: 0, alpha: 0.64) }, lines: 2)
+    private let art = cover("", 72, radius: 8), wash = Wash()
 
     init(_ uri: String) {
         self.uri = uri
         super.init(frame: .zero)
-        let box = UIView()
-        box.backgroundColor = UIColor(rgb: 0x1B242C)
-        box.layer.cornerRadius = 18
-        box.layer.cornerCurve = .continuous
-        box.clipsToBounds = true
-        var play = UIButton.Configuration.filled()
-        play.cornerStyle = .capsule
-        play.baseBackgroundColor = accent
-        play.baseForegroundColor = onAccent
-        let start = button(play, "播放", "play.fill", pt: 12)
+        wash.layer.cornerRadius = 16
+        wash.layer.cornerCurve = .continuous
+        wash.layer.borderWidth = 1 / UIScreen.main.scale
+        let start = playButton(44)
+        start.setImage(UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)), for: .normal)
+        start.accessibilityLabel = "播放"
         start.addAction(UIAction { [weak self] _ in self?.play() }, for: .touchUpInside)
-        let info = stack(.vertical, 4, [title, by, UIView(), stack(.horizontal, 0, [start, UIView()])])
-        art.transform = CGAffineTransform(rotationAngle: 0.07)
-        let row = stack(.horizontal, 12, [info, art])
-        row.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(row)
-        box.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-        box.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(box)
+        for l in [title, by] { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let row = stack(.horizontal, 12, [art, stack(.vertical, 3, [title, by]), start], align: .center)
+        for v in [wash, row] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        fix(self, nil, 100)
         NSLayoutConstraint.activate([
-            box.topAnchor.constraint(equalTo: topAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor),
-            box.leadingAnchor.constraint(equalTo: leadingAnchor), box.trailingAnchor.constraint(equalTo: trailingAnchor),
-            row.topAnchor.constraint(equalTo: box.topAnchor, constant: 18), row.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -18),
-            row.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 18), row.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+            wash.topAnchor.constraint(equalTo: topAnchor), wash.bottomAnchor.constraint(equalTo: bottomAnchor),
+            wash.leadingAnchor.constraint(equalTo: leadingAnchor), wash.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
         ])
+        colour(.plain)
         Task { [weak self] in
             guard let got = try? await Album.detail(uri), let self else { return }
             self.title.text = got.name
             self.by.text = Item(got).note
-            self.art.show(got.cover, points: 132)
+            self.art.show(got.cover, points: 72)
+            Artwork.of(got.cover, points: 72) { [weak self] in self?.colour($0) }
         }
     }
+    private var colours = Artwork.plain
+    private func colour(_ new: Artwork) {
+        colours = new
+        func by(_ light: UIColor, _ dark: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? dark : light } }
+        wash.colors = [by(new.tint.withAlphaComponent(0.14), new.top), by(new.tint.withAlphaComponent(0.1), new.mid)]
+        let edge = by(new.tint.withAlphaComponent(0.22), UIColor(white: 1, alpha: 0.1))
+        wash.layer.borderColor = edge.resolvedColor(with: traitCollection).cgColor
+    }
+    override func traitCollectionDidChange(_ before: UITraitCollection?) { super.traitCollectionDidChange(before); colour(colours) }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tapped() { Root.current?.open(.item(Item(uri: uri, name: title.text ?? "", cover: ""))) }
     private func play() {
@@ -325,10 +350,10 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
         }
         let found: Found = try await Vinyl.shared.page("search:" + query) { try await ask { MobileSearch(query, $0) } }
         let blocks: [Block] = [
-            .songs("歌曲", Array(found.tracks.prefix(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
+            .songs("歌曲", Array(found.tracks.prefix(wide ? 8 : 6)), SongStyle()),
             .strip("艺人", found.artists.map(Item.init), nil), .strip("专辑", found.albums.map(Item.init), nil),
             .strip("歌单", found.playlists.map(Item.init), nil), .strip("播客", found.podcasts.map(Item.init), nil),
-            .songs("更多歌曲", Array(found.tracks.dropFirst(wide ? 8 : 6)), numbers: false, covers: true, from: ""),
+            .songs("更多歌曲", Array(found.tracks.dropFirst(wide ? 8 : 6)), SongStyle()),
         ]
         return blocks.allSatisfy(\.isEmpty) ? [.view(Notice("没有找到「\(query)」"))] : blocks
     }
@@ -416,23 +441,53 @@ final class Album: Feed {
     private var got: Playlist?, artist: ArtistPage?
     private var tracks: [Track] = []
     private var allSongs = false
-    private lazy var art = cover(item.cover, nil, radius: 12)
+    private lazy var art = cover(item.cover, nil, radius: 10)
     private var artSide: NSLayoutConstraint!
-    private lazy var head = buildHead()
-    private lazy var name = label(item.name, 23, .bold, lines: 3)
-    private let by = label("", 19, .medium, accent, lines: 2), what = label("", 12, .medium, .secondaryLabel), about = label("", 13, .regular, .secondaryLabel, lines: 3)
+    private lazy var head = overPicture ? buildArtistHead() : buildHead()
+    private lazy var name = label(item.name, overPicture ? 34 : 22, overPicture ? .heavy : .bold, overPicture ? .white : .label, lines: overPicture ? 2 : 3)
+    private let badge = symbol("checkmark.seal.fill", 20, UIColor(rgb: 0x4CB3FF))
+    private let by = label("", 17, .semibold, UIColor(white: 1, alpha: 0.92), lines: 2)
+    private lazy var what = label("", 13, .medium, overPicture ? UIColor(white: 1, alpha: 0.88) : dim)
+    private lazy var about = label("", 13, .regular, dim, lines: 2)
+    /// All but an artist's page are of their cover's colours, top to bottom.
+    private var deep: Bool { !item.isArtist }
+    private var dim: UIColor { deep ? deepDim : .secondaryLabel }
+    private lazy var ground = Wash(Album.ground(.plain), [0, 0.45, 1])
+    /// On a phone an artist's picture lies behind the bar and their name.
+    private var overPicture: Bool { item.isArtist && !wide }
+    private lazy var picture = Picture()
+    private var pictureRoom: NSLayoutConstraint?
+    private var pictureHeight: CGFloat { min(312, view.bounds.height * 0.72) }
+    private lazy var veil = Veil(deep ? Artwork.plain.top : .systemBackground)
     private var beside = false, placed = false
     private lazy var aside = head.widthAnchor.constraint(equalToConstant: 300)
-    private let dock = playButton(54), play = playButton(68)
+    private lazy var play = deep ? pill() : playButton(48)
+    /// It takes the big one's place in the bar once that has scrolled away.
+    private lazy var small = deep ? UIButton(configuration: Album.white) : playButton(32)
+    private lazy var smallItem: UIBarButtonItem = {
+        // The bar resets the alpha of its own views, so what fades sits inside one.
+        let holder = UIView()
+        fix(holder, 32, 32)
+        if deep { fix(small, 32, 32) }
+        holder.addSubview(small)
+        small.centerXAnchor.constraint(equalTo: holder.centerXAnchor).isActive = true
+        small.centerYAnchor.constraint(equalTo: holder.centerYAnchor).isActive = true
+        let item = UIBarButtonItem(customView: holder)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        return item
+    }()
     private var docked = false
-    private let shuffle = Toggle("shuffle", 24, idle: .secondaryLabel)
-    private let keep = Toggle("checkmark.circle.fill", 26, off: "plus.circle", dot: false, idle: .secondaryLabel)
+    private lazy var shuffle = Toggle("shuffle", deep ? 18 : 21, idle: deep ? .white : .secondaryLabel)
+    private let keep = Toggle("checkmark", 18, off: "plus", dot: false, idle: .white)
+    private lazy var keepDisc = disc(keep)
+    private let follow = UIButton(configuration: .plain())
     private lazy var barTitle = label(item.name, 16, .semibold)
     private var key: String { "list:" + item.uri }
 
     init(_ item: Item, _ wide: Bool) {
         self.item = item
         super.init(.item(item), wide)
+        if deep { overrideUserInterfaceStyle = .dark }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -458,7 +513,7 @@ final class Album: Feed {
             item.cover = a.avatar
             fill()
             let songs = allSongs ? a.topTracks : Array(a.topTracks.prefix(5))
-            var blocks: [Block] = [.songs("热门歌曲", songs, numbers: true, covers: true, from: item.uri)]
+            var blocks: [Block] = [.songs("热门歌曲", songs, SongStyle(numbers: true, from: item.uri, whole: a.topTracks))]
             if a.topTracks.count > 5 { blocks.append(.view(moreSongs)) }
             blocks += [("热门作品", a.popular), ("专辑", a.albums?.items ?? []), ("单曲和 EP", a.singles?.items ?? []), ("合辑", a.compilations?.items ?? [])]
                 .map { .strip($0.0, $0.1.map { p in Item(uri: p.uri, name: p.name, cover: p.cover, note: p.note) }, nil) }
@@ -474,7 +529,17 @@ final class Album: Feed {
         if item.uri != likedURI { item.name = p.name; if !p.cover.isEmpty { item.cover = p.cover } }
         fill()
         guard !p.tracks.isEmpty else { return [.view(Notice("这里还没有歌曲"))] }
-        return [.songs("", p.tracks, numbers: item.isAlbum, covers: !item.isAlbum && kind(of: item.uri) != "show", from: item.uri)]
+        var style = SongStyle(numbers: item.isAlbum, covers: !item.isAlbum && kind(of: item.uri) != "show", from: item.uri, whole: p.tracks, album: item.isAlbum ? p : nil, deep: true)
+        guard item.isAlbum, p.tracks.contains(where: { $0.discNumber > 1 }) else { return [.songs("", p.tracks, style)] }
+        style.disc = true
+        var discs: [Block] = []
+        while style.first < p.tracks.count {
+            let n = p.tracks[style.first].discNumber
+            let songs = Array(p.tracks[style.first...].prefix { $0.discNumber == n })
+            discs.append(.songs("光盘 \(n)", songs, style))
+            style.first += songs.count
+        }
+        return discs
     }
 
     private var moreSongs: UIView {
@@ -496,23 +561,28 @@ final class Album: Feed {
         }
     }
 
-    /// Where the songs play from: a list of its own, or the artist's whole top songs.
-    override func play(_ songs: [Track], _ at: Int, _ from: String) {
-        super.play(from == item.uri ? tracks : songs, at, from)
-    }
-
     private func fill() {
         art.show(item.cover, points: 280)
+        if deep, !item.cover.isEmpty {
+            let url = item.cover
+            Artwork.of(url, points: 280) { [weak self] in
+                guard let self, self.item.cover == url else { return }
+                self.veil.tint($0.top)
+                let colors = Album.ground($0)
+                UIView.transition(with: self.ground, duration: 0.3, options: .transitionCrossDissolve) { self.ground.colors = colors }
+            }
+        }
         name.text = item.name
         barTitle.text = item.name
         let k = kind(of: item.uri)
         if let artist {
-            by.text = "艺人"
+            badge.isHidden = !artist.verified
+            if overPicture { picture.show(artist); lean(artist.banner.isEmpty, face: !artist.avatar.isEmpty) }
             what.text = artist.monthlyListeners > 0 ? "\(artist.monthlyListeners.formatted(.number.notation(.compactName).locale(Locale(identifier: "zh-Hans"))))位月听众" : ""
         } else if let got {
             by.text = item.uri == likedURI ? "收藏" : got.byline
             let unit = k == "show" ? "集" : "首歌曲"
-            what.text = [["album": "专辑", "show": "播客"][k] ?? "歌单", item.isAlbum && !got.byline.contains(got.note) ? got.note : "", "\(max(got.tracks.count, got.trackCount)) \(unit)"].filter { !$0.isEmpty }.joined(separator: " · ")
+            what.text = [got.year > 0 ? "\(got.year)" : "", ["album": "专辑", "show": "播客"][k] ?? "歌单", "\(max(got.tracks.count, got.trackCount)) \(unit)"].filter { !$0.isEmpty }.joined(separator: " · ")
             about.text = plain(got.about)
         }
         by.isHidden = (by.text ?? "").isEmpty
@@ -523,24 +593,106 @@ final class Album: Feed {
     }
 
     private func buildHead() -> UIView {
-        artSide = art.widthAnchor.constraint(equalToConstant: 232)
+        artSide = art.widthAnchor.constraint(equalToConstant: wide ? 232 : 204)
         artSide.isActive = true
         art.round = item.isArtist
         art.isAccessibilityElement = false
         for l in [name, by, about] { l.textAlignment = .center }
         by.isUserInteractionEnabled = true
         by.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(openArtist)))
-        let info = stack(.vertical, 4, [art, name, by, what, about], align: .center)
-        info.setCustomSpacing(18, after: art)
+        badge.isHidden = true
+        let info = stack(.vertical, 4, [shadowed(art), stack(.horizontal, 6, [name, badge], align: .center), by, what, about], align: .center)
+        info.setCustomSpacing(18, after: info.arrangedSubviews[0])
         info.setCustomSpacing(8, after: what)
-        // Icons alone: keep, play, shuffle.
+        wire()
+        let buttons = stack(.horizontal, 16, deep ? [disc(shuffle), play, keepDisc] : [follow, play, shuffle], align: .center)
+        return stack(.vertical, 16, [info, stack(.vertical, 0, [buttons], align: .center)])
+    }
+
+    /// On a phone: the name on the foot of the picture, which lies behind the list, and a row of buttons.
+    private func buildArtistHead() -> UIView {
+        artSide = art.widthAnchor.constraint(equalToConstant: 128)
+        artSide.isActive = true
+        art.round = true
+        art.isHidden = true
+        art.isAccessibilityElement = false
+        badge.isHidden = true
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.6
+        for l in [name, what] {
+            l.layer.shadowOpacity = 0.35
+            l.layer.shadowRadius = 6
+            l.layer.shadowOffset = .zero
+        }
+        let room = UIView()
+        names.translatesAutoresizingMaskIntoConstraints = false
+        room.addSubview(names)
+        pictureRoom = room.heightAnchor.constraint(equalToConstant: 190)
+        NSLayoutConstraint.activate([
+            pictureRoom!, names.leadingAnchor.constraint(equalTo: room.leadingAnchor), names.trailingAnchor.constraint(equalTo: room.trailingAnchor),
+            names.bottomAnchor.constraint(equalTo: room.bottomAnchor, constant: -14),
+        ])
+        wire()
+        let buttons = stack(.horizontal, 14, [follow, shuffle, UIView(), play], align: .center)
+        return stack(.vertical, 8, [room, buttons])
+    }
+    private lazy var names: UIStackView = {
+        let names = stack(.vertical, 2, [art, stack(.horizontal, 8, [name, badge], align: .center), what], align: .leading)
+        names.setCustomSpacing(8, after: art)
+        return names
+    }()
+
+    /// Without a wide picture, the artist's own stands in the middle, a circle.
+    private func lean(_ round: Bool, face: Bool) {
+        art.isHidden = !round || !face
+        names.alignment = round ? .center : .leading
+        for l in [name, what] { l.textAlignment = round ? .center : .natural }
+    }
+
+    private func wire() {
         keep.accessibilityLabel = "收藏"
         keep.tap = { [weak self] in self?.toggleKept() }
+        follow.addAction(UIAction { [weak self] _ in self?.toggleKept() }, for: .touchUpInside)
         shuffle.accessibilityLabel = "随机播放"
         shuffle.tap = { Vinyl.shared.toggleShuffle() }
-        for b in [play, dock] { b.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside) }
-        let buttons = stack(.horizontal, 36, [keep, play, shuffle], align: .center)
-        return stack(.vertical, 14, [info, stack(.vertical, 0, [buttons], align: .center)])
+        for b in [play, small] { b.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside) }
+    }
+
+    private static func ground(_ c: Artwork) -> [UIColor] { [c.top, c.mid, c.bottom] }
+
+    /// White, which stands out on the colours of any cover.
+    private static var white: UIButton.Configuration {
+        var c = UIButton.Configuration.filled()
+        c.cornerStyle = .capsule
+        c.baseBackgroundColor = .white
+        c.baseForegroundColor = .black
+        c.contentInsets = .zero
+        return c
+    }
+    private func pill() -> UIButton {
+        let b = UIButton(configuration: Album.white)
+        b.configuration?.imagePadding = 7
+        fix(b, 156, 44)
+        return b
+    }
+    private func disc(_ t: Toggle) -> UIView {
+        let v = UIView()
+        v.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        v.layer.cornerRadius = 22
+        fix(v, 44, 44)
+        v.addSubview(t)
+        t.centerXAnchor.constraint(equalTo: v.centerXAnchor).isActive = true
+        t.centerYAnchor.constraint(equalTo: v.centerYAnchor).isActive = true
+        return v
+    }
+    private func shadowed(_ v: UIView) -> UIView {
+        let box = UIView()
+        box.addSubview(v)
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: box.topAnchor), v.bottomAnchor.constraint(equalTo: box.bottomAnchor), v.leadingAnchor.constraint(equalTo: box.leadingAnchor), v.trailingAnchor.constraint(equalTo: box.trailingAnchor)])
+        box.layer.shadowOpacity = deep ? 0.35 : 0
+        box.layer.shadowRadius = 18
+        box.layer.shadowOffset = CGSize(width: 0, height: 8)
+        return box
     }
 
     @objc private func openArtist() {
@@ -564,7 +716,7 @@ final class Album: Feed {
 
     private func toggleKept() {
         Vinyl.shared.signedIn {
-            let on = !keep.on, item = item
+            let on = !Vinyl.shared.isSaved(self.item.uri), item = self.item
             let words = item.isArtist ? ("已关注", "已取消关注") : ("已加入音乐库", "已从音乐库移除")
             attempt(on ? words.0 : words.1, "没能保存") { try await Vinyl.shared.save(item, on) }
         }
@@ -608,7 +760,7 @@ final class Album: Feed {
         }
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: actions))
         more.accessibilityLabel = "更多"
-        navigationItem.rightBarButtonItem = actions.isEmpty ? nil : more
+        navigationItem.rightBarButtonItems = (actions.isEmpty ? [] : [more]) + [smallItem]
     }
 
     /// The page of a playlist deleted closes; the first of a pad's makes way for home.
@@ -628,68 +780,100 @@ final class Album: Feed {
     private func sync() {
         let vinyl = Vinyl.shared
         shuffle.set(vinyl.playback.shuffle)
-        keep.set(vinyl.isSaved(item.uri))
-        keep.isHidden = item.uri == likedURI || got.map(vinyl.isMine) == true
-        shuffle.isHidden = false
+        let saved = vinyl.isSaved(item.uri)
+        keep.set(saved)
+        keepDisc.isHidden = item.uri == likedURI || got.map(vinyl.isMine) == true
+        var c = UIButton.Configuration.plain()
+        c.attributedTitle = AttributedString(saved ? "已关注" : "关注", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14, weight: .semibold)]))
+        c.baseForegroundColor = .label
+        c.contentInsets = .init(top: 8, leading: 18, bottom: 8, trailing: 18)
+        c.background.strokeColor = saved ? accent : .tertiaryLabel
+        c.background.strokeWidth = 1
+        c.cornerStyle = .capsule
+        follow.configuration = c
         let playing = isPlayingThis && vinyl.isPlaying
-        for (button, pt) in [(play, 26.0), (dock, 20.0)] {
-            button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))
+        for (button, pt) in [(play, deep ? 15.0 : 20.0), (small, 13.0)] {
+            // Black whatever the bar would tint it.
+            button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))?.withTintColor(onAccent, renderingMode: .alwaysOriginal)
             button.accessibilityLabel = playing ? "暂停" : "播放"
+        }
+        if deep {
+            play.configuration?.attributedTitle = AttributedString(playing ? "暂停" : "播放", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 16, weight: .semibold)]))
         }
     }
 
     // MARK: How it moves
+
+    /// Dark at the top: always on a cover's colours, and while an artist's picture is there.
+    override var overDark: Bool { deep || (overPicture && !pastPicture) }
+    private var pastPicture = false { didSet { if pastPicture != oldValue { dress() } } }
 
     override func viewDidLoad() {
         // The bar resets the alpha of its title view, so the label that fades sits inside one.
         barTitle.alpha = 0
         navigationItem.titleView = UIStackView(arrangedSubviews: [barTitle])
         navigationItem.largeTitleDisplayMode = .never
-        // On a phone the cover sits between the bar's two buttons instead of under them.
-        if !wide { additionalSafeAreaInsets.top = -(navigationController?.navigationBar.frame.height ?? 44) }
+        // The bar itself stays clear: the veil under it takes the page's colour as it scrolls.
+        navigationItem.standardAppearance = navigationItem.scrollEdgeAppearance
+        navigationItem.compactAppearance = navigationItem.scrollEdgeAppearance
         super.viewDidLoad()
+        if deep || overPicture {
+            let back = deep ? ground : picture
+            back.frame = view.bounds
+            if deep { back.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
+            view.insertSubview(back, at: 0)
+            list.refreshControl?.tintColor = .white
+        }
+        view.insertSubview(veil, aboveSubview: list)
         // A pad's frame is set by hand, to leave the left column free.
         if wide { list.autoresizingMask = [] }
         fill()
-        dock.alpha = 0
-        dock.transform = CGAffineTransform(scaleX: 0.4, y: 0.4)
-        dock.layer.shadowOpacity = 0.25
-        dock.layer.shadowRadius = 10
-        dock.layer.shadowOffset = CGSize(width: 0, height: 4)
-        dock.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(dock)
-        NSLayoutConstraint.activate([
-            dock.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            // Just under the bar. A phone's safe area was pulled up beneath it, hence the offset.
-            dock.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: wide ? 8 : 62),
-        ])
+        small.alpha = 0
+        small.transform = CGAffineTransform(scaleX: 0.5, y: 0.5)
     }
 
     private func float(_ show: Bool) {
         guard show != docked else { return }
         docked = show
-        spring(0.45, damping: 0.65) {
-            self.dock.alpha = show ? 1 : 0
-            self.dock.transform = show ? .identity : CGAffineTransform(translationX: 0, y: 14).scaledBy(x: 0.4, y: 0.4)
+        spring(0.35, damping: 0.8) {
+            self.small.alpha = show ? 1 : 0
+            self.small.transform = show ? .identity : CGAffineTransform(scaleX: 0.5, y: 0.5)
         }
     }
 
     override func scrollViewDidScroll(_ s: UIScrollView) {
         super.scrollViewDidScroll(s)
+        let scrolled = s.contentOffset.y + s.adjustedContentInset.top
         // Beside the tracks the cover and buttons never leave, so nothing has to stand in for them.
-        let y = beside ? 0 : s.contentOffset.y + s.adjustedContentInset.top
-        let p = min(1, max(0, y / 232))
-        let scale = y < 0 ? 1 - y / 460 : 1 - 0.4 * p
-        art.transform = CGAffineTransform(translationX: 0, y: y < 0 ? y / 2 : 116 * (1 - scale)).scaledBy(x: scale, y: scale)
-        art.alpha = 1 - p
-        barTitle.alpha = min(1, max(0, (y - 230) / 40))
+        let y = beside ? 0 : scrolled
+        func past(_ v: UIView, _ over: CGFloat) -> CGFloat { y <= 0 ? 0 : min(1, max(0, (y - v.convert(v.bounds, to: head).maxY) / over + 1)) }
+        if overPicture {
+            let height = pictureHeight, foot = height - s.adjustedContentInset.top
+            // Pulled down it grows from the top; pushed up it goes with the list.
+            picture.frame = CGRect(x: 0, y: min(0, -y), width: view.bounds.width, height: height + max(0, -y))
+            veil.alpha = min(1, max(0, (y - foot + 56) / 40))
+            pastPicture = veil.alpha > 0.5
+        } else {
+            // Pushed up the cover shrinks towards its foot, whole under the bar until it has faded, rather
+            // than being cut off by it; only then does the veil come in for what follows.
+            let side = max(1, artSide.constant), size = y < 0 ? 1 - y / 460 : max(0.3, 1 - y / side)
+            art.superview?.transform = CGAffineTransform(translationX: 0, y: y < 0 ? y / 2 : side / 2 * (1 - size)).scaledBy(x: size, y: size)
+            art.superview?.alpha = min(1, max(0, (size - 0.38) / 0.35))
+            veil.alpha = min(1, max(0, beside ? scrolled / 40 : (y - side * 0.62) / 40))
+        }
+        barTitle.alpha = past(name, 16)
         // Once the big button has gone under the bar, a small one takes its place.
-        float(!beside && loaded && y > max(head.bounds.height, 330) - 20)
+        float(!beside && loaded && !tracks.isEmpty && past(play, 1) == 1)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let safe = view.safeAreaInsets
+        defer { veil.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: safe.top + 14) }
+        if overPicture {
+            pictureRoom?.constant = max(150, pictureHeight - safe.top)
+            scrollViewDidScroll(list)
+        }
         guard wide else { return }
         let window = view.window?.bounds.size ?? view.bounds.size
         // The side bar may lie over the page: what is left of it is the safe area.
@@ -718,5 +902,33 @@ final class Album: Feed {
         }
         retop()
         scrollViewDidScroll(list)
+    }
+}
+
+/// An artist's picture, behind the top of their page: the wide one, or their own out of focus.
+private final class Picture: UIView {
+    private let image = CoverView(frame: .zero), haze = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+    private let top = Wash([UIColor(white: 0, alpha: 0.45), .clear]), foot = Wash([.clear, UIColor(white: 0, alpha: 0.4), UIColor(white: 0, alpha: 0.78)], [0, 0.5, 1])
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = Artwork.plain.mid
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        image.contentMode = .scaleAspectFill
+        haze.isHidden = true
+        for v in [image, haze, top, foot] as [UIView] { addSubview(v) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func show(_ a: ArtistPage) {
+        haze.isHidden = !a.banner.isEmpty
+        // The wide one is over twice as wide as it is tall, and fills the height.
+        if a.banner.isEmpty { image.show(a.avatar, points: 160) } else { image.show(a.banner, points: 720) }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        image.frame = bounds
+        haze.frame = bounds
+        top.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 130)
+        foot.frame = CGRect(x: 0, y: bounds.height * 0.35, width: bounds.width, height: bounds.height * 0.65)
     }
 }

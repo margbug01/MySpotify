@@ -1,6 +1,6 @@
 #if DEBUG
 // For looking at screens in the simulator, where nobody is signed in: launch with `-screen <name>`,
-// `-dark 1`, `-scrolled 1`, `-legacy 1` (the bar before iOS 26), and `-mock 1` for a made-up listener with
+// `-dark 1`, `-scroll 400` (points down the page), `-pull 90` (held pulled down), `-height 700` (a lower window, as a pad's held sideways), `-legacy 1` (the bar before iOS 26), and `-mock 1` for a made-up listener with
 // a real album playing. Not in release builds.
 import Mobile
 import UIKit
@@ -8,6 +8,8 @@ import UIKit
 @MainActor enum Mock {
     private static let args = UserDefaults.standard
     private static let album = "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
+    /// A concert on three discs, each song named after it; and who sang it, with a wide picture.
+    private static let concert = "spotify:album:6SD5Eb6eI6qeIyVYlIlQV9", singer = "spotify:artist:2MVfNjocvNrE03cQuxpsWK"
     private static let words = [("路灯把影子拉得很长", "The streetlight stretches our shadows"), ("我们走过安静的街", "We walk down a quiet street"), ("风从山的那边吹来", "The wind comes over the mountain"), ("带着一点旧时光", "Carrying a little of the old days"), ("你说不必再回头", "You said there is no need to look back"), ("我就把话收进口袋", "So I put my words away"), ("车窗上起了薄薄的雾", "A thin mist forms on the window"), ("远处的灯一盏盏熄灭", "Far lamps go out one by one"), ("天亮之前还有一段路", "There is still some road before dawn"), ("我们慢慢走", "We take it slowly")]
 
     /// `-guest 1`: plays without anybody signed in, as podcasts hosted elsewhere do, to try the player itself.
@@ -22,6 +24,13 @@ import UIKit
             let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks.map { var t = $0; t.uid = "u" + t.id; return t })
             let saved = [Playlist(uri: p.uri, name: p.name, cover: p.cover, artists: p.artists)] + charts
             let artists = p.artists.map { ArtistCard(uri: $0.uri, name: $0.name) }
+            // A listener's home: their mix, first among the sixteen shortcuts too, and the greeting of hours ago.
+            if let home: HomeFeed = try? await ask({ MobileHomeFacet("", $0) }), let by: ArtistPage = try? await ask({ MobileArtist(singer, $0) }), !by.popular.isEmpty {
+                let mix = Playlist(uri: "spotify:playlist:daily", name: "每日推荐 1", cover: by.popular[0].cover, about: "张敬轩、陈奕迅、容祖儿、谢安琪、林奕匡和更多", owner: "spotify", tracks: p.tracks)
+                let shortcuts = ([mix, Playlist(uri: likedURI, name: likedName)] + by.popular + charts).prefix(16)
+                vinyl.mock("list:" + mix.uri, mix)
+                vinyl.mock("home:", HomeFeed(greeting: "下午好", daily: mix.uri, shortcuts: shortcuts.map { HomeItem(list: $0) }, sections: home.sections))
+            }
             vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(made: [mine], saved: saved, artists: artists), liked: [p.tracks[3].id])
             var now = Playback(track: p.tracks[3], playing: true, positionMs: 21_000, durationMs: p.tracks[3].duration, shuffle: true, rate: 1, at: 3, queueKey: "mock", lyrics: true)
             if args.string(forKey: "screen") == "episode" { now.track?.episode = true; now.rate = 1.5 }
@@ -34,6 +43,8 @@ import UIKit
     private static var resized = false
     static func open(_ root: Root) {
         root.view.window?.overrideUserInterfaceStyle = args.object(forKey: "dark") == nil ? .unspecified : args.bool(forKey: "dark") ? .dark : .light
+        let height = CGFloat(args.double(forKey: "height"))
+        if height > 0 { root.view.window?.frame.size.height = height }
         let screen = args.string(forKey: "screen") ?? "home"
         // `-width 400`: the window narrows to that after ten seconds, and is whole again after twenty.
         let width = CGFloat(args.double(forKey: "width"))
@@ -47,6 +58,20 @@ import UIKit
         after(args.bool(forKey: "mock") && Vinyl.shared.track == nil ? 0.5 : 1) {
             if args.bool(forKey: "mock"), Vinyl.shared.track == nil { return open(root) }
             @MainActor func go(_ route: Route) { root.open(route) }
+            let pull = args.double(forKey: "pull"), scroll = pull > 0 ? -pull : args.double(forKey: "scroll")
+            if scroll != 0 {
+                // Once the page is there: before, it is too short to scroll.
+                @MainActor func go(_ tries: Int) {
+                    guard let page = root.showing, page.loaded, page.route != .home || screen == "home" else { return tries > 0 ? after(1) { go(tries - 1) } : () }
+                    after(1.5) {
+                        let to = CGPoint(x: 0, y: scroll - page.list.adjustedContentInset.top)
+                        guard scroll < 0 else { return page.list.setContentOffset(to, animated: true) }
+                        // Let go it would spring back.
+                        Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in MainActor.assumeIsolated { page.list.contentOffset = to } }
+                    }
+                }
+                go(20)
+            }
             switch screen {
             case "library": root.wide ? go(.shelf(.albums)) : root.tabs.select(1)
             case "search", "results":
@@ -60,6 +85,9 @@ import UIKit
             case "album": go(.item(Item(uri: album, name: "", cover: "")))
             case "mine": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
             case "artist": go(.item(Item(uri: "spotify:artist:4tZwfgrHOc3mvqYlEYSvVi", name: "", cover: "")))
+            case "live": go(.item(Item(uri: concert, name: "", cover: "")))
+            case "singer": go(.item(Item(uri: singer, name: "", cover: "")))
+            case "plain": go(.item(Item(uri: "spotify:artist:16J0pDSrYEctKiVYogq2aI", name: "", cover: "")))
             case "show": go(.item(Item(uri: "spotify:show:2MAi0BvDc6GTFvKFPXnkCL", name: "", cover: "")))
             case "play":
                 Task {

@@ -50,18 +50,39 @@ enum Route: Equatable {
     }
 }
 
+/// How the songs of a block look, and what they play from.
+struct SongStyle {
+    var numbers = false, covers = true
+    /// The page they play from, and all of its songs, those here beginning at first; or these alone.
+    var from = "", whole: [Track]?, first = 0
+    /// The album they are listed on: its own artists go without saying, and so does the concert it is of.
+    var album: Playlist?
+    /// On a page of a cover's own colours: brighter small text, and a line between songs.
+    var deep = false
+    /// The title is a disc's, not a shelf's.
+    var disc = false
+
+    /// Who t is by, as its row says.
+    func by(_ t: Track) -> String {
+        if t.episode, !covers { return [t.released, clock(Double(t.duration) / 1000)].filter { !$0.isEmpty }.joined(separator: " · ") }
+        if let album, !t.artists.isEmpty, Set(t.artists.map(\.name)) == Set(album.artists.map(\.name)) { return "" }
+        return t.by
+    }
+    func height(_ t: Track) -> CGFloat { by(t).isEmpty ? 48 : 58 }
+}
+
 enum Block {
     case view(UIView)
     case tiles([Item])
     case strip(String, [Item], Route?)
     case grid(String, [Item])
     case categories(String, [Category])
-    case songs(String, [Track], numbers: Bool, covers: Bool, from: String)
+    case songs(String, [Track], SongStyle)
 
     var title: String {
         switch self {
         case .view, .tiles: ""
-        case .strip(let t, _, _), .grid(let t, _), .categories(let t, _), .songs(let t, _, _, _, _): t
+        case .strip(let t, _, _), .grid(let t, _), .categories(let t, _), .songs(let t, _, _): t
         }
     }
     var count: Int {
@@ -69,7 +90,7 @@ enum Block {
         case .view: 1
         case .tiles(let i), .strip(_, let i, _), .grid(_, let i): i.count
         case .categories(_, let c): c.count
-        case .songs(_, let t, _, _, _): t.count
+        case .songs(_, let t, _): t.count
         }
     }
     var isEmpty: Bool { count == 0 }
@@ -110,6 +131,16 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
     func open(_ route: Route) { Root.current?.open(route) }
     func open(_ item: Item) {
         if let e = item.episode { Vinyl.shared.play([e], at: 0) } else { open(.item(item)) }
+    }
+    /// Whether the page is dark under the bars at the top, in the light too.
+    var overDark: Bool { false }
+    /// Has the bars at the top read on what is under them.
+    func dress() {
+        if let bar = navigationController?.navigationBar, navigationController?.topViewController === self {
+            bar.overrideUserInterfaceStyle = overDark ? .dark : .unspecified
+            bar.tintColor = overDark ? .white : nil
+        }
+        Root.current?.dress()
     }
     /// The playlist whose songs these are, for their menu.
     var playlist: Playlist? { nil }
@@ -162,8 +193,10 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(root, animated: animated)
+        dress()
         mark()
     }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); dress() }
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
@@ -263,7 +296,13 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
                 let n = max(2, Int((width + 16) / 196))
                 section = columns(n, 16, 16, .absolute((width - CGFloat(n - 1) * 16) / CGFloat(n) / 1.6))
             } else { section = columns(max(2, Int((width + 12) / 190)), 12, 12, .absolute(100)) }
-        case .songs: section = columns(1, 0, 0, .absolute(58))
+        case .songs(_, let tracks, let style):
+            let heights = tracks.map(style.height)
+            if Set(heights).count == 1 { section = columns(1, 0, 0, .absolute(heights[0])) } else {
+                // Songs with somebody else on them are taller than the rest.
+                let rows = heights.map { NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(width), heightDimension: .absolute($0))) }
+                section = NSCollectionLayoutSection(group: .vertical(layoutSize: .init(widthDimension: .absolute(width), heightDimension: .absolute(heights.reduce(0, +))), subitems: rows))
+            }
         case .strip:
             // On a pad a strip's cards are as wide as the columns of a grid.
             let n = max(2, Int((width + 20) / 170)), gap: CGFloat = wide ? 24 : 12
@@ -305,10 +344,10 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
             let c: CategoryCell = cell("category")
             c.show(all[at.item])
             return c
-        case .songs(_, let tracks, let numbers, let covers, _):
+        case .songs(_, let tracks, let style):
             let c: SongCell = cell("song")
             let t = tracks[at.item]
-            c.row.show(t, number: numbers ? at.item + 1 : nil, covers: covers)
+            c.row.show(t, number: style.numbers ? at.item + 1 : nil, style, last: at.item == tracks.count - 1)
             c.more = { [weak self] in TrackMenu.show(t, in: self?.playlist) }
             return c
         }
@@ -318,7 +357,9 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         let head = list.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: "head", for: at) as! HeadView
         var more: Route?
         if case .strip(_, _, let to) = blocks[at.section] { more = to }
-        head.show(blocks[at.section].title, wide: wide, tap: more.map { to in { [weak self] in self?.open(to) } })
+        var disc = false
+        if case .songs(_, _, let style) = blocks[at.section] { disc = style.disc }
+        head.show(blocks[at.section].title, wide: wide, disc: disc, tap: more.map { to in { [weak self] in self?.open(to) } })
         return head
     }
 
@@ -328,16 +369,15 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         case .view: break
         case .tiles(let items), .strip(_, let items, _), .grid(_, let items): open(items[at.item])
         case .categories(_, let all): open(all[at.item].uri == chartsURI ? .charts : .category(all[at.item].uri, all[at.item].name))
-        case .songs(_, let tracks, _, _, let from):
+        case .songs(_, let tracks, let style):
             guard !tracks[at.item].unplayable else { return toast("这首歌在你的地区听不了") }
-            play(tracks, at.item, from)
+            Vinyl.shared.play(style.whole ?? tracks, at: style.first + at.item, from: style.from)
         }
     }
-    func play(_ tracks: [Track], _ at: Int, _ from: String) { Vinyl.shared.play(tracks, at: at, from: from) }
 
     func collectionView(_ list: UICollectionView, contextMenuConfigurationForItemsAt at: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         // Held down, a song opens the menu its three dots do.
-        if let at = at.first, case .songs(_, let tracks, _, _, _) = blocks[at.section] {
+        if let at = at.first, case .songs(_, let tracks, _) = blocks[at.section] {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             TrackMenu.show(tracks[at.item], in: playlist)
         }
@@ -507,13 +547,17 @@ final class SongRow: UIView {
     private let title: UILabel, by: UILabel
     private let dots: UIButton
     private let dark: Bool
+    private let line = UIView()
+    private var height: NSLayoutConstraint!
     private var track: Track?, numbered = false
+    private var named = TrackTitle(name: "")
+    private var dim: UIColor
     var more: (() -> Void)?
 
     /// dark is for the player, white on its own dark; there a list's own handles stand where the dots do.
     init(dark: Bool = false) {
         self.dark = dark
-        let dim: UIColor = dark ? UIColor(white: 1, alpha: 0.6) : .secondaryLabel
+        dim = dark ? UIColor(white: 1, alpha: 0.6) : .secondaryLabel
         number = label("", 15, .regular, dim)
         title = label("", 16, .regular, dark ? .white : .label)
         by = label("", 13, .regular, dim)
@@ -530,21 +574,35 @@ final class SongRow: UIView {
         let row = stack(.horizontal, 12, [number, wave, art, stack(.vertical, 2, [title, by]), dots], align: .center)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        line.backgroundColor = UIColor(white: 1, alpha: 0.14)
+        line.isHidden = true
+        fix(line, nil, 1 / UIScreen.main.scale)
+        addSubview(line)
+        height = heightAnchor.constraint(greaterThanOrEqualToConstant: 58)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: dark ? 0 : 10),
-            row.centerYAnchor.constraint(equalTo: centerYAnchor), heightAnchor.constraint(greaterThanOrEqualToConstant: 58),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor), height,
+            line.leadingAnchor.constraint(equalTo: title.leadingAnchor), line.trailingAnchor.constraint(equalTo: trailingAnchor), line.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ t: Track, number n: Int?, covers: Bool) {
+    func show(_ t: Track, number n: Int?, _ style: SongStyle = SongStyle(), last: Bool = false) {
         track = t
         numbered = n != nil
         number.text = n.map(String.init)
-        art.isHidden = !covers
-        if covers { art.show(t.album.picUrl, points: 48) }
-        title.text = t.name
-        by.text = t.episode && !covers ? [t.released, clock(Double(t.duration) / 1000)].filter { !$0.isEmpty }.joined(separator: " · ") : t.by
+        art.isHidden = !style.covers
+        if style.covers { art.show(t.album.picUrl, points: 48) }
+        named = style.album.map { displayTrackTitle(trackName: t.name, albumName: $0.name) } ?? TrackTitle(name: t.name)
+        by.text = style.by(t)
+        by.isHidden = by.text?.isEmpty != false
+        height.constant = style.height(t)
+        line.isHidden = !style.deep || last
+        if !dark {
+            dim = style.deep ? deepDim : .secondaryLabel
+            for l in [number, by] { l.textColor = dim }
+            dots.configuration?.baseForegroundColor = dim
+        }
         alpha = t.unplayable ? 0.4 : 1
         mark()
     }
@@ -554,8 +612,11 @@ final class SongRow: UIView {
         let now = !dark && track != nil && Vinyl.shared.track?.id == track?.id
         number.isHidden = !numbered || now
         wave.isHidden = !numbered || !now
-        title.textColor = dark ? .white : now ? accent : .label
-        title.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: now ? .semibold : .regular))
+        func font(_ weight: UIFont.Weight) -> UIFont { UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: weight)) }
+        let words = NSMutableAttributedString(string: named.name, attributes: [.font: font(now ? .semibold : .regular), .foregroundColor: dark ? .white : now ? accent : UIColor.label])
+        if named.live { words.append(NSAttributedString(string: " (Live)", attributes: [.font: font(.regular), .foregroundColor: dim])) }
+        title.attributedText = words
+        title.lineBreakMode = .byTruncatingTail
     }
 }
 
@@ -575,16 +636,18 @@ private final class HeadView: UICollectionReusableView {
         NSLayoutConstraint.activate([above, below, press.leadingAnchor.constraint(equalTo: leadingAnchor), press.trailingAnchor.constraint(equalTo: trailingAnchor)])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ text: String, wide: Bool, tap: (() -> Void)?) {
+    func show(_ text: String, wide: Bool, disc: Bool, tap: (() -> Void)?) {
         title.text = text
+        title.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: disc ? 15 : 22, weight: disc ? .semibold : .bold))
+        title.textColor = disc ? deepDim : .label
         chevron.isHidden = tap == nil
         press.tap = tap
         press.isUserInteractionEnabled = tap != nil
         press.isAccessibilityElement = true
         press.accessibilityLabel = text
         press.accessibilityTraits = tap == nil ? .header : .button
-        above.constant = wide ? 12 : 4
-        below.constant = wide ? -14 : -12
+        above.constant = disc ? 6 : wide ? 12 : 4
+        below.constant = disc ? -4 : wide ? -14 : -12
     }
 }
 
