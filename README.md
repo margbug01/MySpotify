@@ -19,7 +19,7 @@ Spotify, in a real desktop app: a native interface, lyrics that scroll, music vi
 </div>
 
 > [!NOTE]
-> From v0.4.17, the interface supports Simplified Chinese and English, from v0.4.23 Italian, and from v0.4.45 Traditional Chinese and Japanese. Choose System, 简体中文, 繁體中文, English, Italiano or 日本語 under Settings → Appearance → Language; the choice is saved and applies immediately. Song titles, artist names and lyrics keep their original content, except that Chinese lyrics and translations show in traditional characters when the interface is in Traditional Chinese.
+> From v0.4.17, the interface supports Simplified Chinese and English, from v0.4.23 Italian, from v0.4.45 Traditional Chinese and Japanese, and from v0.4.55 Spanish. Choose System, 简体中文, 繁體中文, English, Español, Italiano or 日本語 under Settings → Appearance → Language; the choice is saved and applies immediately. Song titles, artist names and lyrics keep their original content, except that Chinese lyrics and translations show in traditional characters when the interface is in Traditional Chinese.
 
 ## Why MySpotify is the best Spotify client
 
@@ -88,6 +88,12 @@ Updating: from 0.4.0 on, click 更新并重启 (Update and restart) under 设置
 The Intel build has passed cross-compilation and package checks. Sign-in, music / MV playback and in-app updates still need testing on a physical Intel Mac. Please report your Mac model, macOS version and error log in [#15](https://github.com/margbug01/MySpotify/issues/15) if anything fails.
 
 Updating: from 0.4.0 on, click 更新并重启 (Update and restart) under 设置 › 关于 (Settings › About), or use the MySpotify menu's 检查更新… (Check for Updates). The app must be somewhere writable such as Applications; one opened from inside the dmg can't update itself. Coming from 0.3.0 takes one manual update: quit the old version and overwrite it in Applications with the new one. Settings and your sign-in aren't kept in the app, so nothing is lost.
+
+### Android (beta)
+
+Download `MySpotify-<version>-android-arm64.apk` from [Releases](https://github.com/margbug01/MySpotify/releases/latest) and open it on the phone or tablet; Android asks once to allow installing from that app. It needs Android 10 or later on an arm64 device.
+
+The interface is in Chinese only for now. The app can't update itself: install a newer APK over it, and your sign-in and settings stay.
 
 ### Linux (experimental)
 

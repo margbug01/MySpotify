@@ -19,7 +19,7 @@ Spotify, in una vera app desktop: interfaccia nativa, testi che scorrono, video 
 </div>
 
 > [!NOTE]
-> Dalla v0.4.17 l'interfaccia è disponibile in cinese semplificato e inglese, dalla v0.4.23 anche in italiano e dalla v0.4.45 in cinese tradizionale e giapponese. In Impostazioni › Aspetto › Lingua scegli Sistema, 简体中文, 繁體中文, English, Italiano o 日本語; la scelta viene salvata e si applica subito. Titoli dei brani, nomi degli artisti e testi restano com'erano; con l'interfaccia in cinese tradizionale, i testi e le traduzioni in cinese appaiono in caratteri tradizionali.
+> Dalla v0.4.17 l'interfaccia è disponibile in cinese semplificato e inglese, dalla v0.4.23 anche in italiano, dalla v0.4.45 in cinese tradizionale e giapponese e dalla v0.4.55 in spagnolo. In Impostazioni › Aspetto › Lingua scegli Sistema, 简体中文, 繁體中文, English, Español, Italiano o 日本語; la scelta viene salvata e si applica subito. Titoli dei brani, nomi degli artisti e testi restano com'erano; con l'interfaccia in cinese tradizionale, i testi e le traduzioni in cinese appaiono in caratteri tradizionali.
 
 ## Perché MySpotify è il miglior client Spotify
 
@@ -88,6 +88,12 @@ Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Inf
 La build Intel ha superato i controlli di cross-compilazione e del pacchetto. Accesso, riproduzione di musica / MV e aggiornamenti dall'app vanno ancora provati su un Mac Intel reale. Se qualcosa non va, indica modello del Mac, versione di macOS e log degli errori in [#15](https://github.com/margbug01/MySpotify/issues/15).
 
 Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Informazioni, oppure usa «Controlla aggiornamenti…» nel menu MySpotify. L'app deve stare in un posto scrivibile, come Applicazioni; una aperta direttamente dal dmg non può aggiornarsi. Da 0.3.0 serve un aggiornamento manuale: esci dalla vecchia versione e sovrascrivila in Applicazioni con la nuova. Impostazioni e accesso non stanno nell'app, quindi non si perde nulla.
+
+### Android (beta)
+
+Scarica `MySpotify-<versione>-android-arm64.apk` da [Releases](https://github.com/margbug01/MySpotify/releases/latest) e aprilo sul telefono o sul tablet; Android chiede una volta di consentire l'installazione da quell'app. Serve un dispositivo arm64 con Android 10 o successivo.
+
+Per ora l'interfaccia è solo in cinese. L'app non può aggiornarsi da sola: installa il nuovo APK sopra quello esistente, accesso e impostazioni restano.
 
 ### Linux (sperimentale)
 

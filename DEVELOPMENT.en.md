@@ -47,7 +47,7 @@ sh scripts/build.sh
 The icons are all drawn by `tools/icons.py` (on Windows, with Pillow, using headless Edge to render the SVGs). `resources/icon.svg`/`icon.png` is the program's icon; `icon-small.svg` is a simplified version for 16–24 pixels (two grooves, thicker); `icon.ico` combines the two by size. `internal/app/tray.png` is the template icon for the tray and the Mac menu bar (only black and transparent: drawn white automatically on a dark Windows taskbar, tinted by macOS itself). `AppIcon.icon` is the Icon Composer document for the Mac Dock (light and dark backgrounds, `macos.icon` in `mygo.json`; it's compiled in only when `mygo build` runs on a Mac with Xcode 26, otherwise falling back to an `.icns` made from `icon.png`). After changing the icon or version, run `python tools/icons.py` first, then regenerate `rsrc_windows_amd64.syso`, which holds the icon, version information and manifest (also change the version in `mygo.json`):
 
 ```
-go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.54 --file-version 0.4.54 --original-filename MySpotify.exe --arch amd64 --out rsrc
+go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.55 --file-version 0.4.55 --original-filename MySpotify.exe --arch amd64 --out rsrc
 ```
 
 ### Releasing
@@ -68,6 +68,12 @@ macOS arm64 / amd64, Windows amd64 and Linux amd64 are packaged at once on a Mac
    - `build.noindex/darwin-arm64/`: the dmg (renamed to `MySpotify-<version>-macos-arm64.dmg`), `vinyl-<version>-darwin-arm64.tar.gz`, `*.delta`, `update-darwin-arm64.json`
    - `build.noindex/darwin-amd64/`: the dmg (renamed to `MySpotify-<version>-macos-amd64.dmg`), `vinyl-<version>-darwin-amd64.tar.gz`, `*.delta` (when earlier versions exist), `update-darwin-amd64.json`
    - `build.noindex/windows-amd64/`: put the program files in this folder and a `README.txt` into `MySpotify-<version>-windows-amd64/` and zip it under the same name; add `vinyl-<version>-windows-amd64.tar.gz`, `*.delta`, `update-windows-amd64.json`
+
+The Android package is built separately and needs a JDK, the Android SDK with its NDK, and `gomobile`. `android/keystore.properties` names the signing key and, like the key, stays out of the repository; without that key, installed copies can't be upgraded in place. The version comes from `mygo.json`. Rename the result `MySpotify-<version>-android-arm64.apk` and upload it with the rest:
+
+```sh
+ANDROID_HOME=<SDK directory> sh android/build.sh release
+```
 
 Linux attachments include the `.deb`, `.tar.gz`, `update-linux-amd64.json` and `install-linux-webview.sh`; the install script also ships in the app's resources. Desktop users install the dependencies separately.
 
