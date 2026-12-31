@@ -236,4 +236,20 @@
     <string name="listening_minutes">%1$d 分鐘</string>
     <string name="listening_short">不到 1 分鐘</string>
     <string name="listening_failed">清除失敗，請稍後再試</string>
+
+    <string name="view_track">前往歌曲</string>
+    <string name="view_credits">查看製作人員</string>
+    <string name="credits">製作人員</string>
+    <string name="credit_source">來源</string>
+    <string name="no_credits">Spotify 沒有這首歌曲的製作人員資訊</string>
+    <string name="copy_song_artist">複製曲名與藝人</string>
+    <string name="song_plays">%1$s 次播放</string>
+    <string name="song_recommended">相似歌曲</string>
+    <string name="artist_popular">%1$s 的熱門作品</string>
+    <string name="profile_followers">%1$s 位粉絲</string>
+    <string name="profile_following">正在追蹤 %1$s 人</string>
+    <string name="public_playlists">公開播放清單</string>
+    <string name="no_public_playlists">沒有公開播放清單</string>
+    <string name="more_public_playlists">還有 %1$s 個播放清單在 Spotify 上</string>
+    <string name="song_copied">已複製</string>
 </resources>

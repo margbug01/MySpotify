@@ -215,7 +215,10 @@ fun SettingsPage() {
             SettingsHeading(resources.getString(R.string.account))
             SettingsCard {
                 val p = Vinyl.profile
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                val profileLink = if (p != null && p.userId.isNotBlank()) {
+                    Modifier.clickable { app.open(Page.User(p.userId)) }
+                } else Modifier
+                Row(Modifier.fillMaxWidth().then(profileLink).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (p != null) {
                         Avatar(p, 52.dp)
                         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {

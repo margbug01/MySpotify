@@ -96,8 +96,9 @@ final class TrackMenu: UIViewController {
     private let track: Track, list: Playlist?
 
     /// Shows t's menu; list is the page's it was asked on.
-    static func show(_ t: Track, in list: Playlist? = nil) {
+    static func show(_ t: Track, in list: Playlist? = nil, more: Bool = false) {
         let menu = TrackMenu(t, list)
+        menu.more = more
         menu.loadViewIfNeeded()
         let sheet = menu.sheetPresentationController
         let height = menu.content.systemLayoutSizeFitting(CGSize(width: 327, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height + 32
@@ -114,10 +115,12 @@ final class TrackMenu: UIViewController {
 
     private let scroll = Scroll()
     private var content = UIView()
+    private var more = false
 
     private var items: [(String, String, () -> Void)] {
         let t = track, vinyl = Vinyl.shared
         func mine(_ what: @escaping () -> Void) -> () -> Void { { vinyl.signedIn(what) } }
+        var extra: [(String, String, () -> Void)] = []
         var items: [(String, String, () -> Void)] = [
             ("text.line.first.and.arrowtriangle.forward", String(localized: "下一首播放"), mine { vinyl.playNext(t); toast(String(localized: "会在这首之后播放")) }),
             ("text.line.last.and.arrowtriangle.forward", String(localized: "加入待播清单"), mine { vinyl.addToQueue(t); toast(String(localized: "已加入待播清单")) }),
@@ -127,11 +130,20 @@ final class TrackMenu: UIViewController {
             items += [
                 (liked ? "heart.fill" : "heart", liked ? String(localized: "取消喜欢") : String(localized: "喜欢"), mine { vinyl.like(t, !liked) }),
                 ("plus.circle", String(localized: "添加到歌单"), mine { AddToPlaylist.show(t) }),
-                ("dot.radiowaves.left.and.right", String(localized: "开始电台"), mine { vinyl.startRadio(t.uri, t.name) }),
             ]
+            let current = Root.current?.showing?.route
+            if current != .song(t.id), current != .song(t.likeID) {
+                extra.append(("music.note", String(localized: "查看歌曲"), { Root.current?.open(.song(t.id)) }))
+            }
+            extra.append(("person.2", String(localized: "查看制作人员"), { CreditsSheet.show(t) }))
+            extra.append(("doc.on.doc", String(localized: "复制歌名和歌手"), {
+                UIPasteboard.general.string = [t.name, t.by].filter { !$0.isEmpty }.joined(separator: " - ")
+                toast(String(localized: "已复制"))
+            }))
+            extra.append(("dot.radiowaves.left.and.right", String(localized: "开始电台"), mine { vinyl.startRadio(t.uri, t.name) }))
         }
         if let list, vinyl.isMine(list), !t.uid.isEmpty {
-            items.append(("minus.circle", String(localized: "从这张歌单移除"), {
+            extra.append(("minus.circle", String(localized: "从这张歌单移除"), {
                 attempt(String(localized: "已移除"), String(localized: "没能移除")) {
                     try await vinyl.remove(t, from: list.uri)
                     NotificationCenter.default.post(name: .library, object: list.uri)
@@ -149,6 +161,11 @@ final class TrackMenu: UIViewController {
         items.append(("square.and.arrow.up", String(localized: "分享"), {
             if let link = webLink(t.uri), let top = UIViewController.top { top.share([link], from: top.view) }
         }))
+        if more { return extra }
+        if !extra.isEmpty {
+            let source = list
+            items.append(("ellipsis", String(localized: "更多"), { TrackMenu.show(t, in: source, more: true) }))
+        }
         return items
     }
 

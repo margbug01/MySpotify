@@ -243,4 +243,20 @@
     <string name="listening_minutes">%1$d min</string>
     <string name="listening_short">Menos de 1 min</string>
     <string name="listening_failed">No se pudieron borrar. Inténtalo de nuevo más tarde.</string>
+
+    <string name="view_track">Ir a la canción</string>
+    <string name="view_credits">Ver créditos</string>
+    <string name="credits">Créditos</string>
+    <string name="credit_source">Fuente</string>
+    <string name="no_credits">Spotify no tiene créditos para esta canción.</string>
+    <string name="copy_song_artist">Copiar canción y artista</string>
+    <string name="song_plays">%1$s reproducciones</string>
+    <string name="song_recommended">Canciones similares</string>
+    <string name="artist_popular">%1$s: lanzamientos populares</string>
+    <string name="profile_followers">%1$s seguidores</string>
+    <string name="profile_following">Siguiendo a %1$s</string>
+    <string name="public_playlists">Listas públicas</string>
+    <string name="no_public_playlists">No hay listas públicas</string>
+    <string name="more_public_playlists">%1$s listas más en Spotify</string>
+    <string name="song_copied">Copiado</string>
 </resources>

@@ -98,7 +98,9 @@ final class SettingsPage: UITableViewController {
     @objc private func fill() {
         let set = Settings.shared, vinyl = Vinyl.shared
         let account: [Row] = if let me = vinyl.profile {
-            [Row(title: me.name, detail: me.userId == me.name ? "" : me.userId),
+            [Row(title: me.name, detail: me.userId == me.name ? "" : me.userId, tap: { [weak self] _ in
+                self?.dismiss(animated: true) { Root.current?.open(.profile(me.userId)) }
+            }),
              Row(title: String(localized: "退出登录"), color: .systemRed, tap: { [weak self] in self?.leave($0) })]
         } else {
             [Row(title: vinyl.restoring ? String(localized: "正在登录…") : String(localized: "登录 Spotify"), color: accent, tap: { [weak self] _ in self?.dismiss(animated: true) { SignIn.show() } })]

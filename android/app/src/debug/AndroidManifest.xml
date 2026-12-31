@@ -4,6 +4,11 @@
         <activity
             android:name=".MockActivity"
             android:exported="true"
+            android:process=":screenshots"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection" />
+        <activity
+            android:name=".CatalogMockActivity"
+            android:exported="false"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|locale|layoutDirection" />
     </application>

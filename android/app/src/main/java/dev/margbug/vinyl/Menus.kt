@@ -1,5 +1,14 @@
 package dev.margbug.vinyl
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.runtime.key
+import dev.margbug.vinyl.TrackActions.Panel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import android.os.Build
@@ -71,7 +80,7 @@ fun TrackMenu(entry: TrackActions) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(key(entry.panel) { rememberScrollState() })
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 16.dp),
         ) {
@@ -122,82 +131,101 @@ fun TrackMenu(entry: TrackActions) {
 
             Spacer(Modifier.height(12.dp))
 
-            // Grouped Action Menu Card
-            val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
-                if (!t.episode) {
-                    val liked = t.likeId in Vinyl.liked
-                    add(
-                        Triple(
-                            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            if (liked) resources.getString(R.string.unlike) else resources.getString(R.string.like),
-                        ) {
-                            signedIn {
-                                Vinyl.like(t, !liked)
-                                app.menu = null
-                            }
-                        }
-                    )
-                    add(
-                        Triple(Icons.AutoMirrored.Rounded.PlaylistAdd, resources.getString(R.string.add_playlist)) {
-                            signedIn {
-                                app.menu = null
-                                app.addTo = t
-                            }
-                        }
-                    )
-                }
-                if (entry.playlist != null && !t.uid.isNullOrBlank()) {
-                    add(Triple(Icons.Rounded.RemoveCircleOutline, resources.getString(R.string.remove_playlist_track)) {
-                        app.menu = null
-                        Vinyl.runAction {
-                            io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
-                            Vinyl.playlistChanged(entry.playlist)
-                            toast(resources.getString(R.string.removed_playlist_track))
-                        }
-                    })
-                }
-                add(
-                    Triple(Icons.AutoMirrored.Rounded.PlaylistPlay, resources.getString(R.string.play_next)) {
+            if (entry.panel == Panel.Credits) {
+                CreditsPanel(t.id)
+                return@Column
+            }
+            val actions = buildList<MoreAction> {
+                if (entry.panel == Panel.Main) {
+                    add(MoreAction(Icons.AutoMirrored.Rounded.PlaylistPlay, resources.getString(R.string.play_next)) {
                         signedIn {
                             Vinyl.playNext(t)
                             app.menu = null
                             toast(resources.getString(R.string.queued_next))
                         }
-                    }
-                )
-                add(
-                    Triple(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.add_queue)) {
+                    })
+                    add(MoreAction(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.add_queue)) {
                         signedIn {
                             Vinyl.addToQueue(t)
                             app.menu = null
                             toast(resources.getString(R.string.added_queue))
                         }
+                    })
+                    if (!t.episode) {
+                        val liked = t.likeId in Vinyl.liked
+                        add(MoreAction(
+                            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            resources.getString(if (liked) R.string.unlike else R.string.like),
+                        ) {
+                            signedIn {
+                                Vinyl.like(t, !liked)
+                                app.menu = null
+                            }
+                        })
+                        add(MoreAction(Icons.AutoMirrored.Rounded.PlaylistAdd, resources.getString(R.string.add_playlist)) {
+                            signedIn {
+                                app.menu = null
+                                app.addTo = t
+                            }
+                        })
                     }
-                )
-                if (!t.episode) {
-                    add(
-                        Triple(Icons.Rounded.Radio, resources.getString(R.string.song_radio)) {
+                    if (t.album.id.isNotEmpty()) {
+                        add(MoreAction(Icons.Rounded.Album, resources.getString(if (t.episode) R.string.view_podcast else R.string.view_album)) {
+                            app.open(pageOf(t.album.id))
+                        })
+                    }
+                    if (!t.episode) t.artists.filter { it.id.isNotEmpty() }.forEach { a ->
+                        add(MoreAction(Icons.Rounded.Person, resources.getString(R.string.view_artist, a.name)) {
+                            app.open(Page.Artist(artistUri(a.id)))
+                        })
+                    }
+                    val share = shareAction(context, t.uri)
+                    add(MoreAction(share.icon, share.label) {
+                        app.menu = null
+                        share.run()
+                    })
+                    add(MoreAction(Icons.Rounded.MoreHoriz, resources.getString(R.string.more)) {
+                        app.menu = entry.copy(panel = Panel.More)
+                    })
+                } else {
+                    add(MoreAction(Icons.AutoMirrored.Rounded.ArrowBack, resources.getString(R.string.back)) {
+                        app.menu = entry.copy(panel = Panel.Main)
+                    })
+                    if (!t.episode) {
+                        val current = app.current as? Page.Song
+                        if (current == null || (current.id != t.id && current.id != t.likeId)) {
+                            add(MoreAction(Icons.Rounded.MusicNote, resources.getString(R.string.view_track)) {
+                                app.open(Page.Song(t.id))
+                            })
+                        }
+                        add(MoreAction(Icons.Rounded.Groups, resources.getString(R.string.view_credits)) {
+                            app.menu = entry.copy(panel = Panel.Credits)
+                        })
+                        add(MoreAction(Icons.Rounded.Radio, resources.getString(R.string.song_radio)) {
                             signedIn {
                                 app.menu = null
                                 toast(resources.getString(R.string.starting_radio))
                                 Vinyl.runAction { Vinyl.startRadio(t.uri, t.name) }
                             }
-                        }
-                    )
-                    t.artists.filter { it.id.isNotEmpty() }.forEach { a ->
-                        add(
-                            Triple(Icons.Rounded.Person, resources.getString(R.string.view_artist, a.name)) {
-                                app.open(Page.Artist(artistUri(a.id)))
-                            }
-                        )
+                        })
                     }
-                }
-                if (t.album.id.isNotEmpty()) {
-                    add(
-                        Triple(Icons.Rounded.Album, if (t.episode) resources.getString(R.string.view_podcast) else resources.getString(R.string.view_album)) {
-                            app.open(pageOf(t.album.id))
-                        }
-                    )
+                    val copy = resources.getString(R.string.copy_song_artist)
+                    add(MoreAction(Icons.Rounded.ContentCopy, copy) {
+                        val text = listOf(t.name, t.artistNames).filter { it.isNotBlank() }.joinToString(" - ")
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(copy, text))
+                        app.menu = null
+                        if (Build.VERSION.SDK_INT < 33) toast(resources.getString(R.string.song_copied))
+                    })
+                    if (entry.playlist != null && !t.uid.isNullOrBlank()) {
+                        add(MoreAction(Icons.Rounded.RemoveCircleOutline, resources.getString(R.string.remove_playlist_track)) {
+                            app.menu = null
+                            Vinyl.runAction {
+                                io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
+                                Vinyl.playlistChanged(entry.playlist)
+                                toast(resources.getString(R.string.removed_playlist_track))
+                            }
+                        })
+                    }
                 }
             }
 
@@ -206,8 +234,8 @@ fun TrackMenu(entry: TrackActions) {
                     .fillMaxWidth()
                     .glass(RoundedCornerShape(20.dp), Color.White.copy(alpha = if (vc.dark) 0.08f else 0.55f))
             ) {
-                actions.forEachIndexed { idx, (icon, label, action) ->
-                    MenuItem(icon = icon, label = label, onClick = action)
+                actions.forEachIndexed { idx, action ->
+                    MenuItem(icon = action.icon, label = action.label, onClick = action.run)
                     if (idx < actions.lastIndex) {
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 52.dp, end = 16.dp),

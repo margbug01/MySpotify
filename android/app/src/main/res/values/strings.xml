@@ -236,4 +236,20 @@
     <string name="listening_minutes">%1$d 分钟</string>
     <string name="listening_short">不足 1 分钟</string>
     <string name="listening_failed">清除失败，请稍后再试</string>
+
+    <string name="view_track">查看歌曲</string>
+    <string name="view_credits">查看制作人员</string>
+    <string name="credits">制作人员</string>
+    <string name="credit_source">来源</string>
+    <string name="no_credits">Spotify 没有这首歌的制作人员信息</string>
+    <string name="copy_song_artist">复制歌名和歌手</string>
+    <string name="song_plays">%1$s 次播放</string>
+    <string name="song_recommended">相似歌曲</string>
+    <string name="artist_popular">%1$s 的热门作品</string>
+    <string name="profile_followers">%1$s 位粉丝</string>
+    <string name="profile_following">关注 %1$s 人</string>
+    <string name="public_playlists">公开歌单</string>
+    <string name="no_public_playlists">没有公开歌单</string>
+    <string name="more_public_playlists">还有 %1$s 个歌单在 Spotify 上</string>
+    <string name="song_copied">已复制</string>
 </resources>
