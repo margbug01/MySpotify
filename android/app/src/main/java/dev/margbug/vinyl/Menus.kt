@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.margbug.vinyl.mobile.Mobile
 
 // TrackMenu shows a preview card and grouped Apple-style action sheet when a
 // song or episode is long-pressed or opened via ⋯.
@@ -219,11 +218,7 @@ fun TrackMenu(entry: TrackActions) {
                     if (entry.playlist != null && !t.uid.isNullOrBlank()) {
                         add(MoreAction(Icons.Rounded.RemoveCircleOutline, resources.getString(R.string.remove_playlist_track)) {
                             app.menu = null
-                            Vinyl.runAction {
-                                io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
-                                Vinyl.playlistChanged(entry.playlist)
-                                toast(resources.getString(R.string.removed_playlist_track))
-                            }
+                            app.moves.remove(entry.playlist, t)
                         })
                     }
                 }

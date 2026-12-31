@@ -155,6 +155,8 @@ object Vinyl : Host {
 
     fun signOut() {
         Mobile.signOut()
+        playingFrom = ""
+        playingTracks = emptyList()
         profile = null
         liked = emptySet()
         saved = emptySet()
@@ -192,12 +194,14 @@ object Vinyl : Host {
 
     // The page whose songs were put on last, "" for none.
     private var playingFrom by mutableStateOf("")
+    private var playingTracks by mutableStateOf<List<Track>>(emptyList())
 
     // isOn is whether what is on is from the page uri with those tracks. An
     // album's songs say so themselves, after the app was closed too.
     fun isOn(uri: String, tracks: List<Track>): Boolean {
         val t = playback.track ?: return false
-        val ofAlbum = uriKind(uri) == "album" && t.album.id.substringAfterLast(':') == uri.substringAfterLast(':')
+        if (playingFrom == uri && playingTracks != tracks) return false
+        val ofAlbum = playingFrom.isEmpty() && uriKind(uri) == "album" && t.album.id.substringAfterLast(':') == uri.substringAfterLast(':')
         return (playingFrom == uri || ofAlbum) && tracks.any { it.id == t.id }
     }
 
@@ -209,9 +213,10 @@ object Vinyl : Host {
     fun play(tracks: List<Track>, start: Int, shuffle: Boolean? = null, from: String = "") {
         ensureService()
         playingFrom = from
-        val list = json.encodeToString(ListSerializer(Track.serializer()), tracks)
+        playingTracks = tracks
         scope.launch {
             io {
+                val list = json.encodeToString(ListSerializer(Track.serializer()), tracks)
                 Mobile.play(list, start.toLong())
                 if (shuffle != null && json.decodeFromString<Playback>(Mobile.state()).shuffle != shuffle) Mobile.toggleShuffle()
             }

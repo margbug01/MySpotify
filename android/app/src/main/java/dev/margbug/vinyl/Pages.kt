@@ -359,7 +359,21 @@ fun SearchPage() {
     val collapse = rememberCollapseFraction(listState)
     val queryState = app.search
     val desk = LocalShell.current != Shell.Phone
-    val asked = app.query
+    val typed = queryState.text.toString().trim()
+    LaunchedEffect(typed, queryState.composition) {
+        if (queryState.composition == null && typed != app.query) {
+            if (typed.isNotEmpty()) kotlinx.coroutines.delay(300)
+            app.query = typed
+        }
+    }
+    val asked = app.query.takeIf { it == typed }.orEmpty()
+    val showRecent = !desk && app.history.focused && queryState.text.isBlank() && app.history.terms.isNotEmpty()
+    fun openedResult() {
+        if (asked == queryState.text.toString().trim()) app.history.update(note = asked)
+    }
+    LaunchedEffect(asked, showRecent) {
+        if (showRecent || asked.isNotEmpty()) listState.scrollToItem(0)
+    }
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         val key = "search:$asked"
@@ -377,7 +391,7 @@ fun SearchPage() {
                 SearchPillField(
                     state = queryState,
                     onSearch = {
-                        app.query = queryState.text.toString().trim()
+                        app.submitSearch()
                         focus.clearFocus()
                     },
                     onClear = {
@@ -387,7 +401,9 @@ fun SearchPage() {
                 )
             }
 
-            if (asked.isEmpty() || found == null) {
+            if (showRecent) {
+                recentSearches(app, sidebar = false)
+            } else if (asked.isEmpty() || found == null) {
                 item(key = "browse-categories") { BrowseCategoriesSection() }
             } else {
                 when (found) {
@@ -402,7 +418,7 @@ fun SearchPage() {
                                 Column {
                                     SectionTitle(resources.getString(R.string.songs))
                                     songs.forEachIndexed { i, t ->
-                                        TrackRow(t, showDivider = i < songs.lastIndex) { app.play(f.tracks, i) }
+                                        TrackRow(t, showDivider = i < songs.lastIndex) { openedResult(); app.play(f.tracks, i) }
                                     }
                                     if (f.tracks.size > songs.size || (all && f.tracks.size > 6)) {
                                         TextButton(
@@ -415,10 +431,10 @@ fun SearchPage() {
                                 }
                             }
                         }
-                        artistCards(resources.getString(R.string.artists), f.artists) { app.open(Page.Artist(it.uri)) }
-                        cards(resources.getString(R.string.albums), f.albums) { app.open(pageOf(it.uri)) }
-                        cards(resources.getString(R.string.playlists), f.playlists) { app.open(pageOf(it.uri)) }
-                        cards(resources.getString(R.string.podcasts), f.podcasts) { app.open(pageOf(it.uri)) }
+                        artistCards(resources.getString(R.string.artists), f.artists) { openedResult(); app.open(Page.Artist(it.uri)) }
+                        cards(resources.getString(R.string.albums), f.albums) { openedResult(); app.open(pageOf(it.uri)) }
+                        cards(resources.getString(R.string.playlists), f.playlists) { openedResult(); app.open(pageOf(it.uri)) }
+                        cards(resources.getString(R.string.podcasts), f.podcasts) { openedResult(); app.open(pageOf(it.uri)) }
                         if (f.tracks.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.playlists.isEmpty() && f.podcasts.isEmpty()) {
                             item(key = "empty") {
                                 Text(resources.getString(R.string.no_results, asked), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
@@ -461,7 +477,7 @@ private fun SearchPillField(
                 cursorBrush = SolidColor(vc.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { onSearch() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = resources.getString(R.string.search) },
+                modifier = Modifier.fillMaxWidth().searchFocus().semantics { contentDescription = resources.getString(R.string.search) },
             )
         }
         if (state.text.isNotEmpty()) {
@@ -808,7 +824,7 @@ private fun DeepTracksPage(uri: String) {
     val vc = LocalVinylColors.current
     val context = LocalContext.current
     val key = "tracks:$uri"
-    val r = remote(key) { json.decodeFromString<Playlist>(io { Mobile.detail(uri) }) }
+    val r = remote(key) { io { json.decodeFromString<Playlist>(Mobile.detail(uri)) } }
     val p = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
     // The cover shrinks away under the bar first; the page's colour comes in
@@ -819,6 +835,24 @@ private fun DeepTracksPage(uri: String) {
     val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
     val beside = isTwoPane()
     val headerWidth = 340.dp
+    val filter = rememberTrackFilter(uri)
+    val tools = uri == LIKED || p?.kind == "playlist" || p?.kind == "album"
+    val view = filter.view(p?.tracks.orEmpty(), p?.takeIf { it.kind == "album" }?.name)
+    val queue = view.tracks
+    val songState = if (beside) rememberLazyListState() else listState
+    if (beside) {
+        val controls = Triple(filter.text, filter.order, filter.descending)
+        var previous by remember { mutableStateOf(controls) }
+        LaunchedEffect(controls) {
+            if (previous != controls) songState.scrollToItem(0)
+            previous = controls
+        }
+    }
+    val movable = mine && filter.original && !app.moves.busy && remember(view) {
+        queue.all { !it.uid.isNullOrBlank() }
+    }
+    val drag = rememberSongDrag(songState, if (beside) 0 else 1, if (movable) queue.size else 0)
+    val dragModifier = Modifier.songDrag(drag) { from, to -> app.moves.move(uri, from, to) }
     val phone = LocalShell.current == Shell.Phone
     val backdrop = rememberBackdrop()
 
@@ -837,11 +871,11 @@ private fun DeepTracksPage(uri: String) {
         ) {
             Loaded(key, r) { list ->
                 val album = list.takeIf { it.kind == "album" }
-                val parts = remember(list) { discs(list.tracks) }
+                val parts = view.parts
                 val songs: LazyListScope.() -> Unit = {
-                    if (list.tracks.isEmpty()) {
+                    if (queue.isEmpty()) {
                         item(key = "empty") {
-                            Text(resources.getString(R.string.empty), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                            Text(if (filter.text.isEmpty()) resources.getString(R.string.empty) else resources.getString(R.string.no_results, filter.text), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
                         }
                     }
                     parts.forEach { disc ->
@@ -857,14 +891,17 @@ private fun DeepTracksPage(uri: String) {
                             }
                         }
                         itemsIndexed(disc.tracks, key = { i, t -> "${disc.first + i}:${t.id}" }) { i, t ->
-                            TrackRow(
-                                t = t,
-                                number = i + 1,
-                                showCover = album == null,
-                                showDivider = i < disc.tracks.lastIndex,
-                                playlist = if (mine) uri else null,
-                                album = album,
-                            ) { app.play(list.tracks, disc.first + i, from = uri) }
+                            val index = disc.first + i
+                            MovableSong(drag, index) {
+                                TrackRow(
+                                    t = t,
+                                    number = view.numbers?.get(index) ?: (i + 1),
+                                    showCover = album == null,
+                                    showDivider = i < disc.tracks.lastIndex,
+                                    playlist = if (mine) uri else null,
+                                    album = album,
+                                ) { app.play(queue, index, shuffle = if (filter.original) null else false, from = uri) }
+                            }
                         }
                     }
                 }
@@ -872,25 +909,25 @@ private fun DeepTracksPage(uri: String) {
                 if (beside) {
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.width(headerWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
-                            ListHeader(list, uri, mine) { 0f }
+                            ListHeader(list, uri, mine, queue, filter.takeIf { tools }) { 0f }
                         }
                         // Its own place: the header is not in this list, so the
                         // other layout's scroll position means nothing here.
                         LazyColumn(
-                            state = rememberLazyListState(),
-                            modifier = Modifier.weight(1f).statusBarsPadding(),
+                            state = songState,
+                            modifier = Modifier.weight(1f).statusBarsPadding().then(dragModifier),
                             contentPadding = PaddingValues(top = 12.dp, bottom = room),
                             content = songs,
                         )
                     }
                 } else {
                     LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        state = songState,
+                        modifier = Modifier.fillMaxSize().then(dragModifier),
                         contentPadding = PaddingValues(bottom = room),
                     ) {
                         item(key = "header") {
-                            ListHeader(list, uri, mine) { if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat() }
+                            ListHeader(list, uri, mine, queue, filter.takeIf { tools }) { if (listState.firstVisibleItemIndex > 0) Float.MAX_VALUE else listState.firstVisibleItemScrollOffset.toFloat() }
                         }
                         songs()
                     }
@@ -898,6 +935,7 @@ private fun DeepTracksPage(uri: String) {
             }
         }
 
+        UndoRemoval(uri, app.moves)
         FloatingPageTopBar(
             title = if (uri == LIKED) resources.getString(R.string.liked_songs) else p?.name.orEmpty(),
             // Side by side, the name is there to read all along.
@@ -909,8 +947,8 @@ private fun DeepTracksPage(uri: String) {
             veil = top,
             actions = {
                 val list = p ?: return@FloatingPageTopBar
-                BarPlay(!beside && headerGone && list.tracks.any { !it.unplayable }, Vinyl.isPlaying(uri, list.tracks), Color.White, Color.Black) {
-                    app.playOrPause(uri, list.tracks)
+                BarPlay(!beside && headerGone && queue.any { !it.unplayable }, Vinyl.isPlaying(uri, queue), Color.White, Color.Black) {
+                    app.playOrPause(uri, queue)
                 }
                 MoreButton(buildList {
                     if (mine) {
@@ -942,12 +980,12 @@ private val HeaderFoot = 14.dp
 // ListHeader is the cover, what it is, and the buttons. scrolled is how far it
 // has gone up, in pixels.
 @Composable
-private fun ListHeader(list: Playlist, uri: String, mine: Boolean, scrolled: () -> Float) {
+private fun ListHeader(list: Playlist, uri: String, mine: Boolean, queue: List<Track>, filter: TrackFilter?, scrolled: () -> Float) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val playable = list.tracks.any { !it.unplayable }
+    val playable = queue.any { !it.unplayable }
     val shape = RoundedCornerShape(10.dp)
 
     Column(
@@ -1039,15 +1077,15 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, scrolled: () 
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (playable) {
-                val shuffled = Vinyl.playback.shuffle && Vinyl.isOn(uri, list.tracks)
+                val shuffled = Vinyl.playback.shuffle && Vinyl.isOn(uri, queue)
                 GlassDisc(Icons.Rounded.Shuffle, resources.getString(R.string.shuffle), if (shuffled) vc.accent else vc.textPrimary) {
-                    app.shuffle(list.tracks, from = uri)
+                    app.shuffle(queue, from = uri)
                 }
-                val playing = Vinyl.isPlaying(uri, list.tracks)
+                val playing = Vinyl.isPlaying(uri, queue)
                 Row(
                     Modifier
                         .size(156.dp, 44.dp)
-                        .press(depth = 0.96f) { app.playOrPause(uri, list.tracks) }
+                        .press(depth = 0.96f) { app.playOrPause(uri, queue) }
                         .background(Color.White, CircleShape),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -1079,6 +1117,7 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, scrolled: () 
                 }
             }
         }
+        if (filter != null) TrackTools(filter)
     }
 }
 
@@ -1162,9 +1201,9 @@ fun ArtistPage(uri: String) {
                             }
                         }
                     }
-                    cards(resources.getString(R.string.albums), a.albums.items) { app.open(pageOf(it.uri)) }
-                    cards(resources.getString(R.string.singles), a.singles.items) { app.open(pageOf(it.uri)) }
-                    cards(resources.getString(R.string.compilations), a.compilations.items) { app.open(pageOf(it.uri)) }
+                    releaseShelf(app, a, ReleaseKind.Albums, a.albums)
+                    releaseShelf(app, a, ReleaseKind.Singles, a.singles)
+                    releaseShelf(app, a, ReleaseKind.Compilations, a.compilations)
                     cards(resources.getString(R.string.featured), a.popular) { app.open(pageOf(it.uri)) }
                     artistCards(resources.getString(R.string.related), a.related) { app.open(Page.Artist(it.uri)) }
                     val bio = plain(a.bio)

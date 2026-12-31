@@ -114,7 +114,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
             }
         }
         paths.start(queue: .global())
-        Task { await restore() }
+        Task { if !mocked { await restore() } }
     }
 
     static let logFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Vinyl/vinyl.log")
@@ -125,6 +125,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         for wait in [3.0, 8, 0] {
             do {
                 let json = try await io(MobileRestore)
+                guard !mocked else { return }
                 profile = json.isEmpty ? nil : try decode(json)
                 break
             } catch {
@@ -280,8 +281,15 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         drop("list:" + list.uri)
     }
 
+    func playlistChanged(_ list: Playlist, refresh: Bool = false) {
+        guard isMine(list) else { return }
+        if context == list.uri { context = "" }
+        if refresh { drop("list:" + list.uri) } else { pages["list:" + list.uri] = list }
+        NotificationCenter.default.post(name: .library, object: list.uri)
+    }
+
     func remove(_ t: Track, from uri: String) async throws {
-        _ = try await io { MobileRemoveFromPlaylist(uri, t.uid, $0) }
+        if !mocked { _ = try await io { MobileRemoveFromPlaylist(uri, t.uid, $0) } }
         drop("list:" + uri)
     }
 

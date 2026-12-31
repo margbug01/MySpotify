@@ -284,12 +284,15 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
     private let finder = UISearchController(searchResultsController: nil)
     private let field = UISearchBar()
     private var query = "", wait: DispatchWorkItem?
+    private var focused = false
+    private var searchBar: UISearchBar { wide ? finder.searchBar : field }
 
     override func viewDidLoad() {
         title = String(localized: "搜索")
         navigationItem.largeTitleDisplayMode = .always
         if wide {
             finder.searchResultsUpdater = self
+            finder.searchBar.delegate = self
             finder.obscuresBackgroundDuringPresentation = false
             finder.searchBar.placeholder = title
             navigationItem.searchController = finder
@@ -318,7 +321,39 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
 
     func updateSearchResults(for search: UISearchController) { typed(search.searchBar) }
     func searchBar(_ bar: UISearchBar, textDidChange: String) { typed(bar) }
-    func searchBarSearchButtonClicked(_ bar: UISearchBar) { bar.resignFirstResponder() }
+    func searchBarTextDidBeginEditing(_ bar: UISearchBar) {
+        focused = true
+        if query.isEmpty { load() }
+    }
+    func searchBarTextDidEndEditing(_ bar: UISearchBar) {
+        focused = false
+        if query.isEmpty { load() }
+    }
+    func searchBarSearchButtonClicked(_ bar: UISearchBar) { submit(bar.text ?? "") }
+
+    private func submit(_ text: String) {
+        guard searchBar.searchTextField.markedTextRange == nil else { return }
+        type(text)
+        wait?.cancel()
+        SearchHistory.note(query)
+        searchBar.resignFirstResponder()
+        load()
+    }
+
+    override func open(_ item: Item) {
+        SearchHistory.note(query)
+        super.open(item)
+    }
+    override func play(_ tracks: [Track], _ at: Int, _ from: String) {
+        SearchHistory.note(query)
+        super.play(tracks, at, from)
+    }
+    #if DEBUG
+    func focusSearch() {
+        if wide { finder.isActive = true }
+        DispatchQueue.main.async { self.searchBar.becomeFirstResponder() }
+    }
+    #endif
 
     private func typed(_ bar: UISearchBar) {
         // Pinyin not yet picked into characters is not a query.
@@ -326,6 +361,8 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
         let new = (bar.text ?? "").trimmingCharacters(in: .whitespaces)
         guard new != query else { return }
         query = new
+        // Invalidate pending responses before the debounce, and retire the old tappable rows.
+        clearResults()
         wait?.cancel()
         let go = DispatchWorkItem { [weak self] in self?.load() }
         wait = go
@@ -341,6 +378,12 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
     override func fetch() async throws -> [Block] {
         let query = query
         guard !query.isEmpty else {
+            if focused {
+                let recent = SearchHistory.recent
+                if !recent.isEmpty {
+                    return SearchHistory.rows(recent, submit: { [weak self] in self?.submit($0) }, refresh: { [weak self] in self?.load() })
+                }
+            }
             var all: [Category] = try await Vinyl.shared.page("categories") { try await ask(MobileCategories) }
             // Spotify's own tile for the charts leads to the app's page of them.
             if !all.contains(where: { $0.uri == chartsURI }) {
@@ -368,6 +411,7 @@ final class ListPage: Feed {
         case .charts: String(localized: "排行榜")
         case .recent: String(localized: "最近播放")
         case .shelf(let what): what.title
+        case .releases(_, let kind): kind.title
         case .section(_, let name), .category(_, let name): name
         default: nil
         }
@@ -383,6 +427,7 @@ final class ListPage: Feed {
     private var again = false
     private var key: String {
         switch route {
+        case .releases(let artist, let kind): kind.key(artist)
         case .section(let uri, _): "section:" + uri
         case .category(let uri, _): "category:" + uri
         case .recent: "recent"
@@ -396,6 +441,8 @@ final class ListPage: Feed {
         var blocks: [Block] = []
         var empty = String(localized: "这里还没有内容")
         switch route {
+        case .releases(let artist, let kind):
+            blocks = [try await kind.grid(artist)]
         case .charts:
             let lists: [Playlist] = try await vinyl.page(key) { try await ask(MobileCharts) }
             blocks = [.grid("", lists.map(Item.init))]
@@ -503,9 +550,42 @@ final class Album: Feed {
         try await Vinyl.shared.page("list:" + uri) { try await ask { MobileArtist(uri, $0) } }
     }
 
-    override var playlist: Playlist? { got }
-    override func forget() { Vinyl.shared.drop(key) }
-    override func top() -> [Block] { beside ? [] : [.view(head)] }
+    override var playlist: Playlist? { searchable && index == nil ? nil : got }
+    private var index: SongIndex?
+    private var relatedAlbums: Block?
+    private var visibleContext: String?
+    private var context: String { visibleContext ?? item.uri }
+    private var searchable: Bool { item.isAlbum || item.uri == likedURI || kind(of: item.uri) == "playlist" }
+    private lazy var tools: ListTools = {
+        let tools = ListTools()
+        tools.changed = { [weak self] in
+            guard let self, self.index != nil else { return }
+            self.load()
+        }
+        tools.reorder = { [weak self] in
+            guard let self, let got = self.got, self.index != nil, self.tools.selection.original, Vinyl.shared.isMine(got),
+                  PlaylistRemoval.canReorder(got.uri) else { return }
+            view.endEditing(true)
+            present(UINavigationController(rootViewController: PlaylistOrder(got)), animated: true)
+        }
+        return tools
+    }()
+    override func forget() {
+        index = nil
+        if !Vinyl.shared.mocked { Vinyl.shared.drop(key) }
+    }
+    override func accountChanged() {
+        index = nil
+        got = nil
+        tracks = []
+        if searchable { tools.allowEditing(false) }
+        super.accountChanged()
+    }
+    override func top() -> [Block] {
+        var blocks: [Block] = beside ? [] : [.view(head)]
+        if searchable { blocks.append(.view(tools.view)) }
+        return blocks
+    }
 
     // MARK: What it shows
 
@@ -520,31 +600,41 @@ final class Album: Feed {
             let songs = allSongs ? a.topTracks : Array(a.topTracks.prefix(5))
             var blocks: [Block] = [.songs(String(localized: "热门歌曲"), songs, SongStyle(numbers: true, from: item.uri, whole: a.topTracks))]
             if a.topTracks.count > 5 { blocks.append(.view(moreSongs)) }
-            blocks += [(String(localized: "热门作品"), a.popular), (String(localized: "全部专辑"), a.albums?.items ?? []), (String(localized: "单曲和 EP"), a.singles?.items ?? []), (String(localized: "全部合辑"), a.compilations?.items ?? [])]
-                .map { .strip($0.0, $0.1.map { p in Item(uri: p.uri, name: p.name, cover: p.cover, note: p.note) }, nil) }
+            blocks += a.releaseStrips(item)
             blocks.append(.strip(String(localized: "相似艺人"), a.related.map(Item.init), nil))
             let bio = plain(a.bio)
             if !bio.isEmpty { blocks.append(.view(stack(.vertical, 10, [label(String(localized: "艺人简介"), 22, .bold), label(bio, 14, .regular, .secondaryLabel, lines: 0)]))) }
             return blocks
         }
         if item.uri == likedURI, Vinyl.shared.profile == nil { fill(); return [signInFirst] }
+        let request = asked
+        if searchable, let index, let got { return try await filtered(got, index, request) }
         let p = try await Album.detail(item.uri)
+        guard request == asked else { return [] }
         got = p
-        tracks = p.tracks
         if item.uri != likedURI { item.name = p.name; if !p.cover.isEmpty { item.cover = p.cover } }
         fill()
-        guard !p.tracks.isEmpty else { return [.view(Notice(String(localized: "这里还没有歌曲")))] }
-        var style = SongStyle(numbers: item.isAlbum, covers: !item.isAlbum && kind(of: item.uri) != "show", from: item.uri, whole: p.tracks, album: item.isAlbum ? p : nil, deep: true)
-        guard item.isAlbum, p.tracks.contains(where: { $0.discNumber > 1 }) else { return [.songs("", p.tracks, style)] }
-        style.disc = true
-        var discs: [Block] = []
-        while style.first < p.tracks.count {
-            let n = p.tracks[style.first].discNumber
-            let songs = Array(p.tracks[style.first...].prefix { $0.discNumber == n })
-            discs.append(.songs(String(localized: "光盘 \(n)"), songs, style))
-            style.first += songs.count
+        if searchable {
+            let index = SongIndex(p.tracks, albumName: item.isAlbum ? p.name : "")
+            self.index = index
+            tools.allowEditing(Vinyl.shared.isMine(p) && p.tracks.count > 1 && p.tracks.allSatisfy { !$0.uid.isEmpty })
+            return try await filtered(p, index, request)
         }
-        return discs
+        tracks = p.tracks
+        guard !tracks.isEmpty else { return [.view(Notice(String(localized: "这里还没有歌曲")))] }
+        return [.songs("", tracks, SongStyle(covers: false, from: item.uri, deep: true))]
+    }
+
+    private func filtered(_ p: Playlist, _ index: SongIndex, _ request: Int) async throws -> [Block] {
+        let selection = tools.selection
+        let rows = try await index.rows(selection)
+        guard request == asked else { return [] }
+        tracks = rows.tracks
+        visibleContext = selection.original ? nil : item.uri + "#" + UUID().uuidString
+        sync()
+        var blocks = rows.blocks(p, album: item.isAlbum, selection: selection, context: context)
+        if let relatedAlbums { blocks.append(relatedAlbums) }
+        return blocks
     }
 
     private var moreSongs: UIView {
@@ -562,7 +652,11 @@ final class Album: Feed {
             guard let a = try? await Album.artist(by.uri) else { return }
             var seen: Set = [item.uri]
             let others = ((a.albums?.items ?? []) + (a.singles?.items ?? [])).filter { seen.insert($0.uri).inserted }
-            if !others.isEmpty { append(.strip(String(localized: "\(a.name)的更多专辑"), others.map { Item(uri: $0.uri, name: $0.name, cover: $0.cover, note: $0.note) }, .item(Item(by)))) }
+            if !others.isEmpty {
+                let block = Block.strip(String(localized: "\(a.name)的更多专辑"), others.map(Item.release), .item(Item(by)))
+                relatedAlbums = block
+                append(block)
+            }
         }
     }
 
@@ -715,7 +809,12 @@ final class Album: Feed {
 
     // MARK: What its buttons do
 
-    private var isPlayingThis: Bool { Vinyl.shared.context == item.uri && Vinyl.shared.track != nil }
+    override func play(_ tracks: [Track], _ at: Int, _ from: String) {
+        if visibleContext == from, Vinyl.shared.playback.shuffle { Vinyl.shared.toggleShuffle() }
+        super.play(tracks, at, from)
+    }
+
+    private var isPlayingThis: Bool { Vinyl.shared.context == context && Vinyl.shared.track != nil }
 
     private func start() {
         if isPlayingThis { return Vinyl.shared.togglePlay() }
@@ -724,7 +823,7 @@ final class Album: Feed {
             if !tracks.isEmpty { toast(String(localized: "这里的歌在你的地区都听不了")) }
             return
         }
-        Vinyl.shared.play(tracks, at: first, from: item.uri)
+        Vinyl.shared.play(tracks, at: first, from: context)
     }
 
     private func toggleKept() {
@@ -786,7 +885,11 @@ final class Album: Feed {
     override func libraryChanged(_ note: Notification) {
         sync()
         // A song was taken out of it, or its hearts changed.
-        if note.object as? String == item.uri { load() }
+        if note.object as? String == item.uri {
+            index = nil
+            if searchable { tools.allowEditing(false) }
+            load()
+        }
     }
 
     /// The buttons say what the player is doing.

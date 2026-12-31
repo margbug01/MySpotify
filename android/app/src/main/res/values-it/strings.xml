@@ -124,7 +124,6 @@
     <string name="remove_library">Rimuovi dalla libreria</string>
     <string name="remove_playlist_track">Rimuovi dalla playlist</string>
     <string name="removed_library">Rimosso dalla libreria</string>
-    <string name="removed_playlist_track">Rimosso dalla playlist</string>
     <string name="rename_playlist">Rinomina playlist</string>
     <string name="reorder">Trascina per riordinare</string>
     <string name="repeat">Ripeti</string>
@@ -259,4 +258,19 @@
     <string name="no_public_playlists">Nessuna playlist pubblica</string>
     <string name="more_public_playlists">Altre %1$s playlist su Spotify</string>
     <string name="song_copied">Copiato</string>
+    <string name="list_filter">Cerca in questo elenco</string>
+    <string name="list_sort">Ordina</string>
+    <string name="list_original">Ordine originale</string>
+    <string name="list_title">Titolo</string>
+    <string name="list_artist">Artista</string>
+    <string name="list_album">Album</string>
+    <string name="list_duration">Durata</string>
+    <string name="list_desc">Ordine inverso</string>
+    <string name="list_move">Riordina</string>
+    <string name="list_undo">Annulla</string>
+    <string name="list_removed">Brano rimosso dalla playlist</string>
+    <string name="list_all">Mostra tutto</string>
+    <string name="search_recent">Ricerche recenti</string>
+    <string name="search_clear">Cancella le ricerche recenti</string>
+    <string name="search_forget">Elimina ricerca</string>
 </resources>

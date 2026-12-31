@@ -70,6 +70,18 @@ func Artist(uri string) (string, error) {
 	return asJSON(a, err)
 }
 
+// ArtistReleases returns the whole section, newest first, with localized notes.
+func ArtistReleases(uri, name, kind string) (string, error) {
+	r, err := spotify.ArtistReleases(uri, name, spotify.ReleaseKind(kind))
+	if err != nil {
+		return "", err
+	}
+	for i := range r.Items {
+		r.Items[i].Note = r.Items[i].DisplayNote()
+	}
+	return asJSON(r, nil)
+}
+
 // found is what a search finds, of every kind.
 type found struct {
 	Tracks    []spotify.Track      `json:"tracks"`

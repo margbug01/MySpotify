@@ -124,7 +124,6 @@
     <string name="remove_library">從音樂庫移除</string>
     <string name="remove_playlist_track">從這份播放清單移除</string>
     <string name="removed_library">已從音樂庫移除</string>
-    <string name="removed_playlist_track">已從播放清單移除</string>
     <string name="rename_playlist">重新命名播放清單</string>
     <string name="reorder">拖曳以排序</string>
     <string name="repeat">重複播放</string>
@@ -252,4 +251,19 @@
     <string name="no_public_playlists">沒有公開播放清單</string>
     <string name="more_public_playlists">還有 %1$s 個播放清單在 Spotify 上</string>
     <string name="song_copied">已複製</string>
+    <string name="list_filter">搜尋列表</string>
+    <string name="list_sort">排序</string>
+    <string name="list_original">原始順序</string>
+    <string name="list_title">曲名</string>
+    <string name="list_artist">藝人</string>
+    <string name="list_album">專輯</string>
+    <string name="list_duration">時長</string>
+    <string name="list_desc">倒序</string>
+    <string name="list_move">調整順序</string>
+    <string name="list_undo">還原</string>
+    <string name="list_removed">已從歌單移除</string>
+    <string name="list_all">顯示全部</string>
+    <string name="search_recent">最近搜尋</string>
+    <string name="search_clear">清除搜尋紀錄</string>
+    <string name="search_forget">刪除搜尋紀錄</string>
 </resources>
