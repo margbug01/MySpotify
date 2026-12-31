@@ -95,7 +95,7 @@ internal fun DeviceSheet() {
             if (list.error.isNotEmpty() || (!list.connecting && list.devices.isEmpty())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(resources.getString(R.string.connect_failed), color = vc.error, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { Mobile.wakeConnect() }) {
+                    TextButton(onClick = { Mobile.retryConnect() }) {
                         Text(resources.getString(R.string.retry), color = vc.accent)
                     }
                 }

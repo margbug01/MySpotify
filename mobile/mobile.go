@@ -99,7 +99,7 @@ func SetProxy(proxy string) error {
 // NetworkChanged retires idle tunnels and reopens both dealer connections.
 func NetworkChanged() {
 	spotify.Client.CloseIdleConnections()
-	WakeConnect()
+	RetryConnect()
 }
 
 // SetHighQuality asks for the highest bitrate, Premium's, from the next

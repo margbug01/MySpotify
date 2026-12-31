@@ -98,11 +98,21 @@ func activeDevice() string {
 	return ""
 }
 
-// WakeConnect retires suspended sockets immediately, keeping the last
-// playback target until a fresh cluster arrives.
-func WakeConnect() { loop.do(wakeConnect) }
+// WakeConnect reopens the links a suspension killed, as the app comes back.
+// Live ones stay: opening them anew has Spotify forget what plays here.
+func WakeConnect() {
+	loop.do(func() {
+		if s := phone.current; s != nil && s.Client.Stale() {
+			reconnect()
+		}
+	})
+}
 
-func wakeConnect() {
+// RetryConnect opens both links anew, as the listener asks for.
+func RetryConnect() { loop.do(reconnect) }
+
+// reconnect keeps the last playback target until a fresh cluster arrives.
+func reconnect() {
 	if s := phone.current; s != nil {
 		s.Observer, s.Receiver, s.Ref, s.Err = false, false, nil, ""
 		s.Client.Reconnect()
@@ -204,7 +214,7 @@ func DisableDeviceVolume() {
 		phone.adjustable = false
 		if s := phone.current; s != nil {
 			s.Client.FixedVolume.Store(true)
-			wakeConnect()
+			reconnect()
 		}
 	})
 }

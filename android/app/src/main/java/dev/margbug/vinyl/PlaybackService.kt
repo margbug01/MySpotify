@@ -55,7 +55,6 @@ class PlaybackService : MediaSessionService() {
     private lateinit var wifi: WifiManager.WifiLock
     private var playing = false
     private var noisyOn = false
-    private var stopWatchingCalls: (() -> Unit)? = null
 
     private val listener = { followPlayback() }
 
@@ -170,15 +169,6 @@ class PlaybackService : MediaSessionService() {
             if (!noisyOn) {
                 registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
                 noisyOn = true
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    val audio = getSystemService(AudioManager::class.java)
-                    val calls = AudioManager.OnModeChangedListener { mode ->
-                        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION ||
-                            mode == AudioManager.MODE_RINGTONE) Mobile.pauseLocal()
-                    }
-                    audio.addOnModeChangedListener(mainExecutor, calls)
-                    stopWatchingCalls = { audio.removeOnModeChangedListener(calls) }
-                }
             }
         } else {
             stopHolding()
@@ -189,8 +179,6 @@ class PlaybackService : MediaSessionService() {
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         if (noisyOn) {
-            stopWatchingCalls?.invoke()
-            stopWatchingCalls = null
             unregisterReceiver(noisy)
             noisyOn = false
         }

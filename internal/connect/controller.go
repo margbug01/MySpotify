@@ -981,11 +981,11 @@ func (a Controller) Control(action string, value any) bool {
 			a.Desktop.ClearChoice(false)
 		}
 	}
-	if state == nil || state.applying {
+	if state == nil || state.applying || state.Lost {
 		return false
 	}
 	if !state.Observer || !state.Receiver {
-		if a.isRemote() || state.Ref != nil || a.Desktop == nil && !a.Player.Playing() {
+		if a.isRemote() || state.Ref != nil {
 			if action == "play" || action == "jump" {
 				if a.Desktop != nil {
 					a.Desktop.ClearChoice(false)
@@ -994,9 +994,6 @@ func (a Controller) Control(action string, value any) bool {
 			a.Notify(l10n.T("Connect 正在重连，请稍后"))
 			return true
 		}
-		return false
-	}
-	if state.Lost {
 		return false
 	}
 	state.Mu.RLock()

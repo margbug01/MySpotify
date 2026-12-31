@@ -327,9 +327,9 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     Unit
                 }
                 val error = @Composable {
-                    if (p.remote || p.connecting) {
+                    if (p.remote) {
                         Text(p.outputLabel(), color = vc.accentOnDarkBackdrop, fontSize = 13.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                     }
                     if (p.error.isNotEmpty()) {
                         Text(

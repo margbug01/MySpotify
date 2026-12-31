@@ -44,6 +44,7 @@ type Connect struct {
 	Name          string
 	DeviceType    string
 	FixedVolume   atomic.Bool
+	heard         [2]atomic.Int64 // when each link last heard from the dealer, by the wall clock, 0 while down
 	linkMu        sync.Mutex
 	link          context.Context
 	interrupt     context.CancelFunc
@@ -184,6 +185,18 @@ func (c *Connect) Reconnect() {
 	c.link, c.interrupt = context.WithCancel(c.ctx)
 }
 
+// Stale reports whether a link is down, or silent for longer than the dealer
+// takes to answer a ping. It goes by the wall clock, as the other one stands
+// still while a phone sleeps.
+func (c *Connect) Stale() bool {
+	for i := range c.heard {
+		if time.Now().UnixNano()-c.heard[i].Load() > int64(35*time.Second) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Connect) loop(receiver bool) {
 	delay := time.Second
 	for c.ctx.Err() == nil {
@@ -244,6 +257,11 @@ func (c *Connect) session(link context.Context, receiver bool) error {
 			}
 		}
 	}()
+	heard := &c.heard[0]
+	if receiver {
+		heard = &c.heard[1]
+	}
+	defer heard.Store(0)
 	registered := false
 	connection := ""
 	defer func() {
@@ -268,6 +286,7 @@ func (c *Connect) session(link context.Context, receiver bool) error {
 		if err != nil {
 			return errors.New(l10n.T("Connect: Dealer 已断开"))
 		}
+		heard.Store(time.Now().UnixNano())
 		var msg struct {
 			Type     string            `json:"type"`
 			URI      string            `json:"uri"`
@@ -370,6 +389,12 @@ func (c *Connect) registerReceiver(ctx context.Context, connection string) error
 	raw, err := c.request(ctx, http.MethodPost, "/track-playback/v1/devices", "", body)
 	if err != nil {
 		log.Printf("connect: register receiver device_type=%s change_volume=%t: %v", c.DeviceType, adjustable, err)
+		var turned *ConnectError
+		if c.DeviceType != "computer" && errors.As(err, &turned) && (turned.Status == http.StatusBadRequest || turned.Status == http.StatusForbidden || turned.Status == http.StatusUnprocessableEntity) {
+			// The web player this registers as may only be a computer: the
+			// next try, once the link is back, says so.
+			c.DeviceType = "computer"
+		}
 		return err
 	}
 	var result struct {

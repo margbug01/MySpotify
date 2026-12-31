@@ -195,3 +195,36 @@ func TestConnectRegisterReceiverInitialVolume(t *testing.T) {
 		})
 	}
 }
+
+// A phone turned down as one registers as a computer on the next try, rather
+// than never being a device to play on.
+func TestConnectRegistersAsComputerOnceTurnedDown(t *testing.T) {
+	oldClient := Client
+	idMu.Lock()
+	oldID := current
+	idMu.Unlock()
+	defer func() { Client = oldClient; SetIdentity(oldID) }()
+	SetIdentity(Identity{Token: "test-token", ClientToken: "test-client", Expires: time.Now().Add(time.Hour)})
+	Client = &http.Client{Transport: lyricsTransport(func(req *http.Request) (*http.Response, error) {
+		var got struct {
+			Device struct {
+				Type string `json:"device_type"`
+			} `json:"device"`
+		}
+		json.NewDecoder(req.Body).Decode(&got)
+		status := 200
+		if got.Device.Type != "computer" {
+			status = 400
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"initial_seq_num":1}`)), Header: http.Header{}}, nil
+	})}
+	c := NewConnect("phone", "Vinyl", nil)
+	defer c.Close()
+	c.DeviceType = "smartphone"
+	if c.registerReceiver(context.Background(), "conn") == nil {
+		t.Fatal("the refusal was lost")
+	}
+	if err := c.registerReceiver(context.Background(), "conn"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -92,7 +92,7 @@ private final class Devices: UITableViewController {
                 if self.tableView.tableFooterView == nil { self.tableView.tableFooterView = self.footer }
             } else { self.tableView.tableFooterView = nil }
             self.navigationItem.leftBarButtonItem = next.error.isEmpty ? nil : UIBarButtonItem(
-                systemItem: .refresh, primaryAction: UIAction { _ in Vinyl.shared.tell { MobileWakeConnect() } })
+                systemItem: .refresh, primaryAction: UIAction { _ in Vinyl.shared.tell { MobileRetryConnect() } })
             self.navigationItem.leftBarButtonItem?.accessibilityLabel = String(localized: "重试")
             self.tableView.reloadData()
         }

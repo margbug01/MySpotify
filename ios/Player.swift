@@ -473,10 +473,11 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     /// Who the song is by, or why it does not play.
     private func say() {
-        let p = vinyl.playback
+        let p = vinyl.playback, by = p.track?.by ?? "", said = p.subtitle ?? ""
+        let both = p.error.isEmpty && said != by
         for l in [names[1], smallNames[1]] {
-            l.numberOfLines = p.error.isEmpty && !p.remote ? 1 : 2
-            l.text = p.subtitle
+            l.numberOfLines = p.error.isEmpty && !both ? 1 : 2
+            l.text = both ? "\(by)\n\(said)" : said
             l.textColor = p.error.isEmpty ? UIColor(white: 1, alpha: 0.6) : UIColor(rgb: 0xFFB340)
         }
     }

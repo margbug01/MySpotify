@@ -3,6 +3,9 @@ package connect
 import (
 	"testing"
 	"time"
+
+	"vinyl/internal/player"
+	"vinyl/internal/spotify"
 )
 
 // A change Spotify would not take shows what it says again; one it took is
@@ -47,5 +50,21 @@ func TestHeldLetsGo(t *testing.T) {
 	h.until = time.Now().Add(-time.Second)
 	if v, _ := h.show(true, true, false); !v {
 		t.Fatal("held past its time")
+	}
+}
+
+// Without a link to Spotify Connect a phone still plays: only what plays on
+// another device waits for it. A phone starting up, offline or turned down by
+// Spotify could not start a song.
+func TestPlaysHereWithoutALink(t *testing.T) {
+	state := &State{Client: spotify.NewConnect("phone", "", nil)}
+	defer state.Client.Close()
+	c := Controller{Current: &state, Player: player.New(func(fn func()) { fn() }), Notify: func(string) {}}
+	if c.Control("toggle", nil) {
+		t.Error("playing here waited for the link")
+	}
+	state.Cluster.Active = "speaker"
+	if !c.Control("toggle", nil) {
+		t.Error("playing elsewhere started here instead")
 	}
 }
