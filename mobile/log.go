@@ -4,40 +4,59 @@ import (
 	"bytes"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
 )
 
-// Only known diagnostic events cross into the phone log. Free-form errors
-// can echo signed URLs, proxy credentials or the listener's search terms.
-var diagnostic = regexp.MustCompile(`^(?:\d{4}/\d\d/\d\d \d\d:\d\d:\d\d )?(?:` + strings.Join([]string{
-	`app: started`,
-	`app: signed in`,
-	`app: (?:request failed|sign-in page|listening backup exclusion): -?\d+`,
-	`app: network (?:Offline|Unreachable|Limited|Other)`,
-	`app: playback: track=(?:true|false) playing=(?:true|false) loading=(?:true|false) at=\d+s background=(?:true|false) failed=(?:true|false)`,
-	`app: background: (?:entered, playing=(?:true|false)|left|out of time|holding on for the song, \d+s left)`,
-	`app: audio: (?:headphones gone|media services were reset|interruption (?:began|ended), playing=(?:true|false) resume=(?:true|false))`,
-	`app: audio: (?:cannot deactivate|no playback category|session not active): -?\d+`,
-	`connect: (?:observer ready|transferred here paused=(?:true|false))`,
-	`connect: cluster generation=\d+ active=(?:true|false) remote=(?:true|false) playing=(?:true|false)`,
-	`player: AVPlayer audio backend`,
-	`player: (?:avplayer )?track \d+:? licence granted`,
-	`player: track \d+ ended seq=\d+ at=[0-9.hms]+ duration=[0-9.hms]+ \((?:media ended|tail stalled)?\)`,
-	`player: network failed the track, again \(\d+\)`,
-	`player: (?:offline,|throttled,) again in [0-9.hms]+`,
-	`player: licence: 401, renewing the identity`,
-	`spotify: [a-zA-Z0-9]+: partial response \(\d+ errors\)`,
-}, "|") + `)$`)
+// What the phone log keeps: what the player and Spotify Connect say went on,
+// and the app's own events. A listener shares it, so it goes without what is
+// theirs alone: see scrub. Other lines can hold anything and stay out.
+var diagnostic = regexp.MustCompile(`^(?:\d{4}/\d\d/\d\d \d\d:\d\d:\d\d )?(?:(?:app|player|connect|listening|restore|renew): |spotify: [a-zA-Z0-9]+: partial response \(\d+ errors\)$)`)
+
+var (
+	address = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"']+`)
+	login   = regexp.MustCompile(`\S+@\S+`)
+	secret  = regexp.MustCompile(`(?i)\b(sp_[a-z]+|[a-z_-]*token|authorization|bearer|cookies?|password)\b["']?[ =:]+["']?[^\s"',}]+`)
+	long    = regexp.MustCompile(`[a-zA-Z0-9_=+-]{32,}`)
+)
+
+// services are the hosts whose names say which request failed. Any other may
+// be the listener's proxy.
+var services = []string{"spotify.com", "spotifycdn.com", "scdn.co", "spotifycdn.net", "music.163.com", "lrclib.net", "github.com"}
+
+// scrub takes out of a line what signs a request or names the listener's
+// proxy, account or search: addresses but for a known service's host, logins,
+// and tokens. A song's ID, 22 characters, stays.
+func scrub(line string) string {
+	line = address.ReplaceAllStringFunc(line, func(raw string) string {
+		if u, err := url.Parse(raw); err == nil {
+			for _, s := range services {
+				if u.Hostname() == s || strings.HasSuffix(u.Hostname(), "."+s) {
+					return "<" + u.Hostname() + ">"
+				}
+			}
+		}
+		return "<address>"
+	})
+	line = login.ReplaceAllString(line, "<login>")
+	line = secret.ReplaceAllString(line, "$1 <secret>")
+	return long.ReplaceAllString(line, "<token>")
+}
 
 type diagnosticWriter struct{ out io.Writer }
 
 func (w diagnosticWriter) Write(p []byte) (int, error) {
-	if !diagnostic.Match(bytes.TrimSuffix(p, []byte("\n"))) {
+	// What follows the first line is a server's answer, or a stack.
+	line, _, _ := bytes.Cut(p, []byte("\n"))
+	if !diagnostic.Match(line) {
 		return len(p), nil
 	}
-	return w.out.Write(p)
+	if _, err := io.WriteString(w.out, scrub(string(line))+"\n"); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // LogTo retains earlier sessions up to a megabyte. Replace legacy logs
