@@ -53,6 +53,8 @@ type Track struct {
 	Queued bool `json:"queued,omitempty"`
 	// Released is an episode's release date, formatted as 2006-01-02.
 	Released string `json:"released,omitempty"`
+	// DiscNumber is the disc it is on, from 1, as an album's page says.
+	DiscNumber int `json:"discNumber,omitempty"`
 }
 
 // ArtistNames joins the track's artists as the credits read.
@@ -106,6 +108,8 @@ type Playlist struct {
 	// Owner is the username of who made a playlist, for their profile.
 	Owner  string
 	Tracks []Track
+	// Year is when an album came out, as its own page says.
+	Year int
 	// Preview holds a chart's top songs, as its card shows them.
 	Preview []ChartLine
 }
@@ -270,7 +274,8 @@ type gqlTrack struct {
 	Playability   struct {
 		Playable bool `json:"playable"`
 	} `json:"playability"`
-	uid string // its place in a playlist
+	DiscNumber int    `json:"discNumber"` // in albums
+	uid        string // its place in a playlist
 
 	// AssociationsV3 counts its music videos, as playlists, albums, the
 	// artist's page and the library give it.
@@ -291,6 +296,7 @@ func (t *gqlTrack) track(album *Album) Track {
 		Unplayable: !t.Playability.Playable,
 		UID:        t.uid,
 		Video:      t.AssociationsV3.VideoAssociations.TotalCount > 0,
+		DiscNumber: t.DiscNumber,
 	}
 	if album != nil {
 		tr.Album = *album
@@ -964,6 +970,9 @@ func album(uri string) (*Playlist, error) {
 		var res struct {
 			AlbumUnion struct {
 				gqlEntity
+				Date struct {
+					IsoString string `json:"isoString"`
+				} `json:"date"`
 				TracksV2 struct {
 					TotalCount int `json:"totalCount"`
 					Items      []struct {
@@ -984,6 +993,8 @@ func album(uri string) (*Playlist, error) {
 			a.Typename = "Album"
 			p, _ := a.gqlEntity.playlist()
 			p.TrackCount = a.TracksV2.TotalCount
+			year, _, _ := strings.Cut(a.Date.IsoString, "-")
+			p.Year, _ = strconv.Atoi(year)
 			pl = &p
 		}
 		al := Album{ID: uri, Name: pl.Name, PicURL: pl.CoverURL}

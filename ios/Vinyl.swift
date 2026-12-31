@@ -410,8 +410,9 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     }
 
     #if DEBUG
+    func mock(_ key: String, _ page: Any) { pages[key] = page }
     func mock(profile: Profile, library: LibraryLists, liked: Set<String>) {
-        for list in library.made { pages["list:" + list.uri] = list }
+        for list in library.made { mock("list:" + list.uri, list) }
         mocked = true
         restoring = false
         self.profile = profile

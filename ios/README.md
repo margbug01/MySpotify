@@ -24,6 +24,8 @@ TEAM=<team id> ./build.sh   # build/Mobile.xcframework and MySpotify.xcodeproj; 
 | `Audio.swift` | The audio session, the lock screen, calls, headphones, the time between songs in the background |
 | `Model.swift` | Go's JSON |
 | `Feed.swift`, `Pages.swift` | The pages, on the phone and the pad: one collection view of blocks |
+| `Palette.swift` | The colours an album's page, and the day's mix on home, take from a cover |
+| `Titles.swift` | Folds a concert's name out of its songs' names, on an album's page only; `tests/check_titles.swift` checks it |
 | `Player.swift` | The full player, its queue and lyrics; `Root`, which holds the layouts under it |
 | `Bar.swift` | The phone's tabs. From iOS 26 the folding bar is the system's; before, `FloatingBar` |
 | `Pad.swift` | The pad's split view and side bar |

@@ -39,7 +39,23 @@ final class Root: UIViewController {
     /// The page last handed to the phone's tabs.
     private var handed = Route.home
     var playerShown = false { didSet { setNeedsStatusBarAppearanceUpdate() } }
-    override var preferredStatusBarStyle: UIStatusBarStyle { playerShown ? .lightContent : .default }
+    override var preferredStatusBarStyle: UIStatusBarStyle { playerShown || showing?.overDark == true ? .lightContent : .default }
+    /// The bars follow the page on screen: the status bar what is under it, and those at the foot a page
+    /// that is dark all the way down.
+    func dress() {
+        setNeedsStatusBarAppearanceUpdate()
+        let style = showing?.overrideUserInterfaceStyle ?? .unspecified
+        if wide { desk.dock.overrideUserInterfaceStyle = style } else { tabs.dress(style, around: traitCollection.userInterfaceStyle) }
+    }
+    override func traitCollectionDidChange(_ before: UITraitCollection?) {
+        super.traitCollectionDidChange(before)
+        if before?.userInterfaceStyle != traitCollection.userInterfaceStyle { dress() }
+    }
+    /// The page on screen, under the player if that is up.
+    var showing: Feed? {
+        if wide { return desk.showing }
+        return tabs.pages.indices.contains(tabs.selectedIndex) ? tabs.pages[tabs.selectedIndex].topViewController as? Feed : nil
+    }
 
     init(_ tabs: Tabs) { self.tabs = tabs; super.init(nibName: nil, bundle: nil); Root.current = self }
     required init?(coder: NSCoder) { fatalError() }
@@ -111,6 +127,7 @@ final class Root: UIViewController {
             }
             tabs.view.isHidden = wide
             if desk.parent != nil { desk.view.isHidden = !wide }
+            dress()
         }
         if wide { desk.view.frame = view.bounds }
         // In a narrow window the window controls sit on the pages' own titles.
@@ -869,7 +886,7 @@ final class QueueList: UITableView, UITableViewDataSource, UITableViewDelegate {
     func tableView(_: UITableView, numberOfRowsInSection: Int) -> Int { songs.count }
     func tableView(_ table: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
         let cell = table.dequeueReusableCell(withIdentifier: "song", for: at) as! QueueCell
-        cell.row.show(songs[at.row], number: nil, covers: true)
+        cell.row.show(songs[at.row], number: nil)
         return cell
     }
     func tableView(_ table: UITableView, didSelectRowAt at: IndexPath) {

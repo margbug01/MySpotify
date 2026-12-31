@@ -4,6 +4,8 @@ import UIKit
 // Spotify's green, brighter on dark. What is drawn on it is black, as Spotify does.
 let accent = UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? 0x1ED760 : 0x1DB954) }
 let onAccent = UIColor.black
+/// The smaller text on a page of a cover's colours, which Artwork keeps deep enough for it.
+let deepDim = UIColor(white: 1, alpha: 0.78)
 
 extension UIColor {
     convenience init(rgb: Int, _ a: CGFloat = 1) {
@@ -116,6 +118,26 @@ func solidWhenScrolled(_ item: UINavigationItem) {
     item.scrollEdgeAppearance = clear
     item.standardAppearance = solid
     item.compactAppearance = solid
+}
+
+/// What a page's top bar lies on once it scrolls: a haze of a colour, without an edge at its foot.
+final class Veil: UIView {
+    private let haze = UIVisualEffectView(effect: UIBlurEffect(style: .regular)), fade = Wash([.black, .black, .clear], [0, 0.86, 1])
+    init(_ color: UIColor) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        alpha = 0
+        tint(color)
+        haze.mask = fade
+        addSubview(haze)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func tint(_ color: UIColor) { haze.contentView.backgroundColor = color.withAlphaComponent(0.72) }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        haze.frame = bounds
+        fade.frame = bounds
+    }
 }
 
 // MARK: - Mini player (the tab bar's bottom accessory)

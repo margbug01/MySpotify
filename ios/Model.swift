@@ -55,6 +55,7 @@ struct Track: Codable, Hashable {
     @Or var linkedFrom = ""
     @Or var queued = false
     @Or var released = ""
+    @Or var discNumber = 0
 
     var uri: String { (episode ? "spotify:episode:" : "spotify:track:") + id }
     /// Who a row says it is by: a podcast for an episode.
@@ -93,9 +94,10 @@ struct Playlist: Codable, Hashable {
     @Or var note = ""
     @Or var owner = ""
     @Or var tracks: [Track] = []
+    @Or var year = 0
     enum CodingKeys: String, CodingKey {
         case uri = "ID", name = "Name", cover = "CoverURL", about = "Description", trackCount = "TrackCount"
-        case creator = "Creator", artists = "Artists", note = "Note", owner = "Owner", tracks = "Tracks"
+        case creator = "Creator", artists = "Artists", note = "Note", owner = "Owner", tracks = "Tracks", year = "Year"
     }
     var byline: String {
         if !artists.isEmpty { return artists.map(\.name).joined(separator: nameComma) }
@@ -179,6 +181,9 @@ struct Releases: Codable, Hashable {
 struct ArtistPage: Codable {
     @Or var name = ""
     @Or var avatar = ""
+    /// The wide picture over the page, if the artist has one.
+    @Or var banner = ""
+    @Or var verified = false
     @Or var monthlyListeners = 0
     @Or var bio = ""
     @Or var followed = false
@@ -189,7 +194,7 @@ struct ArtistPage: Codable {
     var compilations: Releases?
     @Or var related: [ArtistCard] = []
     enum CodingKeys: String, CodingKey {
-        case name = "Name", avatar = "Avatar", monthlyListeners = "MonthlyListeners", bio = "Bio", followed = "Followed"
+        case name = "Name", avatar = "Avatar", banner = "Banner", verified = "Verified", monthlyListeners = "MonthlyListeners", bio = "Bio", followed = "Followed"
         case topTracks = "TopTracks", popular = "Popular", albums = "Albums", singles = "Singles"
         case compilations = "Compilations", related = "Related"
     }
