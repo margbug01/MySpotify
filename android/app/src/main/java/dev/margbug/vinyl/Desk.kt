@@ -1,5 +1,7 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -111,7 +113,7 @@ private val CardGap = 24.dp
 private fun homeKey(facet: String) = "home:${Vinyl.profile?.userId}:$facet"
 
 @Composable
-private fun rememberHome(facet: String): Remote<Home> =
+internal fun rememberHome(facet: String): Remote<Home> =
     remote(homeKey(facet)) { json.decodeFromString<Home>(io { Mobile.homeFacet(facet) }) }
 
 // MARK: the sidebar
@@ -140,24 +142,24 @@ fun Sidebar(modifier: Modifier = Modifier) {
         SidebarSearch()
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             item {
-                NavRow(Icons.Rounded.Home, "为你推荐", atHome) { if (!atHome) app.open(Page.Home) else app.drawer = false }
+                NavRow(Icons.Rounded.Home, resources.getString(R.string.for_you), atHome) { if (!atHome) app.open(Page.Home) else app.drawer = false }
             }
             if (daily.isNotEmpty()) item {
                 val page = Page.Tracks(daily)
-                NavRow(Icons.Rounded.CalendarToday, "每日推荐", current == page) { app.open(page) }
+                NavRow(Icons.Rounded.CalendarToday, resources.getString(R.string.daily), current == page) { app.open(page) }
             }
-            item { NavRow(Icons.Rounded.BarChart, "排行榜", current == Page.Charts) { app.open(Page.Charts) } }
-            item { NavRow(Icons.Rounded.GridView, "浏览", current == Page.Browse) { app.open(Page.Browse) } }
-            item { NavRow(Icons.Rounded.History, "最近播放", current == Page.Recent) { app.open(Page.Recent) } }
+            item { NavRow(Icons.Rounded.BarChart, resources.getString(R.string.charts), current == Page.Charts) { app.open(Page.Charts) } }
+            item { NavRow(Icons.Rounded.GridView, resources.getString(R.string.browse), current == Page.Browse) { app.open(Page.Browse) } }
+            item { NavRow(Icons.Rounded.History, resources.getString(R.string.recent), current == Page.Recent) { app.open(Page.Recent) } }
             if (Vinyl.profile != null) {
-                item { NavRow(Icons.Rounded.LibraryMusic, "音乐库", app.tab == Tab.Library && current == null) { app.select(Tab.Library) } }
+                item { NavRow(Icons.Rounded.LibraryMusic, resources.getString(R.string.library), app.tab == Tab.Library && current == null) { app.select(Tab.Library) } }
                 item { NewPlaylistButton() }
             }
             if (lib != null) {
-                covers("我的歌单", lib.made.distinctBy { it.uri })
-                covers("我的收藏", lib.saved.distinctBy { it.uri })
+                covers(resources.getString(R.string.my_playlists), lib.made.distinctBy { it.uri })
+                covers(resources.getString(R.string.saved), lib.saved.distinctBy { it.uri })
                 if (lib.artists.isNotEmpty()) {
-                    item { SideHeading("关注的艺人") }
+                    item { SideHeading(resources.getString(R.string.followed_artists)) }
                     items(lib.artists.distinctBy { it.uri }, key = { it.uri }) { a ->
                         Row(
                             Modifier
@@ -197,7 +199,7 @@ private fun SidebarSearch() {
         Modifier
             .fillMaxWidth()
             .padding(top = 12.dp, bottom = 14.dp)
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(vc.chromeButtonFill)
             .padding(horizontal = 10.dp),
@@ -205,7 +207,7 @@ private fun SidebarSearch() {
     ) {
         Icon(Icons.Rounded.Search, null, tint = vc.textSecondary, modifier = Modifier.size(16.dp))
         Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (state.text.isEmpty()) Text("搜索歌曲、歌手", fontSize = 13.5.sp, color = vc.textSecondary, maxLines = 1)
+            if (state.text.isEmpty()) Text(resources.getString(R.string.search_hint), fontSize = 13.5.sp, lineHeight = 16.sp, color = vc.textSecondary)
             BasicTextField(
                 state = state,
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -213,7 +215,7 @@ private fun SidebarSearch() {
                 cursorBrush = SolidColor(vc.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { search() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索" },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = resources.getString(R.string.search) },
             )
         }
     }
@@ -228,7 +230,7 @@ private fun NavRow(icon: ImageVector, label: String, selected: Boolean, onClick:
             .press(depth = 0.96f, onClick = onClick)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) vc.glassPillActive else Color.Transparent)
-            .height(40.dp)
+            .heightIn(min = 40.dp)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -265,7 +267,7 @@ private fun LazyListScope.covers(title: String, lists: List<Playlist>) {
                         CoverFill(p.cover, RoundedCornerShape(8.dp), Modifier.fillMaxWidth().aspectRatio(1f))
                     }
                     Text(
-                        if (p.uri == LIKED) "我喜欢的音乐" else p.name,
+                        if (p.uri == LIKED) resources.getString(R.string.my_likes) else p.name,
                         Modifier.padding(top = 6.dp),
                         fontSize = 12.sp,
                         color = if (app.current == pageOf(p.uri)) vc.accent else vc.textPrimary,
@@ -303,11 +305,11 @@ private fun AccountRow() {
                 if (me == null) app.signingIn = true else app.settings = true
             }
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics { contentDescription = "账号和设置" },
+            .semantics { contentDescription = resources.getString(R.string.account_settings) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (me != null) Avatar(me, 30.dp) else Box(Modifier.size(30.dp).clip(CircleShape).background(vc.glassPillActive))
-        Text(me?.name ?: "登录", Modifier.weight(1f).padding(start = 10.dp), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(me?.name ?: resources.getString(R.string.sign_in), Modifier.weight(1f).padding(start = 10.dp), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(Icons.Rounded.ChevronRight, null, tint = vc.textSecondary, modifier = Modifier.size(18.dp))
     }
 }
@@ -323,7 +325,7 @@ fun SideDrawer(open: Boolean) {
                 .fillMaxSize()
                 .background(Color(0x47000000))
                 .clickable(remember { MutableInteractionSource() }, indication = null) { app.drawer = false }
-                .semantics { contentDescription = "关闭侧边栏" },
+                .semantics { contentDescription = resources.getString(R.string.close_sidebar) },
         )
     }
     AnimatedVisibility(
@@ -345,12 +347,12 @@ fun DeskTopBar() {
         Modifier.fillMaxWidth().background(vc.background).statusBarsPadding().height(52.dp).padding(horizontal = PagePad - 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (LocalShell.current == Shell.Drawer) BarButton(Icons.Rounded.Menu, "侧边栏", vc.textPrimary) { app.drawer = true }
+        if (LocalShell.current == Shell.Drawer) BarButton(Icons.Rounded.Menu, resources.getString(R.string.sidebar), vc.textPrimary) { app.drawer = true }
         val back = app.current != null || app.tab != Tab.Home
-        BarButton(Icons.Rounded.ChevronLeft, "后退", if (back) vc.textPrimary else vc.textTertiary, enabled = back) { app.back() }
-        BarButton(Icons.Rounded.ChevronRight, "前进", if (app.canGoForward) vc.textPrimary else vc.textTertiary, enabled = app.canGoForward) { app.goForward() }
+        BarButton(Icons.Rounded.ChevronLeft, resources.getString(R.string.back), if (back) vc.textPrimary else vc.textTertiary, enabled = back) { app.back() }
+        BarButton(Icons.Rounded.ChevronRight, resources.getString(R.string.forward), if (app.canGoForward) vc.textPrimary else vc.textTertiary, enabled = app.canGoForward) { app.goForward() }
         Spacer(Modifier.weight(1f))
-        BarButton(Icons.Rounded.Settings, "设置", vc.textSecondary, size = 21.dp) { app.settings = true }
+        BarButton(Icons.Rounded.Settings, resources.getString(R.string.settings), vc.textSecondary, size = 21.dp) { app.settings = true }
     }
 }
 
@@ -401,9 +403,9 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
             Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (t == null) {
-                        Text("未在播放", fontSize = 13.sp, color = vc.textSecondary)
+                        Text(resources.getString(R.string.idle), fontSize = 13.sp, color = vc.textSecondary)
                     } else {
-                        Box(Modifier.clickable { open(NowPlayingView.Cover) }.semantics { contentDescription = "打开正在播放" }) {
+                        Box(Modifier.clickable { open(NowPlayingView.Cover) }.semantics { contentDescription = resources.getString(R.string.open_player) }) {
                             Cover(
                                 url = t.album.picUrl,
                                 size = 48.dp,
@@ -430,7 +432,7 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                             val pop = popScale(liked)
                             BarButton(
                                 if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                if (liked) "取消喜欢" else "喜欢",
+                                if (liked) resources.getString(R.string.unlike) else resources.getString(R.string.like),
                                 if (liked) vc.accent else vc.textSecondary,
                                 size = 20.dp * pop,
                             ) { Vinyl.like(t, !liked) }
@@ -440,17 +442,17 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                 if (t == null) return@Row
                 Column(Modifier.weight(1.3f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BarButton(Icons.Rounded.Shuffle, "随机播放", if (p.shuffle) vc.accent else vc.textSecondary, size = 18.dp) {
+                        BarButton(Icons.Rounded.Shuffle, resources.getString(R.string.shuffle), if (p.shuffle) vc.accent else vc.textSecondary, size = 18.dp) {
                             Mobile.toggleShuffle(); Vinyl.reread()
                         }
-                        BarButton(Icons.Rounded.SkipPrevious, "上一首", vc.textPrimary) { Vinyl.prev() }
-                        BarButton(if (p.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (p.playing) "暂停" else "播放", vc.textPrimary, size = 32.dp) {
+                        BarButton(Icons.Rounded.SkipPrevious, resources.getString(R.string.previous), vc.textPrimary) { Vinyl.prev() }
+                        BarButton(if (p.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (p.playing) resources.getString(R.string.pause) else resources.getString(R.string.play), vc.textPrimary, size = 32.dp) {
                             Vinyl.togglePlay()
                         }
-                        BarButton(Icons.Rounded.SkipNext, "下一首", vc.textPrimary) { Vinyl.next() }
+                        BarButton(Icons.Rounded.SkipNext, resources.getString(R.string.next), vc.textPrimary) { Vinyl.next() }
                         BarButton(
                             if (p.repeat == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            "循环",
+                            resources.getString(R.string.repeat),
                             if (p.repeat != 0) vc.accent else vc.textSecondary,
                             size = 18.dp,
                         ) { Mobile.cycleRepeat(); Vinyl.reread() }
@@ -459,8 +461,8 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                 }
                 if (roomy) {
                     Row(Modifier.weight(0.6f), horizontalArrangement = Arrangement.End) {
-                        BarButton(Icons.Rounded.FormatQuote, if (t.episode) "字幕" else "歌词", vc.textSecondary, size = 20.dp) { open(NowPlayingView.Lyrics) }
-                        BarButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", vc.textSecondary, size = 20.dp) { open(NowPlayingView.Queue) }
+                        BarButton(Icons.Rounded.FormatQuote, if (t.episode) resources.getString(R.string.transcript) else resources.getString(R.string.lyrics), vc.textSecondary, size = 20.dp) { open(NowPlayingView.Lyrics) }
+                        BarButton(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue), vc.textSecondary, size = 20.dp) { open(NowPlayingView.Queue) }
                     }
                 }
             }
@@ -483,7 +485,7 @@ private fun BarSeeker(p: Playback) {
                 .padding(horizontal = 8.dp)
                 .height(20.dp)
                 .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-                .semantics { contentDescription = "进度" }
+                .semantics { contentDescription = resources.getString(R.string.progress) }
                 .pointerInput(p.durationMs) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -547,7 +549,7 @@ private fun DeskCard(title: String, note: String, image: String, width: Dp, roun
                         .press(depth = 0.85f) { Vinyl.togglePlay() }
                         .shadow(8.dp, CircleShape)
                         .background(vc.accent, CircleShape)
-                        .semantics { contentDescription = "暂停" },
+                        .semantics { contentDescription = resources.getString(R.string.pause) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Pause, null, tint = vc.onAccent) }
             }
@@ -563,9 +565,9 @@ private fun DeskCard(title: String, note: String, image: String, width: Dp, roun
 private fun DeskTitle(text: String, all: (() -> Unit)? = null) {
     val vc = LocalVinylColors.current
     Row(Modifier.fillMaxWidth().padding(start = PagePad, end = PagePad, top = 26.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary)
         if (all != null) {
-            Text("显示全部", Modifier.press(onClick = all).padding(8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = vc.textSecondary)
+            Text(resources.getString(R.string.show_all), Modifier.press(onClick = all).padding(8.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = vc.textSecondary)
         }
     }
 }
@@ -595,7 +597,8 @@ fun DeskHome() {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
         item(key = "facets") {
             Row(Modifier.padding(start = PagePad, end = PagePad, top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                homeFacets.forEach { (id, label) ->
+                homeFacets.forEach { (id, labelId) ->
+                    val label = resources.getString(labelId)
                     val selected = facet == id
                     Text(
                         label,
@@ -626,14 +629,14 @@ fun DeskHome() {
         }
         h.sections.filter { it.items.isNotEmpty() }.forEach { s ->
             item(key = "title:${s.uri}:${s.title}") {
-                DeskTitle(s.title, if (s.uri.isNotEmpty()) ({ app.open(Page.Section(s.uri, s.title)) }) else null)
+                DeskTitle(s.title, if (s.uri.isNotEmpty()) ({ app.open(Page.Section(s.uri, facet)) }) else null)
             }
             item(key = "row:${s.uri}:${s.title}") {
                 LazyRow(contentPadding = PaddingValues(horizontal = PagePad), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
                     items(s.items) { item ->
                         when {
                             item.list != null -> DeskCard(item.list.name, plain(item.list.description).ifEmpty { item.list.byline }, item.list.cover, cardWidth, playing = isOn(item.list.uri)) { open(item) }
-                            item.artist != null -> DeskCard(item.artist.name, "艺人", item.artist.avatar, cardWidth, round = true) { open(item) }
+                            item.artist != null -> DeskCard(item.artist.name, resources.getString(R.string.artist), item.artist.avatar, cardWidth, round = true) { open(item) }
                             item.episode != null -> DeskCard(item.episode.name, item.episode.album.name, item.episode.album.picUrl, cardWidth) { open(item) }
                         }
                     }
@@ -657,7 +660,7 @@ private fun Shortcut(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
         Cover(image, 60.dp, RoundedCornerShape(6.dp))
         Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp, color = vc.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (item.list?.let { isOn(it.uri) } == true) {
-            Icon(Icons.Rounded.GraphicEq, "正在播放", tint = vc.accent, modifier = Modifier.padding(end = 12.dp).size(18.dp))
+            Icon(Icons.Rounded.GraphicEq, resources.getString(R.string.now_playing), tint = vc.accent, modifier = Modifier.padding(end = 12.dp).size(18.dp))
         }
     }
 }
@@ -678,7 +681,7 @@ fun ChartsPage() {
     val r = remote(key) { json.decodeFromString(ListSerializer(Playlist.serializer()), io { Mobile.charts() }) }
     val (across, width) = cardsAcross()
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
-        item { DeskTitle("排行榜") }
+        item { DeskTitle(resources.getString(R.string.charts)) }
         if (r is Remote.Ok) {
             deskGrid(r.value, across) { DeskCard(it.name, plain(it.description).ifEmpty { it.byline }, it.cover, width) { app.open(pageOf(it.uri)) } }
         } else {
@@ -704,13 +707,13 @@ fun RecentPage() {
     val key = "recent:${me?.userId}"
     val r = if (me != null) remote(key) { json.decodeFromString<RecentPlays>(io { Mobile.recent() }) } else null
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDockHeight.current + 32.dp)) {
-        item { DeskTitle("最近播放") }
+        item { DeskTitle(resources.getString(R.string.recent)) }
         when (r) {
-            null -> item { SignInPrompt("看到最近播放") }
+            null -> item { SignInPrompt(resources.getString(R.string.login_recent)) }
             is Remote.Ok -> {
                 deskGrid(r.value.lists, across) { DeskCard(it.name, it.byline, it.cover, width, playing = isOn(it.uri)) { app.open(pageOf(it.uri)) } }
-                if (r.value.artists.isNotEmpty()) item { DeskTitle("艺人") }
-                deskGrid(r.value.artists, across) { DeskCard(it.name, "艺人", it.avatar, width, round = true) { app.open(Page.Artist(it.uri)) } }
+                if (r.value.artists.isNotEmpty()) item { DeskTitle(resources.getString(R.string.artists)) }
+                deskGrid(r.value.artists, across) { DeskCard(it.name, resources.getString(R.string.artist), it.avatar, width, round = true) { app.open(Page.Artist(it.uri)) } }
             }
             else -> item { Loaded(key, r) {} }
         }

@@ -14,11 +14,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import okio.Buffer
 
-internal enum class Failure(val text: String) {
-    Offline("没有网络连接"),
-    Unreachable("连不上 Spotify，请检查代理"),
-    Limited("Spotify 正在限制请求，请稍后再试"),
-    Other("出了点问题，请稍后再试"),
+internal enum class Failure(val text: Int) {
+    Offline(R.string.offline),
+    Unreachable(R.string.unreachable),
+    Limited(R.string.rate_limited),
+    Other(R.string.generic_error),
 }
 
 // Go errors can contain signed URLs, credentials and response bodies. Only
@@ -37,12 +37,14 @@ internal fun failure(detail: String, connected: Boolean = true) = when {
     else -> Failure.Other
 }
 
-internal fun errorText(detail: String, source: String = "Spotify"): String {
+internal fun diagnose(detail: String, source: String): Failure {
     val kind = failure(detail, Vinyl.connected)
     val diagnostic = sequenceOf(limited, offline, unreachable).firstNotNullOfOrNull { it.find(detail)?.value }
     Log.w("Vinyl", "$source: ${diagnostic ?: kind.name}")
-    return kind.text
+    return kind
 }
+
+internal fun errorText(detail: String, source: String) = Settings.resources.getString(diagnose(detail, source).text)
 
 internal fun Exception.userMessage(): String {
     if (this is CancellationException) throw this

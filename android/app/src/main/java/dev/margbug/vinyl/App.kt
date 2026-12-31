@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.padding
@@ -64,10 +65,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 // Bottom navigation tabs aligned with the Apple Music reference order: 首页 / 音乐库 / 搜索.
-enum class Tab(val label: String, val icon: ImageVector) {
-    Home("首页", Icons.Rounded.Home),
-    Library("音乐库", Icons.Rounded.LibraryMusic),
-    Search("搜索", Icons.Rounded.Search),
+enum class Tab(val label: Int, val icon: ImageVector) {
+    Home(R.string.home, Icons.Rounded.Home),
+    Library(R.string.library, Icons.Rounded.LibraryMusic),
+    Search(R.string.search, Icons.Rounded.Search),
 }
 
 // Page is one opened over a tab's own: a list of tracks (a playlist, an
@@ -77,8 +78,8 @@ sealed interface Page {
     data class Tracks(val uri: String) : Page
     data class Artist(val uri: String) : Page
     data class LibraryCategory(val kind: LibraryKind) : Page
-    data class Category(val uri: String, val name: String = "") : Page
-    data class Section(val uri: String, val title: String) : Page
+    data class Category(val uri: String, val name: String = "", val locale: java.util.Locale = Settings.locale) : Page
+    data class Section(val uri: String, val facet: String) : Page
 
     // The sidebar's own places, on a tablet.
     data object Home : Page
@@ -88,11 +89,11 @@ sealed interface Page {
     data object Search : Page
 }
 
-enum class LibraryKind(val label: String) {
-    Playlists("歌单"),
-    Artists("艺人"),
-    Albums("专辑"),
-    Podcasts("播客"),
+enum class LibraryKind(val label: Int, val empty: Int) {
+    Playlists(R.string.playlists, R.string.empty_playlists),
+    Artists(R.string.artists, R.string.empty_artists),
+    Albums(R.string.albums, R.string.empty_albums),
+    Podcasts(R.string.podcasts, R.string.empty_podcasts),
 }
 
 // Shown is what the screen under the dock is showing.
@@ -300,8 +301,8 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                                 is Page.Tracks -> TracksPage(top.uri)
                                 is Page.Artist -> ArtistPage(top.uri)
                                 is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
-                                is Page.Category -> CategoryDetailPage(top.uri, top.name)
-                                is Page.Section -> HomeSectionPage(top.uri, top.title)
+                                is Page.Category -> CategoryDetailPage(top.uri, if (top.locale == Settings.locale) top.name else "")
+                                is Page.Section -> HomeSectionPage(top.uri, top.facet)
                             }
                         }
                     }
@@ -381,8 +382,8 @@ fun PlayButton(
         val tint = tintOverride ?: if (filled) vc.onAccent else vc.textPrimary
         when {
             p.loading && p.playing -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = tint)
-            p.playing -> Icon(Icons.Rounded.Pause, "暂停", tint = tint, modifier = Modifier.size(iconSize))
-            else -> Icon(Icons.Rounded.PlayArrow, "播放", tint = tint, modifier = Modifier.size(iconSize))
+            p.playing -> Icon(Icons.Rounded.Pause, resources.getString(R.string.pause), tint = tint, modifier = Modifier.size(iconSize))
+            else -> Icon(Icons.Rounded.PlayArrow, resources.getString(R.string.play), tint = tint, modifier = Modifier.size(iconSize))
         }
     }
 }

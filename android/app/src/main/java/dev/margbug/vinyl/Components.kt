@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +78,10 @@ object Pages {
 
     fun networkChanged() {
         Mobile.networkChanged()
+        invalidate()
+    }
+
+    fun invalidate() {
         network++
         loaded.clear()
     }
@@ -133,7 +138,7 @@ fun LoadError(message: String, retry: () -> Unit) {
     ) {
         Text(message, color = vc.error, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = retry) { Text("重试", color = vc.accent) }
+        OutlinedButton(onClick = retry) { Text(resources.getString(R.string.retry), color = vc.accent) }
     }
 }
 
@@ -259,8 +264,6 @@ fun SectionTitle(text: String, showChevron: Boolean = false, onClick: (() -> Uni
             text,
             style = MaterialTheme.typography.titleLarge,
             color = vc.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (showChevron) {
@@ -308,7 +311,7 @@ fun TrackRow(
                         Icon(Icons.Rounded.GraphicEq, null, tint = vc.accent, modifier = Modifier.size(18.dp))
                     } else {
                         Text(
-                            "$number",
+                            formatCount(number),
                             fontSize = 14.sp,
                             color = vc.textSecondary,
                         )
@@ -331,11 +334,11 @@ fun TrackRow(
                 Spacer(Modifier.height(1.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (t.likeId in Vinyl.liked) {
-                        Icon(Icons.Rounded.Favorite, "已喜欢", tint = vc.accent, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Rounded.Favorite, resources.getString(R.string.liked), tint = vc.accent, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        if (t.episode) listOfNotNull(t.released, clock(t.duration)).joinToString(" · ") else t.artistNames,
+                        if (t.episode) listOfNotNull(t.releaseDate, clock(t.duration)).joinToString(" · ") else t.artistNames,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 13.sp,
@@ -355,7 +358,7 @@ fun TrackRow(
                 onClick = { app.menu = TrackActions(t, playlist) },
                 modifier = Modifier.size(38.dp),
             ) {
-                Icon(Icons.Rounded.MoreHoriz, "更多", tint = vc.textSecondary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.MoreHoriz, resources.getString(R.string.more), tint = vc.textSecondary, modifier = Modifier.size(20.dp))
             }
         }
         if (showDivider) {
@@ -433,7 +436,7 @@ fun LazyListScope.artistCards(title: String, artists: List<ArtistCard>, open: (A
     item(key = "title:$title") { SectionTitle(title) }
     item(key = "row:$title") {
         LazyRow(contentPadding = PaddingValues(horizontal = VinylDimens.ScreenHorizontal), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(artists.distinctBy { it.uri }, key = { it.uri }) { a -> Card(a.name, "艺人", a.avatar, round = true) { open(a) } }
+            items(artists.distinctBy { it.uri }, key = { it.uri }) { a -> Card(a.name, resources.getString(R.string.artist), a.avatar, round = true) { open(a) } }
         }
     }
 }

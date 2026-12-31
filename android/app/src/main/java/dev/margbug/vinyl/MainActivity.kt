@@ -2,6 +2,7 @@ package dev.margbug.vinyl
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -12,7 +13,13 @@ import dev.margbug.vinyl.mobile.Mobile
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.LayoutDirection
 
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -37,23 +44,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val systemDark = isSystemInDarkTheme()
-            VinylTheme(dark = systemDark) {
-                App(
-                    onSystemBarLightIcons = { forceDarkBars ->
-                        val style = if (forceDarkBars || systemDark) {
-                            SystemBarStyle.dark(Color.TRANSPARENT)
-                        } else {
-                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                        }
-                        enableEdgeToEdge(style, style)
-                    },
-                )
+            val screen = LocalConfiguration.current
+            val configuration = remember(screen, Settings.locale) {
+                Configuration(screen).apply { setLocale(Settings.locale) }
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalResources provides Settings.resources,
+                LocalLayoutDirection provides LayoutDirection.Ltr,
+            ) {
+                VinylTheme(dark = systemDark) {
+                    App(
+                        onSystemBarLightIcons = { forceDarkBars ->
+                            val style = if (forceDarkBars || systemDark) {
+                                SystemBarStyle.dark(Color.TRANSPARENT)
+                            } else {
+                                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                            }
+                            enableEdgeToEdge(style, style)
+                        },
+                    )
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        Vinyl.languageChanged()
         appVisible = true
     }
 

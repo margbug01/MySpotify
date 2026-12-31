@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
@@ -170,8 +171,6 @@ fun LargeTitleRow(
             title,
             style = MaterialTheme.typography.displaySmall,
             color = vc.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).alpha(titleAlpha),
         )
         Box(Modifier.alpha(titleAlpha)) { trailing() }
@@ -211,7 +210,7 @@ fun FloatingPageTopBar(
                 if (LocalShell.current == Shell.Phone) {
                     CircleChromeButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        description = "返回",
+                        description = resources.getString(R.string.go_back),
                         onClick = onBack,
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
@@ -317,14 +316,14 @@ fun SharedTransitionScope.FloatingBottomDock(
                                 .clip(RoundedCornerShape(VinylDimens.TabBarRadius - 4.dp))
                                 .background(if (selected) vc.glassPillActive else Color.Transparent)
                                 .press(depth = 0.9f) { onSelectTab(t) }
-                                .semantics { contentDescription = t.label },
+                                .semantics { contentDescription = resources.getString(t.label) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(t.icon, null, tint = tint, modifier = Modifier.size(28.dp))
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    t.label,
+                                    resources.getString(t.label),
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = tint,
@@ -336,8 +335,8 @@ fun SharedTransitionScope.FloatingBottomDock(
             }
         }
         if (q > 0.01f) {
-            DockCircle(activeTab.icon, "展开标签栏", vc.accent, backdropLayer, Modifier.align(Alignment.BottomStart).alpha(q), onUnfold)
-            DockCircle(Icons.Rounded.Search, "打开搜索", vc.textPrimary, backdropLayer, Modifier.align(Alignment.BottomEnd).alpha(q)) {
+            DockCircle(activeTab.icon, resources.getString(R.string.expand_tabs), vc.accent, backdropLayer, Modifier.align(Alignment.BottomStart).alpha(q), onUnfold)
+            DockCircle(Icons.Rounded.Search, resources.getString(R.string.open_search), vc.textPrimary, backdropLayer, Modifier.align(Alignment.BottomEnd).alpha(q)) {
                 onSelectTab(Tab.Search)
             }
         }
@@ -407,7 +406,7 @@ fun SharedTransitionScope.MiniPlayer(
             )
             .fillMaxWidth()
             .height(58.dp)
-            .semantics { contentDescription = "正在播放 ${t.name}" },
+            .semantics { contentDescription = resources.getString(R.string.playing_track, t.name) },
     ) {
         Box(Modifier.fillMaxSize().clickable(onClick = open)) {
             Row(
@@ -446,7 +445,7 @@ fun SharedTransitionScope.MiniPlayer(
                 // Folded, there is room for play alone.
                 if (!compact) {
                     IconButton(onClick = { Vinyl.next() }, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Rounded.SkipNext, "下一首", tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
+                        Icon(Icons.Rounded.SkipNext, resources.getString(R.string.next), tint = vc.textPrimary.copy(alpha = 0.88f), modifier = Modifier.size(28.dp))
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package dev.margbug.vinyl
 
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.content.Context
 import android.content.IntentFilter
 import android.content.Intent
@@ -62,6 +64,12 @@ object Vinyl : Host {
         started = true
         app = context.applicationContext
         Settings.init(app)
+        Settings.readLanguage(app)
+        updatePlaybackChannel(app)
+        app.registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) = languageChanged()
+            override fun onLowMemory() {}
+        })
         Mobile.start(app.filesDir.path, app.cacheDir.path, this)
         installArtwork(app)
         Mobile.setCDNDirect(Settings.cdnDirect)
@@ -105,6 +113,14 @@ object Vinyl : Host {
             }
             restoring = false
         }
+    }
+
+    fun languageChanged() {
+        if (!Settings.readLanguage(app)) return
+        Pages.invalidate()
+        if (lastError.isNotEmpty()) playback = playback.copy(error = errorText(lastError, "playback"))
+        updatePlaybackChannel(app)
+        changed()
     }
 
     // applyProxy has Go's requests take the listener's proxy, or the
@@ -247,7 +263,7 @@ object Vinyl : Host {
     suspend fun addSong(list: Playlist, t: Track) {
         io { Mobile.addToPlaylist(list.uri, t.id) }
         playlistChanged(list.uri)
-        Toast.makeText(app, "已添加到「${list.name}」", Toast.LENGTH_SHORT).show()
+        Toast.makeText(app, Settings.resources.getString(R.string.added_playlist, list.name), Toast.LENGTH_SHORT).show()
     }
 
     fun libraryKey() = "library:${profile?.userId}"

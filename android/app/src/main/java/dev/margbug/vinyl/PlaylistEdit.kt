@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
@@ -26,7 +27,7 @@ sealed interface PlaylistEdit {
 @Composable
 fun NewPlaylistButton() {
     val app = LocalApp.current
-    MenuItem(Icons.Rounded.Add, "新建歌单") {
+    MenuItem(Icons.Rounded.Add, resources.getString(R.string.new_playlist)) {
         app.edit = PlaylistEdit.Create(app.addTo)
         app.addTo = null
         app.drawer = false
@@ -41,9 +42,9 @@ fun PlaylistDialog(edit: PlaylistEdit) {
     var name by remember(edit) { mutableStateOf(original) }
     var saving by remember(edit) { mutableStateOf(false) }
     val title = when (edit) {
-        is PlaylistEdit.Create -> "新建歌单"
-        is PlaylistEdit.Rename -> "重命名歌单"
-        is PlaylistEdit.Delete -> "删除歌单"
+        is PlaylistEdit.Create -> resources.getString(R.string.new_playlist)
+        is PlaylistEdit.Rename -> resources.getString(R.string.rename_playlist)
+        is PlaylistEdit.Delete -> resources.getString(R.string.delete_playlist)
     }
     val cancel = { if (!saving) app.edit = null }
     AlertDialog(
@@ -51,13 +52,13 @@ fun PlaylistDialog(edit: PlaylistEdit) {
         title = { Text(title) },
         text = {
             if (edit is PlaylistEdit.Delete) {
-                Text("确定从音乐库删除「${edit.list.name}」吗？")
+                Text(resources.getString(R.string.delete_confirm, edit.list.name))
             } else {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("歌单名称") },
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(resources.getString(R.string.playlist_name)) },
                     singleLine = true, enabled = !saving)
             }
         },
-        dismissButton = { TextButton(onClick = cancel, enabled = !saving) { Text("取消") } },
+        dismissButton = { TextButton(onClick = cancel, enabled = !saving) { Text(resources.getString(R.string.cancel)) } },
         confirmButton = {
             TextButton(
                 enabled = !saving && (edit is PlaylistEdit.Delete || name.isNotBlank() && name.trim() != original),
@@ -91,7 +92,7 @@ fun PlaylistDialog(edit: PlaylistEdit) {
                     }
                 },
             ) {
-                if (edit is PlaylistEdit.Delete) Text("删除", color = vc.error) else Text("保存")
+                if (edit is PlaylistEdit.Delete) Text(resources.getString(R.string.delete), color = vc.error) else Text(resources.getString(R.string.save))
             }
         },
     )

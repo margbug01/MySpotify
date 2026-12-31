@@ -1,7 +1,9 @@
 package dev.margbug.vinyl
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContextWrapper
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,11 +28,21 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.margbug.vinyl.mobile.Mobile
+
+// Media3 creates the channel on first playback. Keep its ID and the listener's settings.
+@OptIn(UnstableApi::class)
+internal fun updatePlaybackChannel(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = manager.getNotificationChannel(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID) ?: return
+    channel.name = Settings.resources.getString(R.string.playback)
+    manager.createNotificationChannel(channel)
+}
 
 // PlaybackService keeps the page that plays (player.html, in a web view of
 // its own) while the app is out of sight or the screen is off, and shows the
@@ -50,6 +62,12 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Vinyl.start(this)
+        val localized = object : ContextWrapper(this) {
+            override fun getResources() = Settings.resources
+        }
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(localized).setChannelName(R.string.playback).build(),
+        )
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MySpotify:playback")
             .apply { setReferenceCounted(false) }

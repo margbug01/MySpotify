@@ -93,7 +93,7 @@ Aggiornamento: dalla 0.4.0 clicca «Aggiorna e riavvia» in Impostazioni › Inf
 
 Scarica `MySpotify-<versione>-android-arm64.apk` da [Releases](https://github.com/margbug01/MySpotify/releases/latest) e aprilo sul telefono o sul tablet; Android chiede una volta di consentire l'installazione da quell'app. Serve un dispositivo arm64 con Android 10 o successivo.
 
-Per ora l'interfaccia è solo in cinese. L'app non può aggiornarsi da sola: installa il nuovo APK sopra quello esistente, accesso e impostazioni restano.
+L’app segue la lingua del sistema. In Impostazioni → Lingua puoi scegliere cinese semplificato, cinese tradizionale, inglese, spagnolo, italiano o giapponese. Per le altre lingue di sistema viene usato il cinese semplificato. L'app non può aggiornarsi da sola: installa il nuovo APK sopra quello esistente, accesso e impostazioni restano.
 
 ### Linux (sperimentale)
 

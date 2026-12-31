@@ -23,13 +23,13 @@ import androidx.core.content.edit
 
 // AccentOption lists the selectable app accents shown in Settings.
 // Default is Spotify's green, as on iOS; black reads on it, white on the rest.
-enum class AccentOption(val key: String, val label: String, val light: Color, val dark: Color, val onDarkBackdrop: Color, val on: Color = Color.White) {
-    Green("green", "Spotify 绿", Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF1ED760), on = Color.Black),
-    Rose("rose", "玫瑰红", Color(0xFFE92C45), Color(0xFFFF4660), Color(0xFFFF6B81)),
-    Pink("pink", "绯红粉", Color(0xFFFA2D58), Color(0xFFFF4D73), Color(0xFFFF7A96)),
-    Amber("amber", "暖琥珀", Color(0xFFD96B1A), Color(0xFFFF8F3D), Color(0xFFFFA866)),
-    Cobalt("cobalt", "黑胶蓝", Color(0xFF256CE6), Color(0xFF4F92FF), Color(0xFF7CB0FF)),
-    Iris("iris", "暮光紫", Color(0xFF8446D9), Color(0xFFA770FF), Color(0xFFC29BFF)),
+enum class AccentOption(val key: String, val label: Int, val light: Color, val dark: Color, val onDarkBackdrop: Color, val on: Color = Color.White) {
+    Green("green", R.string.spotify_green, Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF1ED760), on = Color.Black),
+    Rose("rose", R.string.rose, Color(0xFFE92C45), Color(0xFFFF4660), Color(0xFFFF6B81)),
+    Pink("pink", R.string.pink, Color(0xFFFA2D58), Color(0xFFFF4D73), Color(0xFFFF7A96)),
+    Amber("amber", R.string.amber, Color(0xFFD96B1A), Color(0xFFFF8F3D), Color(0xFFFFA866)),
+    Cobalt("cobalt", R.string.cobalt, Color(0xFF256CE6), Color(0xFF4F92FF), Color(0xFF7CB0FF)),
+    Iris("iris", R.string.iris, Color(0xFF8446D9), Color(0xFFA770FF), Color(0xFFC29BFF)),
     ;
 
     companion object {

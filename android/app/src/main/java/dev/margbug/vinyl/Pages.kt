@@ -1,5 +1,8 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListScope
@@ -111,7 +114,7 @@ const val LIKED = "spotify:collection:tracks"
 fun AccountButton() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = "设置" }) {
+    IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = resources.getString(R.string.settings) }) {
         val p = Vinyl.profile
         if (p != null) {
             Avatar(p, 34.dp)
@@ -130,7 +133,7 @@ fun AccountButton() {
     }
 }
 
-val homeFacets = listOf("" to "全部", "music-chip" to "音乐", "podcasts-chip" to "播客")
+val homeFacets = listOf("" to R.string.all, "music-chip" to R.string.music, "podcasts-chip" to R.string.podcasts)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,14 +148,14 @@ fun HomePage() {
     if (Vinyl.restoring) {
         Box(Modifier.fillMaxSize().background(vc.background)) {
             Column {
-                LargeTitleRow("首页", 0f)
+                LargeTitleRow(resources.getString(R.string.home), 0f)
                 Loaded(key, Remote.Loading) {}
             }
         }
         return
     }
     val home = remote(key) { json.decodeFromString<Home>(io { Mobile.homeFacet(facet) }) }
-    val title = (home as? Remote.Ok)?.value?.greeting?.ifEmpty { null } ?: "首页"
+    val title = (home as? Remote.Ok)?.value?.greeting?.ifEmpty { null } ?: resources.getString(R.string.home)
     val open = { item: HomeItem ->
         when {
             item.list != null -> app.open(pageOf(item.list.uri))
@@ -196,13 +199,14 @@ fun HomePage() {
 
                         // Facet filter pills: 全部 / 音乐 / 播客
                         item(key = "facets") {
-                            Row(
+                            FlowRow(
                                 Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                homeFacets.forEach { (id, label) ->
+                                homeFacets.forEach { (id, labelId) ->
+                                    val label = resources.getString(labelId)
                                     val selected = facet == id
                                     Box(
                                         Modifier
@@ -228,11 +232,9 @@ fun HomePage() {
                         val heroUri = h.daily.ifEmpty {
                             mfyPage?.let { madeForYouLists(it).firstOrNull()?.uri }.orEmpty()
                         }
-                        val heroFallbackTitle = if (h.daily.isNotEmpty()) {
-                            "每日推荐"
-                        } else {
-                            mfyPage?.let { madeForYouLists(it).firstOrNull()?.name }?.ifEmpty { null } ?: "每日推荐"
-                        }
+                        val heroFallbackTitle = if (h.daily.isEmpty()) {
+                            mfyPage?.let { madeForYouLists(it).firstOrNull()?.name }?.ifEmpty { null }
+                        } else null
                         if (facet.isEmpty() && heroUri.isNotEmpty()) {
                             item(key = "daily-card") { DailyMixCard(heroUri, fallbackTitle = heroFallbackTitle, modifier = Modifier.widthIn(max = 720.dp)) }
                         }
@@ -262,7 +264,7 @@ fun HomePage() {
                                 SectionTitle(
                                     text = s.title,
                                     showChevron = s.uri.isNotEmpty(),
-                                    onClick = if (s.uri.isNotEmpty()) ({ app.open(Page.Section(s.uri, s.title)) }) else null,
+                                    onClick = if (s.uri.isNotEmpty()) ({ app.open(Page.Section(s.uri, facet)) }) else null,
                                 )
                             }
                             item(key = "row:$i") {
@@ -273,7 +275,7 @@ fun HomePage() {
                                     items(s.items) { item ->
                                         when {
                                             item.list != null -> Card(item.list.name, item.list.byline, item.list.cover) { open(item) }
-                                            item.artist != null -> Card(item.artist.name, "艺人", item.artist.avatar, round = true) { open(item) }
+                                            item.artist != null -> Card(item.artist.name, resources.getString(R.string.artist), item.artist.avatar, round = true) { open(item) }
                                             item.episode != null -> Card(item.episode.name, item.episode.album.name, item.episode.album.picUrl) { open(item) }
                                         }
                                     }
@@ -344,7 +346,7 @@ fun SearchPage() {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
         ) {
-            if (!desk) item(key = "large-title") { LargeTitleRow("搜索", collapse) }
+            if (!desk) item(key = "large-title") { LargeTitleRow(resources.getString(R.string.search), collapse) }
             if (!desk) item(key = "search-field") {
                 SearchPillField(
                     state = queryState,
@@ -372,7 +374,7 @@ fun SearchPage() {
                                 var all by rememberSaveable(asked) { mutableStateOf(false) }
                                 val songs = if (all) f.tracks else f.tracks.take(6)
                                 Column {
-                                    SectionTitle("歌曲")
+                                    SectionTitle(resources.getString(R.string.songs))
                                     songs.forEachIndexed { i, t ->
                                         TrackRow(t, showDivider = i < songs.lastIndex) { app.play(f.tracks, i) }
                                     }
@@ -381,19 +383,19 @@ fun SearchPage() {
                                             onClick = { all = !all },
                                             modifier = Modifier.padding(horizontal = 12.dp),
                                         ) {
-                                            Text(if (all) "收起" else "显示全部 ${f.tracks.size} 首", color = vc.accent, fontWeight = FontWeight.SemiBold)
+                                            Text(if (all) resources.getString(R.string.collapse) else resources.getQuantityString(R.plurals.show_songs, f.tracks.size, f.tracks.size), color = vc.accent, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
                             }
                         }
-                        artistCards("艺人", f.artists) { app.open(Page.Artist(it.uri)) }
-                        cards("专辑", f.albums) { app.open(pageOf(it.uri)) }
-                        cards("歌单", f.playlists) { app.open(pageOf(it.uri)) }
-                        cards("播客", f.podcasts) { app.open(pageOf(it.uri)) }
+                        artistCards(resources.getString(R.string.artists), f.artists) { app.open(Page.Artist(it.uri)) }
+                        cards(resources.getString(R.string.albums), f.albums) { app.open(pageOf(it.uri)) }
+                        cards(resources.getString(R.string.playlists), f.playlists) { app.open(pageOf(it.uri)) }
+                        cards(resources.getString(R.string.podcasts), f.podcasts) { app.open(pageOf(it.uri)) }
                         if (f.tracks.isEmpty() && f.artists.isEmpty() && f.albums.isEmpty() && f.playlists.isEmpty() && f.podcasts.isEmpty()) {
                             item(key = "empty") {
-                                Text("没有找到「$asked」", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                                Text(resources.getString(R.string.no_results, asked), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
                             }
                         }
                     }
@@ -416,7 +418,7 @@ private fun SearchPillField(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 6.dp)
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(shape)
             .background(vc.surface)
             .border(0.5.dp, vc.hairline, shape)
@@ -427,7 +429,7 @@ private fun SearchPillField(
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (state.text.isEmpty()) {
-                Text("艺人、歌曲、专辑、歌单与播客", color = vc.textSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(resources.getString(R.string.search_placeholder), color = vc.textSecondary, fontSize = 15.sp, lineHeight = 19.sp, modifier = Modifier.padding(vertical = 6.dp))
             }
             BasicTextField(
                 state = state,
@@ -436,12 +438,12 @@ private fun SearchPillField(
                 cursorBrush = SolidColor(vc.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { onSearch() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索" },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = resources.getString(R.string.search) },
             )
         }
         if (state.text.isNotEmpty()) {
             IconButton(onClick = onClear, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.Close, "清除", tint = vc.textSecondary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, resources.getString(R.string.clear), tint = vc.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -453,10 +455,10 @@ fun SignInPrompt(what: String) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("登录 Spotify 后才能$what", color = vc.textSecondary, fontSize = 15.sp)
+        Text(what, color = vc.textSecondary, fontSize = 15.sp)
         Spacer(Modifier.height(16.dp))
         CapsuleActionButton(
-            label = "登录",
+            label = resources.getString(R.string.sign_in),
             icon = null,
             container = vc.accent,
             content = vc.onAccent,
@@ -467,7 +469,7 @@ fun SignInPrompt(what: String) {
 }
 
 // LibraryPage shows Apple-Music-style category entries (歌单 / 艺人 / 专辑 / 歌曲 / 播客)
-// followed by a 2-column "最近添加" LP-sleeve grid.
+// followed by a 2-column recently added LP-sleeve grid.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryPage() {
@@ -479,15 +481,15 @@ fun LibraryPage() {
     Box(Modifier.fillMaxSize().background(vc.background)) {
         if (Vinyl.restoring) {
             Column {
-                LargeTitleRow("音乐库", 0f)
+                LargeTitleRow(resources.getString(R.string.library), 0f)
                 Loaded("", Remote.Loading) {}
             }
             return
         }
         if (Vinyl.profile == null) {
             Column {
-                LargeTitleRow("音乐库", 0f)
-                SignInPrompt("看到自己的音乐库")
+                LargeTitleRow(resources.getString(R.string.library), 0f)
+                SignInPrompt(resources.getString(R.string.login_library))
             }
             return
         }
@@ -514,34 +516,34 @@ fun LibraryPage() {
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
                 ) {
-                    item(key = "large-title") { LargeTitleRow("音乐库", collapse) }
+                    item(key = "large-title") { LargeTitleRow(resources.getString(R.string.library), collapse) }
 
                     // Apple-Music-style category navigation rows
                     item(key = "categories") {
                         Column(Modifier.fillMaxWidth()) {
                             NewPlaylistButton()
-                            LibraryEntryRow(Icons.AutoMirrored.Rounded.QueueMusic, "歌单", "$playlistCount") {
+                            LibraryEntryRow(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.playlists), formatCount(playlistCount)) {
                                 app.open(Page.LibraryCategory(LibraryKind.Playlists))
                             }
-                            LibraryEntryRow(Icons.Rounded.Person, "艺人", "$artistCount") {
+                            LibraryEntryRow(Icons.Rounded.Person, resources.getString(R.string.artists), formatCount(artistCount)) {
                                 app.open(Page.LibraryCategory(LibraryKind.Artists))
                             }
-                            LibraryEntryRow(Icons.Rounded.Album, "专辑", "$albumCount") {
+                            LibraryEntryRow(Icons.Rounded.Album, resources.getString(R.string.albums), formatCount(albumCount)) {
                                 app.open(Page.LibraryCategory(LibraryKind.Albums))
                             }
-                            LibraryEntryRow(Icons.Rounded.MusicNote, "歌曲", if (Vinyl.liked.isNotEmpty()) "${Vinyl.liked.size}" else "") {
+                            LibraryEntryRow(Icons.Rounded.MusicNote, resources.getString(R.string.songs), if (Vinyl.liked.isNotEmpty()) formatCount(Vinyl.liked.size) else "") {
                                 app.open(Page.Tracks(LIKED))
                             }
-                            LibraryEntryRow(Icons.Rounded.Podcasts, "播客", "$podcastCount", showDivider = false) {
+                            LibraryEntryRow(Icons.Rounded.Podcasts, resources.getString(R.string.podcasts), formatCount(podcastCount), showDivider = false) {
                                 app.open(Page.LibraryCategory(LibraryKind.Podcasts))
                             }
                         }
                     }
 
-                    // "最近添加" 2-column cover grid
-                    item(key = "recent-title") { SectionTitle("最近添加") }
+                    // recently added 2-column cover grid
+                    item(key = "recent-title") { SectionTitle(resources.getString(R.string.recently_added)) }
 
-                    val gridItems = listOf(Playlist(uri = LIKED, name = "喜欢的歌曲", note = "${Vinyl.liked.size} 首")) + allLists
+                    val gridItems = listOf(Playlist(uri = LIKED, name = resources.getString(R.string.liked_songs), note = resources.getQuantityString(R.plurals.song_count, Vinyl.liked.size, Vinyl.liked.size))) + allLists
                     val rows = gridItems.chunked(across)
                     itemsIndexed(rows, key = { idx, _ -> "recent-row:$idx" }) { _, pair ->
                         Row(
@@ -627,13 +629,13 @@ private fun RecentGridCell(p: Playlist, modifier: Modifier, onClick: () -> Unit)
             )
         }
         Spacer(Modifier.height(7.dp))
-        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary, maxLines = if (p.uri == LIKED) 3 else 1, overflow = TextOverflow.Ellipsis)
         val kind = when {
             p.uri == LIKED -> p.note
             p.byline.isNotEmpty() -> p.byline
-            p.kind == "album" -> "专辑"
-            p.kind == "show" -> "播客"
-            else -> "歌单"
+            p.kind == "album" -> resources.getString(R.string.album)
+            p.kind == "show" -> resources.getString(R.string.podcast)
+            else -> resources.getString(R.string.playlist)
         }
         Text(kind, fontSize = 12.sp, color = vc.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -676,23 +678,23 @@ fun LibraryCategoryPage(kind: LibraryKind) {
                 ) {
                     item(key = "cat-header") {
                         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 10.dp)) {
-                            Text(kind.label, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
+                            Text(resources.getString(kind.label), style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
                         }
                     }
                     if (kind == LibraryKind.Playlists) {
                         item(key = "create") { NewPlaylistButton() }
                         item(key = LIKED) {
-                            ListRow("喜欢的歌曲", "歌单 · ${Vinyl.liked.size} 首", "", liked = true) { app.open(Page.Tracks(LIKED)) }
+                            ListRow(resources.getString(R.string.liked_songs), resources.getQuantityString(R.plurals.playlist_count, Vinyl.liked.size, Vinyl.liked.size), "", liked = true) { app.open(Page.Tracks(LIKED)) }
                         }
                     }
                     items(lists, key = { it.uri }) { p ->
-                        val tag = when (p.kind) { "album" -> "专辑"; "show" -> "播客"; else -> "歌单" }
+                        val tag = when (p.kind) { "album" -> resources.getString(R.string.album); "show" -> resources.getString(R.string.podcast); else -> resources.getString(R.string.playlist) }
                         ListRow(p.name, listOf(tag, p.byline).filter { it.isNotEmpty() }.joinToString(" · "), p.cover) {
                             app.open(pageOf(p.uri))
                         }
                     }
                     items(artists, key = { it.uri }) { a ->
-                        ListRow(a.name, "艺人", a.avatar, round = true) { app.open(Page.Artist(a.uri)) }
+                        ListRow(a.name, resources.getString(R.string.artist), a.avatar, round = true) { app.open(Page.Artist(a.uri)) }
                     }
                     if (kind != LibraryKind.Playlists && lists.isEmpty() && artists.isEmpty()) {
                         item(key = "empty") {
@@ -702,7 +704,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
                             ) {
                                 Icon(Icons.Rounded.MusicNote, null, tint = vc.textTertiary, modifier = Modifier.size(48.dp))
                                 Spacer(Modifier.height(10.dp))
-                                Text("这里还没有${kind.label}", color = vc.textSecondary, fontSize = 15.sp)
+                                Text(resources.getString(kind.empty), color = vc.textSecondary, fontSize = 15.sp)
                             }
                         }
                     }
@@ -710,7 +712,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
             }
         }
         FloatingPageTopBar(
-            title = kind.label,
+            title = resources.getString(kind.label),
             collapseFraction = collapse,
             onBack = { app.back() },
             modifier = Modifier.align(Alignment.TopCenter),
@@ -776,7 +778,7 @@ fun TracksPage(uri: String) {
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
     val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
-    val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
+    val pageTitle = if (uri == LIKED) resources.getString(R.string.liked_songs) else p?.name.orEmpty()
     val beside = isTwoPane()
     val headerWidth = 340.dp
     val desk = LocalShell.current != Shell.Phone
@@ -790,7 +792,7 @@ fun TracksPage(uri: String) {
             val songs: LazyListScope.() -> Unit = {
                 if (list.tracks.isEmpty()) {
                     item(key = "empty") {
-                        Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                        Text(resources.getString(R.string.empty), color = vc.textSecondary, modifier = Modifier.padding(24.dp))
                     }
                 }
                 itemsIndexed(list.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
@@ -853,7 +855,7 @@ fun TracksPage(uri: String) {
                     }
                     .shadow(8.dp, CircleShape)
                     .background(vc.accent, CircleShape)
-                    .semantics { contentDescription = "播放全部" },
+                    .semantics { contentDescription = resources.getString(R.string.play_all) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = vc.onAccent, modifier = Modifier.size(32.dp))
@@ -870,21 +872,21 @@ fun TracksPage(uri: String) {
                 val list = p
                 val savable = list != null && uri != LIKED && Vinyl.profile != null && list.owner != Vinyl.profile?.userId
                 if (mine && list != null) {
-                    CircleChromeButton(icon = Icons.Rounded.Edit, description = "重命名歌单",
+                    CircleChromeButton(icon = Icons.Rounded.Edit, description = resources.getString(R.string.rename_playlist),
                         onClick = { app.edit = PlaylistEdit.Rename(list) })
-                    CircleChromeButton(icon = Icons.Rounded.DeleteOutline, description = "删除歌单",
+                    CircleChromeButton(icon = Icons.Rounded.DeleteOutline, description = resources.getString(R.string.delete_playlist),
                         onClick = { app.edit = PlaylistEdit.Delete(list) })
                 } else if (savable) {
                     val on = uri in Vinyl.saved
                     CircleChromeButton(
                         icon = if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        description = if (on) "从音乐库移除" else "加入音乐库",
+                        description = if (on) resources.getString(R.string.remove_library) else resources.getString(R.string.add_library),
                         tint = if (on) vc.accent else vc.textPrimary,
                         onClick = {
                             scope.launch {
                                 try {
                                     Vinyl.save(uri, !on)
-                                    Toast.makeText(context, if (on) "已从音乐库移除" else "已加入音乐库", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (on) resources.getString(R.string.removed_library) else resources.getString(R.string.added_library), Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
                                     Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
@@ -934,7 +936,7 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            if (uri == LIKED) "喜欢的歌曲" else list.name,
+            if (uri == LIKED) resources.getString(R.string.liked_songs) else list.name,
             fontSize = 23.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.4).sp,
@@ -956,12 +958,12 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
             )
         }
         val kindLabel = when {
-            uri == LIKED -> "收藏"
-            list.kind == "album" -> "专辑"
-            list.kind == "show" -> "播客"
-            else -> "歌单"
+            uri == LIKED -> resources.getString(R.string.collection)
+            list.kind == "album" -> resources.getString(R.string.album)
+            list.kind == "show" -> resources.getString(R.string.podcast)
+            else -> resources.getString(R.string.playlist)
         }
-        val meta = listOf(kindLabel, if (list.tracks.isNotEmpty()) "${list.tracks.size} 首歌曲" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+        val meta = listOf(kindLabel, if (list.tracks.isNotEmpty()) resources.getQuantityString(R.plurals.song_total, list.tracks.size, list.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · ")
         Spacer(Modifier.height(4.dp))
         Text(meta, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = vc.textSecondary)
 
@@ -982,7 +984,7 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
         // Side-by-side Play & Shuffle capsule buttons (Plan C: solid accent Play + warm tonal Shuffle)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CapsuleActionButton(
-                label = "播放",
+                label = resources.getString(R.string.play),
                 icon = Icons.Rounded.PlayArrow,
                 container = if (playable) vc.accent else vc.surface,
                 content = if (playable) vc.onAccent else vc.textTertiary,
@@ -996,7 +998,7 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
                 modifier = Modifier.weight(1f),
             )
             CapsuleActionButton(
-                label = "随机播放",
+                label = resources.getString(R.string.shuffle),
                 icon = Icons.Rounded.Shuffle,
                 container = vc.surface,
                 content = if (playable) vc.accent else vc.textTertiary,
@@ -1027,7 +1029,7 @@ fun CapsuleActionButton(
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .press(depth = 0.96f, enabled = enabled && !loading, onClick = onClick)
             .clip(shape)
             .background(container)
@@ -1042,7 +1044,7 @@ fun CapsuleActionButton(
             Icon(icon, null, tint = content, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 17.sp)
+        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, lineHeight = 17.sp)
     }
 }
 
@@ -1066,25 +1068,25 @@ fun ArtistPage(uri: String) {
                 contentPadding = PaddingValues(bottom = LocalDockHeight.current + 24.dp),
             ) {
                 item(key = "header") { ArtistHeader(a) }
-                if (a.topTracks.isNotEmpty()) item(key = "popular") { SectionTitle("热门歌曲") }
+                if (a.topTracks.isNotEmpty()) item(key = "popular") { SectionTitle(resources.getString(R.string.popular)) }
                 itemsIndexed(top, key = { i, t -> "top$i:${t.id}" }) { i, t ->
                     TrackRow(t, number = i + 1, showDivider = i < top.lastIndex) { app.play(a.topTracks, i) }
                 }
                 if (a.topTracks.size > 5) {
                     item(key = "more") {
                         TextButton(onClick = { more = !more }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                            Text(if (more) "收起" else "显示更多", color = vc.accent, fontWeight = FontWeight.SemiBold)
+                            Text(if (more) resources.getString(R.string.collapse) else resources.getString(R.string.show_more), color = vc.accent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-                cards("专辑", a.albums.items) { app.open(pageOf(it.uri)) }
-                cards("单曲和 EP", a.singles.items) { app.open(pageOf(it.uri)) }
-                cards("合辑", a.compilations.items) { app.open(pageOf(it.uri)) }
-                cards("收录歌单", a.popular) { app.open(pageOf(it.uri)) }
-                artistCards("相似艺人", a.related) { app.open(Page.Artist(it.uri)) }
+                cards(resources.getString(R.string.albums), a.albums.items) { app.open(pageOf(it.uri)) }
+                cards(resources.getString(R.string.singles), a.singles.items) { app.open(pageOf(it.uri)) }
+                cards(resources.getString(R.string.compilations), a.compilations.items) { app.open(pageOf(it.uri)) }
+                cards(resources.getString(R.string.featured), a.popular) { app.open(pageOf(it.uri)) }
+                artistCards(resources.getString(R.string.related), a.related) { app.open(Page.Artist(it.uri)) }
                 val bio = plain(a.bio)
                 if (bio.isNotEmpty()) {
-                    item(key = "bio-title") { SectionTitle("关于") }
+                    item(key = "bio-title") { SectionTitle(resources.getString(R.string.artist_about)) }
                     item(key = "bio") {
                         Text(
                             bio,
@@ -1138,19 +1140,19 @@ private fun ArtistHeader(a: ArtistPage) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(a.name, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary, modifier = Modifier.weight(1f, fill = false))
                 if (a.verified) {
-                    Icon(Icons.Rounded.Verified, "认证艺人", tint = Color(0xFF3A8BFF), modifier = Modifier.padding(start = 8.dp).size(24.dp))
+                    Icon(Icons.Rounded.Verified, resources.getString(R.string.verified), tint = Color(0xFF3A8BFF), modifier = Modifier.padding(start = 8.dp).size(24.dp))
                 }
             }
             if (a.monthlyListeners > 0) {
                 Spacer(Modifier.height(3.dp))
-                Text("每月 %,d 位听众".format(a.monthlyListeners), fontSize = 13.sp, color = vc.textSecondary)
+                Text(resources.getQuantityString(R.plurals.listeners, a.monthlyListeners.toInt(), a.monthlyListeners), fontSize = 13.sp, color = vc.textSecondary)
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val first = a.topTracks.indexOfFirst { !it.unplayable }
                 if (first >= 0) {
                     CapsuleActionButton(
-                        label = "播放",
+                        label = resources.getString(R.string.play),
                         icon = Icons.Rounded.PlayArrow,
                         container = vc.accent,
                         content = vc.onAccent,
@@ -1160,7 +1162,7 @@ private fun ArtistHeader(a: ArtistPage) {
                 }
                 if (Vinyl.profile != null) {
                     CapsuleActionButton(
-                        label = if (followed) "已关注" else "关注",
+                        label = if (followed) resources.getString(R.string.following) else resources.getString(R.string.follow),
                         icon = null,
                         container = if (followed) vc.accent.copy(alpha = 0.14f) else vc.surface,
                         content = if (followed) vc.accent else vc.textPrimary,
@@ -1180,7 +1182,7 @@ private fun ArtistHeader(a: ArtistPage) {
                     )
                 }
                 CapsuleActionButton(
-                    label = "电台",
+                    label = resources.getString(R.string.radio),
                     icon = Icons.Rounded.Radio,
                     container = vc.surface,
                     content = vc.accent,

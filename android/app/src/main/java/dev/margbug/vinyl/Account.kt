@@ -1,5 +1,8 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.widthIn
 import android.annotation.SuppressLint
 import android.view.ViewGroup
@@ -16,7 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -89,7 +90,7 @@ fun SignIn() {
     val vc = LocalVinylColors.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var problem by remember(Pages.network) { mutableStateOf<String?>(null) }
+    var problem by remember(Pages.network) { mutableStateOf<Failure?>(null) }
     var retried by remember(Pages.network) { mutableStateOf(false) }
 
     Surface(Modifier.fillMaxSize(), color = vc.background) {
@@ -99,13 +100,13 @@ fun SignIn() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { app.signingIn = false }) {
-                    Icon(Icons.Rounded.Close, "取消登录", tint = vc.textPrimary)
+                    Icon(Icons.Rounded.Close, resources.getString(R.string.cancel_login), tint = vc.textPrimary)
                 }
-                Text("登录 Spotify", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary)
+                Text(resources.getString(R.string.spotify_login), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = vc.accent)
             val message = problem
-            if (message == Failure.Unreachable.text && !retried) {
+            if (message == Failure.Unreachable && !retried) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = vc.accent)
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.delay(650)
@@ -113,7 +114,7 @@ fun SignIn() {
                     problem = null
                 }
             } else if (message != null) {
-                LoadError(message) { retried = false; problem = null }
+                LoadError(resources.getString(message.text)) { retried = false; problem = null }
             } else key(Pages.network) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
@@ -127,13 +128,13 @@ fun SignIn() {
                             webViewClient = object : WebViewClient() {
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) {
-                                        problem = if (Vinyl.connected) Failure.Unreachable.text else Failure.Offline.text
+                                        problem = if (Vinyl.connected) Failure.Unreachable else Failure.Offline
                                         android.util.Log.w("Vinyl", "Sign-in WebView: ${error.errorCode}")
                                     }
                                 }
 
                                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                                    if (request.isForMainFrame) problem = errorText(response.statusCode.toString(), "WebView")
+                                    if (request.isForMainFrame) problem = diagnose(response.statusCode.toString(), "WebView")
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {
@@ -149,7 +150,8 @@ fun SignIn() {
                                             app.signingIn = false
                                         } catch (e: Exception) {
                                             retried = true
-                                            problem = e.userMessage()
+                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                                            problem = diagnose(e.message.orEmpty(), e.javaClass.simpleName)
                                         }
                                         busy = false
                                     }
@@ -164,7 +166,7 @@ fun SignIn() {
     }
 }
 
-private val cacheSizes = listOf(0 to "不缓存", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 4096 to "4 GB")
+private val cacheSizes = listOf(0, 512, 1024, 2048, 4096)
 
 // SettingsPage uses Apple-style grouped inset cards for Account, Appearance
 // (accent color switcher), Playback, Network proxy, and About.
@@ -174,13 +176,13 @@ fun SettingsPage() {
     val vc = LocalVinylColors.current
     val context = LocalContext.current
     var proxy by remember { mutableStateOf(Settings.proxy) }
-    var proxyError by remember { mutableStateOf<String?>(null) }
+    var proxyError by remember(Settings.locale) { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val saveProxy = {
-        proxyError = Settings.chooseProxy(proxy)?.let { "代理格式不对：要有主机和端口，如 127.0.0.1:7890 或 socks5://127.0.0.1:1080" }
+        proxyError = Settings.chooseProxy(proxy)?.let { resources.getString(R.string.proxy_invalid) }
         if (proxyError == null) {
             focus.clearFocus()
-            Toast.makeText(context, if (proxy.isBlank()) "已改回跟随系统代理" else "代理已保存", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (proxy.isBlank()) resources.getString(R.string.proxy_system) else resources.getString(R.string.proxy_saved), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -203,14 +205,14 @@ fun SettingsPage() {
             ) {
                 CircleChromeButton(
                     icon = Icons.Rounded.KeyboardArrowDown,
-                    description = "收起",
+                    description = resources.getString(R.string.collapse),
                     onClick = { app.settings = false },
                 )
                 Spacer(Modifier.width(12.dp))
-                Text("设置", fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = vc.textPrimary)
+                Text(resources.getString(R.string.settings), fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = vc.textPrimary)
             }
 
-            SettingsHeading("账号")
+            SettingsHeading(resources.getString(R.string.account))
             SettingsCard {
                 val p = Vinyl.profile
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +223,7 @@ fun SettingsPage() {
                             Text(p.userId, fontSize = 13.sp, color = vc.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         CapsuleActionButton(
-                            label = "退出登录",
+                            label = resources.getString(R.string.sign_out),
                             icon = null,
                             container = vc.surface,
                             content = vc.accent,
@@ -234,9 +236,9 @@ fun SettingsPage() {
                             modifier = Modifier.height(38.dp),
                         )
                     } else {
-                        Text("还没有登录 Spotify", fontSize = 15.sp, color = vc.textPrimary, modifier = Modifier.weight(1f))
+                        Text(resources.getString(R.string.signed_out), fontSize = 15.sp, color = vc.textPrimary, modifier = Modifier.weight(1f).padding(end = 8.dp))
                         CapsuleActionButton(
-                            label = "登录",
+                            label = resources.getString(R.string.sign_in),
                             icon = null,
                             container = vc.accent,
                             content = vc.onAccent,
@@ -247,23 +249,52 @@ fun SettingsPage() {
                 }
             }
 
-            SettingsHeading("外观")
+            SettingsHeading(resources.getString(R.string.language))
+            SettingsCard {
+                var expanded by remember { mutableStateOf(false) }
+                val labels = listOf(resources.getString(R.string.system_language)) + resources.getStringArray(R.array.languages)
+                val selected = Settings.languages.indexOf(Settings.language) + 1
+                Box {
+                    Text(
+                        labels[selected],
+                        Modifier.fillMaxWidth().clickable { expanded = true }.padding(16.dp),
+                        fontSize = 16.sp, color = vc.accent,
+                    )
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        labels.forEachIndexed { index, label ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                trailingIcon = { if (selected == index) Icon(Icons.Rounded.Check, null) },
+                                onClick = {
+                                    expanded = false
+                                    Settings.chooseLanguage(context, Settings.languages.getOrNull(index - 1).orEmpty())
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsHeading(resources.getString(R.string.appearance))
             SettingsCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("强调色", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary)
-                        Text(ThemePrefs.accent.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = vc.accent)
+                        Text(resources.getString(R.string.accent), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary)
+                        Text(resources.getString(ThemePrefs.accent.label), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = vc.accent)
                     }
                     Spacer(Modifier.height(12.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(AccentOption.entries) { opt ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AccentOption.entries.forEach { opt ->
                             val selected = ThemePrefs.accent == opt
                             val swatch = if (vc.dark) opt.dark else opt.light
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .clickable { ThemePrefs.chooseAccent(opt) }
-                                    .semantics { contentDescription = "强调色 ${opt.label}" },
+                                    .semantics { contentDescription = resources.getString(R.string.accent_name, resources.getString(opt.label)) },
                             ) {
                                 Box(
                                     Modifier
@@ -283,7 +314,7 @@ fun SettingsPage() {
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    opt.label,
+                                    resources.getString(opt.label),
                                     fontSize = 11.sp,
                                     color = if (selected) vc.textPrimary else vc.textSecondary,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -292,23 +323,23 @@ fun SettingsPage() {
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("浅色与深色模式自动跟随系统设置", fontSize = 12.sp, color = vc.textSecondary)
+                    Text(resources.getString(R.string.theme_hint), fontSize = 12.sp, color = vc.textSecondary)
                 }
             }
 
-            SettingsHeading("播放")
+            SettingsHeading(resources.getString(R.string.playback))
             SettingsCard {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("高音质", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary)
-                            Text("需要 Premium；免费账号会自动用普通音质", fontSize = 12.sp, color = vc.textSecondary)
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(resources.getString(R.string.high_quality), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary)
+                            Text(resources.getString(R.string.quality_hint), fontSize = 12.sp, color = vc.textSecondary)
                         }
                         Switch(
-                            modifier = Modifier.semantics { contentDescription = "高音质" },
+                            modifier = Modifier.semantics { contentDescription = resources.getString(R.string.high_quality) },
                             checked = Settings.highQuality,
                             onCheckedChange = { Settings.chooseHighQuality(it) },
                             colors = SwitchDefaults.colors(
@@ -319,19 +350,19 @@ fun SettingsPage() {
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, vc.divider)
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        Text("缓存上限", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary, modifier = Modifier.padding(horizontal = 16.dp))
+                        Text(resources.getString(R.string.cache_limit), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = vc.textPrimary, modifier = Modifier.padding(horizontal = 16.dp))
                         Text(
-                            "听过的歌存在手机上，再听时不用重新下载",
+                            resources.getString(R.string.cache_hint),
                             fontSize = 12.sp,
                             color = vc.textSecondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                         )
-                        LazyRow(
-                            modifier = Modifier.padding(top = 10.dp),
+                        FlowRow(
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(cacheSizes) { (mb, label) ->
+                            cacheSizes.forEach { mb ->
                                 val selected = Settings.cacheMb == mb
                                 Box(
                                     Modifier
@@ -341,7 +372,11 @@ fun SettingsPage() {
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        label,
+                                        when (mb) {
+                                            0 -> resources.getString(R.string.cache_off)
+                                            512 -> resources.getString(R.string.cache_mb, mb)
+                                            else -> resources.getString(R.string.cache_gb, mb / 1024)
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (selected) vc.onAccent else vc.textPrimary,
@@ -353,14 +388,14 @@ fun SettingsPage() {
                 }
             }
 
-            SettingsHeading("网络")
+            SettingsHeading(resources.getString(R.string.network))
             SettingsCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Row(
                         Modifier.fillMaxWidth().toggleable(Settings.cdnDirect, role = Role.Switch, onValueChange = Settings::chooseCDNDirect),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("歌曲和图片不走代理", Modifier.weight(1f), fontSize = 16.sp, color = vc.textPrimary)
+                        Text(resources.getString(R.string.bypass_proxy), Modifier.weight(1f).padding(end = 10.dp), fontSize = 16.sp, color = vc.textPrimary)
                         Switch(
                             checked = Settings.cdnDirect,
                             onCheckedChange = null,
@@ -371,9 +406,9 @@ fun SettingsPage() {
                     OutlinedTextField(
                         value = proxy,
                         onValueChange = { proxy = it; proxyError = null },
-                        label = { Text("代理") },
-                        placeholder = { Text("留空则跟随系统，如 127.0.0.1:7890") },
-                        supportingText = { Text(proxyError ?: "支持 http://、https://、socks5://，或直接写 主机:端口") },
+                        label = { Text(resources.getString(R.string.proxy)) },
+                        placeholder = { Text(resources.getString(R.string.proxy_placeholder)) },
+                        supportingText = { Text(proxyError ?: resources.getString(R.string.proxy_hint)) },
                         isError = proxyError != null,
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -390,7 +425,7 @@ fun SettingsPage() {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         val dirty = proxy.trim() != Settings.proxy
                         CapsuleActionButton(
-                            label = "保存代理",
+                            label = resources.getString(R.string.save_proxy),
                             icon = null,
                             container = if (dirty) vc.accent else vc.surface,
                             content = if (dirty) vc.onAccent else vc.textTertiary,
@@ -402,7 +437,7 @@ fun SettingsPage() {
                 }
             }
 
-            SettingsHeading("关于")
+            SettingsHeading(resources.getString(R.string.about))
             SettingsCard {
                 val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
                 Row(
@@ -410,7 +445,7 @@ fun SettingsPage() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("MySpotify for Android", fontSize = 15.sp, color = vc.textPrimary)
+                    Text(resources.getString(R.string.android_app), Modifier.weight(1f), fontSize = 15.sp, color = vc.textPrimary)
                     Text("v$version", fontSize = 14.sp, color = vc.textSecondary)
                 }
             }

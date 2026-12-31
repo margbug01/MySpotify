@@ -1,5 +1,9 @@
 package dev.margbug.vinyl
 
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,7 +38,10 @@ data class Track(
     val released: String? = null,
 ) {
     val uri get() = (if (episode) "spotify:episode:" else "spotify:track:") + id
-    val artistNames get() = artists.joinToString(", ") { it.name }
+    val releaseDate get() = released?.takeIf { it.isNotBlank() }?.let {
+        runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Settings.locale)) }.getOrDefault(it)
+    }
+    val artistNames get() = artists.joinToString(artistSeparator) { it.name }
     // Hearts go by the ID asked for, where Spotify plays another of the song.
     val likeId get() = linkedFrom ?: id
 }
@@ -60,7 +67,7 @@ data class Playlist(
     val kind get() = uri.split(":").getOrNull(1).orEmpty()
     val byline
         get() = when {
-            artists.isNotEmpty() -> artists.joinToString(", ") { it.name }
+            artists.isNotEmpty() -> artists.joinToString(artistSeparator) { it.name }
             creator.nickname.isNotEmpty() -> creator.nickname
             else -> note
         }
@@ -199,7 +206,14 @@ data class Lyrics(val synced: Boolean = false, val lines: List<LyricLine> = empt
 // Spotify's URIs: the kind is the second part.
 fun uriKind(uri: String) = uri.split(":").getOrNull(1).orEmpty()
 
+internal val artistSeparator get() = when (Settings.locale.language) {
+    "zh", "ja" -> "、"
+    else -> ", "
+}
+
+internal fun formatCount(n: Int) = NumberFormat.getIntegerInstance(Settings.locale).format(n)
+
 fun clock(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
+    return "%d:%02d".format(Settings.locale, s / 60, s % 60)
 }

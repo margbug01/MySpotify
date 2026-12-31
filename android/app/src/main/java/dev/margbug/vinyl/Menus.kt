@@ -1,5 +1,6 @@
 package dev.margbug.vinyl
 
+import dev.margbug.vinyl.Settings.resources
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -136,7 +137,7 @@ fun TrackMenu(entry: TrackActions) {
                     add(
                         Triple(
                             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            if (liked) "取消喜欢" else "喜欢",
+                            if (liked) resources.getString(R.string.unlike) else resources.getString(R.string.like),
                         ) {
                             signedIn {
                                 Vinyl.like(t, !liked)
@@ -145,7 +146,7 @@ fun TrackMenu(entry: TrackActions) {
                         }
                     )
                     add(
-                        Triple(Icons.AutoMirrored.Rounded.PlaylistAdd, "添加到歌单") {
+                        Triple(Icons.AutoMirrored.Rounded.PlaylistAdd, resources.getString(R.string.add_playlist)) {
                             signedIn {
                                 app.menu = null
                                 app.addTo = t
@@ -154,46 +155,46 @@ fun TrackMenu(entry: TrackActions) {
                     )
                 }
                 if (entry.playlist != null && !t.uid.isNullOrBlank()) {
-                    add(Triple(Icons.Rounded.RemoveCircleOutline, "从歌单移除") {
+                    add(Triple(Icons.Rounded.RemoveCircleOutline, resources.getString(R.string.remove_playlist_track)) {
                         app.menu = null
                         Vinyl.runAction {
                             io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
                             Vinyl.playlistChanged(entry.playlist)
-                            toast("已从歌单移除")
+                            toast(resources.getString(R.string.removed_playlist_track))
                         }
                     })
                 }
                 add(
-                    Triple(Icons.AutoMirrored.Rounded.PlaylistPlay, "下一首播放") {
+                    Triple(Icons.AutoMirrored.Rounded.PlaylistPlay, resources.getString(R.string.play_next)) {
                         signedIn {
                             Vinyl.playNext(t)
                             app.menu = null
-                            toast("会在这首之后播放")
+                            toast(resources.getString(R.string.queued_next))
                         }
                     }
                 )
                 add(
-                    Triple(Icons.AutoMirrored.Rounded.QueueMusic, "添加到播放队列") {
+                    Triple(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.add_queue)) {
                         signedIn {
                             Vinyl.addToQueue(t)
                             app.menu = null
-                            toast("已添加到播放队列")
+                            toast(resources.getString(R.string.added_queue))
                         }
                     }
                 )
                 if (!t.episode) {
                     add(
-                        Triple(Icons.Rounded.Radio, "歌曲电台") {
+                        Triple(Icons.Rounded.Radio, resources.getString(R.string.song_radio)) {
                             signedIn {
                                 app.menu = null
-                                toast("电台准备中…")
+                                toast(resources.getString(R.string.starting_radio))
                                 Vinyl.runAction { Vinyl.startRadio(t.uri, t.name) }
                             }
                         }
                     )
                     t.artists.filter { it.id.isNotEmpty() }.forEach { a ->
                         add(
-                            Triple(Icons.Rounded.Person, "查看艺人：${a.name}") {
+                            Triple(Icons.Rounded.Person, resources.getString(R.string.view_artist, a.name)) {
                                 app.open(Page.Artist(artistUri(a.id)))
                             }
                         )
@@ -201,7 +202,7 @@ fun TrackMenu(entry: TrackActions) {
                 }
                 if (t.album.id.isNotEmpty()) {
                     add(
-                        Triple(Icons.Rounded.Album, if (t.episode) "查看播客" else "查看专辑") {
+                        Triple(Icons.Rounded.Album, if (t.episode) resources.getString(R.string.view_podcast) else resources.getString(R.string.view_album)) {
                             app.open(pageOf(t.album.id))
                         }
                     )
@@ -246,8 +247,6 @@ fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
             fontSize = 16.sp,
             color = vc.textPrimary,
             modifier = Modifier.padding(start = 14.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -272,7 +271,7 @@ fun AddToPlaylist(t: Track) {
                 .padding(bottom = 16.dp),
         ) {
             Text(
-                "添加到歌单",
+                resources.getString(R.string.add_playlist),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = vc.textPrimary,
@@ -283,7 +282,7 @@ fun AddToPlaylist(t: Track) {
                 val mine = l.made.distinctBy { it.uri }.filter { it.kind == "playlist" && (it.owner.isEmpty() || it.owner == Vinyl.profile?.userId) }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(mine, key = { it.uri }) { p ->
-                        ListRow(p.name, if (p.trackCount > 0) "${p.trackCount} 首" else "", p.cover) {
+                        ListRow(p.name, if (p.trackCount > 0) resources.getQuantityString(R.plurals.song_count, p.trackCount, p.trackCount) else "", p.cover) {
                             app.addTo = null
                             Vinyl.runAction { Vinyl.addSong(p, t) }
                         }

@@ -36,7 +36,18 @@ class DiscoveryBehaviorTest {
         )
     }
 
-    // Daily Mix card subtitle lists up to 3 distinct artists followed by total count.
+    // Regional Chinese and unsupported system languages must agree with Spotify's request language.
+    @Test
+    fun selectsScriptAndFallsBackToSimplifiedChinese() {
+        for (tag in listOf("zh-TW", "zh-HK", "zh-MO", "zh-Hant")) {
+            assertEquals("zh-Hant", languageTag(java.util.Locale.forLanguageTag(tag)))
+        }
+        assertEquals("zh-Hans", languageTag(java.util.Locale.forLanguageTag("zh-Hans-HK")))
+        assertEquals("zh-Hans", languageTag(java.util.Locale.FRENCH))
+        assertEquals("es", languageTag(java.util.Locale.forLanguageTag("es-MX")))
+    }
+
+    // The daily mix lists up to three distinct artists.
     @Test
     fun dailyArtistsSummaryDeduplicatesAndCapsArtists() {
         val tracks = listOf(
@@ -45,7 +56,7 @@ class DiscoveryBehaviorTest {
             Track(id = "3", artists = listOf(Artist("c", "米津玄師"))),
             Track(id = "4", artists = listOf(Artist("d", "Taylor Swift"))),
         )
-        assertEquals("YOASOBI · Ado · 米津玄師 等 4 首", dailyArtistsSummary(tracks))
-        assertEquals("", dailyArtistsSummary(emptyList()))
+        assertEquals(listOf("YOASOBI", "Ado", "米津玄師"), dailyArtists(tracks))
+        assertEquals(emptyList<String>(), dailyArtists(emptyList()))
     }
 }
