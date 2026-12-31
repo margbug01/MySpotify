@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
@@ -151,6 +152,7 @@ fun Sidebar(modifier: Modifier = Modifier) {
             item { NavRow(Icons.Rounded.BarChart, resources.getString(R.string.charts), current == Page.Charts) { app.open(Page.Charts) } }
             item { NavRow(Icons.Rounded.GridView, resources.getString(R.string.browse), current == Page.Browse) { app.open(Page.Browse) } }
             item { NavRow(Icons.Rounded.History, resources.getString(R.string.recent), current == Page.Recent) { app.open(Page.Recent) } }
+            item { NavRow(Icons.Rounded.Insights, resources.getString(R.string.listening), current == Page.Listening || current is Page.ListeningDay) { app.open(Page.Listening) } }
             if (Vinyl.profile != null) {
                 item { NavRow(Icons.Rounded.LibraryMusic, resources.getString(R.string.library), app.tab == Tab.Library && current == null) { app.select(Tab.Library) } }
                 item { NewPlaylistButton() }
@@ -700,8 +702,7 @@ fun BrowsePage() {
     }
 }
 
-// RecentPage is what the listener played in Spotify's own apps: the desktop
-// also lists the songs it played itself, which this app keeps no record of.
+// RecentPage shows what the listener played in Spotify’s own apps.
 @Composable
 fun RecentPage() {
     val app = LocalApp.current

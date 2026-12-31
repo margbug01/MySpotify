@@ -207,4 +207,24 @@
     <string name="update_cancelled">已取消更新</string>
     <string name="update_failed">安装失败，请检查安装权限后重试。</string>
     <string name="update_permission">要安装刚下载的更新，请在系统设置中允许 MySpotify 安装未知应用。返回后将继续安装。</string>
+    <string name="listening">听歌统计</string>
+    <string name="listening_weeks">最近 4 周</string>
+    <string name="listening_months">最近 6 个月</string>
+    <string name="listening_time">收听时长</string>
+    <string name="listening_plays">播放次数</string>
+    <string name="listening_calendar">听歌足迹</string>
+    <string name="listening_empty">暂无数据</string>
+    <string name="listening_day">当天听过的歌</string>
+    <string name="listening_artists">最常听的艺人</string>
+    <string name="listening_albums">最常听的专辑</string>
+    <string name="listening_songs">最常听的歌曲</string>
+    <string name="listening_hint">在 %1$s 里听满 30 秒的歌会计入统计。短于一分钟的歌听满一半也算。听几天后，你最常听的歌曲、艺人和专辑会出现在这里</string>
+    <string name="listening_clear">清除听歌统计</string>
+    <string name="listening_cleared">已清除听歌统计</string>
+    <string name="listening_confirm">清除听歌统计？</string>
+    <string name="listening_warning">当前账号在本机的听歌记录会全部删除，无法恢复。</string>
+    <string name="listening_hours">%1$d 小时 %2$d 分钟</string>
+    <string name="listening_minutes">%1$d 分钟</string>
+    <string name="listening_short">不足 1 分钟</string>
+    <string name="listening_failed">清除失败，请稍后再试</string>
 </resources>

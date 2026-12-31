@@ -45,6 +45,7 @@ enum Shelved {
 /// A page.
 enum Route: Equatable {
     case home, library, search, recent, charts
+    case listening(ListeningScreen)
     case shelf(Shelved)
     case item(Item)
     case section(String, String)  // its URI and title
@@ -57,6 +58,7 @@ enum Route: Equatable {
     case .library: LibraryPage(route, wide)
     case .search: SearchPage(route, wide)
     case .item(let item): Album(item, wide)
+    case .listening: ListeningPage(route, wide)
     default: ListPage(route, wide)
     }
 }

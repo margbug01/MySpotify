@@ -1,7 +1,6 @@
 package app
 
 import (
-	"crypto/rand"
 	"strings"
 	"time"
 
@@ -162,12 +161,9 @@ func (a *app) listenStamped(now time.Time, tr *spotify.Track, sounding bool, sta
 		}
 	}
 	n := &a.hear.note
-	if !sounding || n.ID != "" {
+	if !sounding || !n.Begin(a.historyAccount(), stamp) {
 		return
 	}
-	n.ID = rand.Text()
-	n.Stamp = stamp
-	n.Account = a.historyAccount()
 	if o.Selection == "" {
 		o.Selection = "unknown"
 	}

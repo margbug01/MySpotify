@@ -54,6 +54,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -492,6 +494,7 @@ fun LibraryPage() {
         if (Vinyl.profile == null) {
             Column {
                 LargeTitleRow(resources.getString(R.string.library), 0f)
+                LibraryEntryRow(Icons.Rounded.Insights, resources.getString(R.string.listening), "") { app.open(Page.Listening) }
                 SignInPrompt(resources.getString(R.string.login_library))
             }
             return
@@ -525,6 +528,8 @@ fun LibraryPage() {
                     item(key = "categories") {
                         Column(Modifier.fillMaxWidth()) {
                             NewPlaylistButton()
+                            LibraryEntryRow(Icons.Rounded.History, resources.getString(R.string.recent), "") { app.open(Page.Recent) }
+                            LibraryEntryRow(Icons.Rounded.Insights, resources.getString(R.string.listening), "") { app.open(Page.Listening) }
                             LibraryEntryRow(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.playlists), formatCount(playlistCount)) {
                                 app.open(Page.LibraryCategory(LibraryKind.Playlists))
                             }

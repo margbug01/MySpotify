@@ -214,4 +214,24 @@
     <string name="update_cancelled">Actualización cancelada</string>
     <string name="update_failed">No se pudo instalar. Revisa los permisos de instalación e inténtalo de nuevo.</string>
     <string name="update_permission">Para instalar la actualización, permite que MySpotify instale aplicaciones desconocidas en los ajustes de Android. La instalación continuará al volver.</string>
+    <string name="listening">Estadísticas de escucha</string>
+    <string name="listening_weeks">Últimas 4 semanas</string>
+    <string name="listening_months">Últimos 6 meses</string>
+    <string name="listening_time">Tiempo escuchado</string>
+    <string name="listening_plays">Reproducciones</string>
+    <string name="listening_calendar">Calendario de escucha</string>
+    <string name="listening_empty">Sin datos</string>
+    <string name="listening_day">Canciones de ese día</string>
+    <string name="listening_artists">Artistas más escuchados</string>
+    <string name="listening_albums">Álbumes más escuchados</string>
+    <string name="listening_songs">Canciones más escuchadas</string>
+    <string name="listening_hint">Las canciones cuentan al escucharlas 30 segundos en %1$s o hasta la mitad si duran menos de un minuto. En unos días verás aquí tus canciones, artistas y álbumes más escuchados.</string>
+    <string name="listening_clear">Borrar estadísticas de escucha</string>
+    <string name="listening_cleared">Estadísticas de escucha borradas</string>
+    <string name="listening_confirm">¿Borrar estadísticas de escucha?</string>
+    <string name="listening_warning">Se eliminarán todas las reproducciones de la cuenta actual guardadas en este dispositivo. Esta acción no se puede deshacer.</string>
+    <string name="listening_hours">%1$d h %2$d min</string>
+    <string name="listening_minutes">%1$d min</string>
+    <string name="listening_short">Menos de 1 min</string>
+    <string name="listening_failed">No se pudieron borrar. Inténtalo de nuevo más tarde.</string>
 </resources>

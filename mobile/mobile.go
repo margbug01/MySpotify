@@ -71,7 +71,11 @@ func Start(dataDir, cache string, h Host) {
 		if nativeAudio != nil {
 			nativeAudio(pl)
 		}
+		pl.SoundChanged = listenSound
+		pl.Cued = func(spotify.Track, bool) { finishListen() }
+		pl.Finished = finishListen
 		pl.Changed = func() {
+			listenNow()
 			keepSession()
 			h.Changed(state())
 		}
@@ -193,9 +197,20 @@ func profile() (string, error) {
 }
 
 func setMe(user string) {
-	meMu.Lock()
-	me = user
-	meMu.Unlock()
+	if user == signedIn() {
+		return
+	}
+	listeningDisk.do(func() {})
+	next := openRecorder(dir, user)
+	loop.do(func() {
+		if listener != nil && pl != nil {
+			finishListen()
+		}
+		listener = next
+		meMu.Lock()
+		me = user
+		meMu.Unlock()
+	})
 }
 
 func signedIn() string {

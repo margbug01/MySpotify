@@ -137,6 +137,7 @@ private final class SideBar: UICollectionViewController {
                    Row(name: String(localized: "排行榜"), symbol: "chart.line.uptrend.xyaxis", cover: nil, route: .charts)]),
             (String(localized: "音乐库"), [
                 Row(name: String(localized: "最近播放"), symbol: "clock", cover: nil, route: .recent),
+                Row(name: String(localized: "听歌统计"), symbol: "chart.bar", cover: nil, route: .listening(.stats)),
                 Row(name: String(localized: "全部专辑"), symbol: "square.stack", cover: nil, route: .shelf(.albums)),
                 Row(name: String(localized: "全部艺人"), symbol: "music.mic", cover: nil, route: .shelf(.artists)),
                 Row(name: String(localized: "播客"), symbol: "antenna.radiowaves.left.and.right", cover: nil, route: .shelf(.podcasts)),

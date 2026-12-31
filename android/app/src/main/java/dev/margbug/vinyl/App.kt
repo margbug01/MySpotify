@@ -86,6 +86,8 @@ sealed interface Page {
     data object Charts : Page
     data object Browse : Page
     data object Recent : Page
+    data object Listening : Page
+    data class ListeningDay(val day: String) : Page
     data object Search : Page
 }
 
@@ -297,6 +299,8 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                                 Page.Charts -> ChartsPage()
                                 Page.Browse -> BrowsePage()
                                 Page.Recent -> RecentPage()
+                                Page.Listening -> ListeningPage()
+                                is Page.ListeningDay -> ListeningDayPage(top.day)
                                 Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
                                 is Page.Artist -> ArtistPage(top.uri)

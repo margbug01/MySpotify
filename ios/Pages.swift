@@ -222,6 +222,7 @@ final class LibraryPage: Feed {
             ("music.note.list", String(localized: "全部歌单"), count("playlist"), .shelf(.playlists)), ("music.mic", String(localized: "全部艺人"), lib.artists.count, .shelf(.artists)),
             ("square.stack", String(localized: "全部专辑"), count("album"), .shelf(.albums)), ("heart", likedName, vinyl.liked.count, .item(.liked)),
             ("antenna.radiowaves.left.and.right", String(localized: "播客"), count("show"), .shelf(.podcasts)), ("clock", String(localized: "最近播放"), 0, .recent),
+            ("chart.bar", String(localized: "听歌统计"), 0, .listening(.stats)),
         ]
         let entries = stack(.vertical, 0, rows.enumerated().map { i, r in
             let icon = symbol(r.0, 20, accent, .medium); fix(icon, 30)

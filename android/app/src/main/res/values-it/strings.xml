@@ -214,4 +214,24 @@
     <string name="update_cancelled">Aggiornamento annullato</string>
     <string name="update_failed">Installazione non riuscita. Controlla i permessi di installazione e riprova.</string>
     <string name="update_permission">Per installare questo aggiornamento, consenti a MySpotify di installare app sconosciute nelle impostazioni di Android. Al ritorno, l’installazione continuerà.</string>
+    <string name="listening">Statistiche di ascolto</string>
+    <string name="listening_weeks">Ultime 4 settimane</string>
+    <string name="listening_months">Ultimi 6 mesi</string>
+    <string name="listening_time">Tempo di ascolto</string>
+    <string name="listening_plays">Riproduzioni</string>
+    <string name="listening_calendar">Calendario degli ascolti</string>
+    <string name="listening_empty">Nessun dato</string>
+    <string name="listening_day">Brani ascoltati quel giorno</string>
+    <string name="listening_artists">Artisti più ascoltati</string>
+    <string name="listening_albums">Album più ascoltati</string>
+    <string name="listening_songs">Brani più ascoltati</string>
+    <string name="listening_hint">I brani contano dopo 30 secondi di ascolto in %1$s o a metà per i brani più brevi di un minuto. Dopo qualche giorno, qui compariranno i brani, gli artisti e gli album che ascolti di più</string>
+    <string name="listening_clear">Cancella le statistiche di ascolto</string>
+    <string name="listening_cleared">Statistiche di ascolto cancellate</string>
+    <string name="listening_confirm">Cancellare le statistiche di ascolto?</string>
+    <string name="listening_warning">Tutti gli ascolti di questo account salvati sul dispositivo verranno eliminati. Non si può annullare.</string>
+    <string name="listening_hours">%1$d h %2$d min</string>
+    <string name="listening_minutes">%1$d min</string>
+    <string name="listening_short">Meno di 1 min</string>
+    <string name="listening_failed">Impossibile cancellarle. Riprova più tardi.</string>
 </resources>

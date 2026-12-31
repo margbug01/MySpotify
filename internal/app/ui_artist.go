@@ -8,16 +8,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vinyl/internal/l10n"
+	listens "vinyl/internal/listening"
 	"vinyl/internal/spotify"
 )
 
 // artistURI is the URI of the artist id names: a track's artists carry
 // their base62 ID, cards their URI.
 func artistURI(id string) string {
-	if strings.HasPrefix(id, "spotify:") {
-		return id
-	}
-	return "spotify:artist:" + id
+	return listens.ArtistURI(id)
 }
 
 // openArtist opens the page of the artist id names, once the frame is

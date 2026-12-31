@@ -94,6 +94,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         let files = FileManager.default
         let home = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Vinyl")
         try? files.createDirectory(at: home, withIntermediateDirectories: true)
+        excludeListeningFromBackup(home)
         MobileLogTo(Vinyl.logFile.path, nil)
         host.changed = { [weak self] in self?.took($0) }
         MobileSetLanguage(appLocale.identifier)
