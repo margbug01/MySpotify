@@ -11,6 +11,19 @@ import (
 
 var setLocale = mygo.App.SetLocale
 
+// preferredLanguages is swapped in tests so the system fallback is stable.
+var preferredLanguages = mygo.App.PreferredLanguages
+
+// effectiveLanguage returns the tag to apply for a language choice: the
+// choice itself, or Spanish when following a system language the app does
+// not ship, instead of MyGo's fallback to the source language.
+func effectiveLanguage(tag string) string {
+	if tag == "" && !l10n.Supported(preferredLanguages()) {
+		return "es"
+	}
+	return tag
+}
+
 var languageOptions = []struct {
 	tag   string
 	label string
@@ -19,6 +32,7 @@ var languageOptions = []struct {
 	{"zh-Hans", "简体中文"},
 	{"zh-Hant", "繁體中文"},
 	{"en", "English"},
+	{"es", "Español"},
 	{"it", "Italiano"},
 	{"ja", "日本語"},
 }
@@ -39,7 +53,7 @@ func (a *app) chooseLanguage(tag string) {
 	}
 	a.settings.Language = tag
 	a.settings.save()
-	setLocale(tag)
+	setLocale(effectiveLanguage(tag))
 }
 
 // languageChanged rebuilds native menus and refreshes Spotify's headings.
@@ -99,7 +113,16 @@ func (a *app) reloadLocalizedPages() {
 	}
 }
 
+// spanishMonths are the abbreviated month names used in short Spanish dates.
+var spanishMonths = [...]string{"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"}
+
 func shortDate(day time.Time, year bool) string {
+	if l10n.Language() == l10n.LangES {
+		if year {
+			return fmt.Sprintf("%d %s %d", day.Day(), spanishMonths[day.Month()-1], day.Year())
+		}
+		return fmt.Sprintf("%d %s", day.Day(), spanishMonths[day.Month()-1])
+	}
 	return day.Format(shortDateLayout(year))
 }
 
@@ -123,6 +146,9 @@ func shortDateLayout(year bool) string {
 }
 
 func shortMonth(day time.Time) string {
+	if l10n.Language() == l10n.LangES {
+		return spanishMonths[day.Month()-1]
+	}
 	if l10n.Language() == l10n.LangIT {
 		return [...]string{"gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"}[day.Month()-1]
 	}
@@ -140,7 +166,7 @@ func dailyMonth(day time.Time) string {
 }
 
 func dailyDate(day time.Time) string {
-	if l10n.Language() == l10n.LangIT {
+	if l10n.Language() == l10n.LangES || l10n.Language() == l10n.LangIT {
 		return fmt.Sprintf("%s %d/%d", weekday(day), day.Day(), day.Month())
 	}
 	if l10n.English() {
