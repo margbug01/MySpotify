@@ -171,6 +171,10 @@
     <string name="good_afternoon">Good afternoon</string>
     <string name="good_evening">Good evening</string>
     <string name="share">Share</string>
+    <plurals name="episode_total">
+        <item quantity="one">%1$,d episode</item>
+        <item quantity="other">%1$,d episodes</item>
+    </plurals>
     <plurals name="song_total">
         <item quantity="one">%1$,d song</item>
         <item quantity="other">%1$,d songs</item>

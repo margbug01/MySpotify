@@ -1058,7 +1058,7 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, queue: List<T
         val meta = listOf(
             if (list.year > 0) list.year.toString() else "",
             kindLabel,
-            if (list.tracks.isNotEmpty()) resources.getQuantityString(R.plurals.song_total, list.tracks.size, list.tracks.size) else "",
+            if (list.tracks.isNotEmpty()) resources.getQuantityString(if (list.kind == "show") R.plurals.episode_total else R.plurals.song_total, list.tracks.size, list.tracks.size) else "",
         ).filter { it.isNotEmpty() }.joinToString(" · ")
         Spacer(Modifier.height(3.dp))
         Text(meta, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = vc.textSecondary)

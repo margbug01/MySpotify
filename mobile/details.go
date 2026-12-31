@@ -3,6 +3,7 @@ package mobile
 import (
 	"strings"
 
+	"vinyl/internal/lyrics"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
@@ -18,7 +19,11 @@ func TrackCredits(id string) (string, error) { return asJSON(spotify.TrackCredit
 func TrackLyrics(id string) string {
 	var words []string
 	for _, line := range player.FindLyrics(spotify.Track{ID: id}) {
-		if text := strings.TrimSpace(line.Text); text != "" && text != "♪" {
+		text := strings.TrimSpace(line.Text)
+		if len(words) == 0 && lyrics.IsCredit(text) { // the page has its own
+			continue
+		}
+		if text != "" && text != "♪" {
 			words = append(words, text)
 		}
 	}

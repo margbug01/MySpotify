@@ -171,6 +171,10 @@
     <string name="good_afternoon">Buenas tardes</string>
     <string name="good_evening">Buenas noches</string>
     <string name="share">Compartir</string>
+    <plurals name="episode_total">
+        <item quantity="one">%1$,d episodio</item>
+        <item quantity="other">%1$,d episodios</item>
+    </plurals>
     <plurals name="song_total">
         <item quantity="one">%1$,d canción</item>
         <item quantity="other">%1$,d canciones</item>

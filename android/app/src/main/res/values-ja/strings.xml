@@ -171,6 +171,9 @@
     <string name="good_afternoon">こんにちは</string>
     <string name="good_evening">こんばんは</string>
     <string name="share">共有</string>
+    <plurals name="episode_total">
+        <item quantity="other">%1$,dエピソード</item>
+    </plurals>
     <plurals name="song_total">
         <item quantity="other">%1$,d曲</item>
     </plurals>
