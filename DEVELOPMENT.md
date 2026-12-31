@@ -69,7 +69,7 @@ macOS arm64 / amd64、Windows amd64 和 Linux amd64 在 Mac 上一次打出来�
    - `build.noindex/darwin-amd64/`：dmg（改名为 `MySpotify-<版本>-macos-amd64.dmg`）、`vinyl-<版本>-darwin-amd64.tar.gz`、`*.delta`（有旧版时）、`update-darwin-amd64.json`
    - `build.noindex/windows-amd64/`：把这个文件夹里的程序文件和一份 `README.txt` 放进 `MySpotify-<版本>-windows-amd64/` 打成同名 zip；再加上 `vinyl-<版本>-windows-amd64.tar.gz`、`*.delta`、`update-windows-amd64.json`
 
-安卓包另外打，要 JDK、Android SDK（带 NDK）和 `gomobile`。`android/keystore.properties` 指向签名密钥，和密钥一样不进仓库；密钥丢了，已经装上的安卓版就不能覆盖升级。版本号跟着 `mygo.json` 走。打好后改名为 `MySpotify-<版本>-android-arm64.apk` 一起传：
+安卓包另外打，要 JDK、Android SDK（带 NDK）和 `gomobile`。`android/keystore.properties` 指向签名密钥，和密钥一样不进仓库；密钥丢了，已经装上的安卓版就不能覆盖升级。版本号跟着 `mygo.json` 走。下方命令会从 `CHANGELOG.md` 取对应版本的说明，在 `android/app/build/outputs/apk/release/` 生成 `MySpotify-<版本>-android-arm64.apk` 和 `update-android-arm64.json`。把这两个文件原名上传到 `v<版本>` 草稿，再发布并设为 Latest。
 
 ```sh
 ANDROID_HOME=<SDK 目录> sh android/build.sh release

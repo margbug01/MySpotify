@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         )
         ThemePrefs.init(this)
         Vinyl.start(this)
+        Updates.start(applicationContext)
         setContent {
             val playing = Vinyl.playback.playing
             LaunchedEffect(playing, appVisible) {
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides LayoutDirection.Ltr,
             ) {
                 VinylTheme(dark = systemDark) {
+                    Updates.Installer()
                     App(
                         onSystemBarLightIcons = { forceDarkBars ->
                             val style = if (forceDarkBars || systemDark) {

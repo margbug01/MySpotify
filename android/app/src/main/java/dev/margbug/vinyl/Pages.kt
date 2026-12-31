@@ -114,22 +114,25 @@ const val LIKED = "spotify:collection:tracks"
 fun AccountButton() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = resources.getString(R.string.settings) }) {
-        val p = Vinyl.profile
-        if (p != null) {
-            Avatar(p, 34.dp)
-        } else {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(vc.surface)
-                    .border(0.5.dp, vc.hairline, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Settings, null, tint = vc.accent, modifier = Modifier.size(19.dp))
+    Box {
+        IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = resources.getString(R.string.settings) }) {
+            val p = Vinyl.profile
+            if (p != null) {
+                Avatar(p, 34.dp)
+            } else {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(vc.surface)
+                        .border(0.5.dp, vc.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Settings, null, tint = vc.accent, modifier = Modifier.size(19.dp))
+                }
             }
         }
+        UpdateDot()
     }
 }
 

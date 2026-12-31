@@ -352,7 +352,10 @@ fun DeskTopBar() {
         BarButton(Icons.Rounded.ChevronLeft, resources.getString(R.string.back), if (back) vc.textPrimary else vc.textTertiary, enabled = back) { app.back() }
         BarButton(Icons.Rounded.ChevronRight, resources.getString(R.string.forward), if (app.canGoForward) vc.textPrimary else vc.textTertiary, enabled = app.canGoForward) { app.goForward() }
         Spacer(Modifier.weight(1f))
-        BarButton(Icons.Rounded.Settings, resources.getString(R.string.settings), vc.textSecondary, size = 21.dp) { app.settings = true }
+        Box {
+            BarButton(Icons.Rounded.Settings, resources.getString(R.string.settings), vc.textSecondary, size = 21.dp) { app.settings = true }
+            UpdateDot()
+        }
     }
 }
 

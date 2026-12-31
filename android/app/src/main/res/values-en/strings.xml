@@ -197,4 +197,21 @@
         <item quantity="one">%1$,d monthly listener</item>
         <item quantity="other">%1$,d monthly listeners</item>
     </plurals>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_latest">Up to date</string>
+    <string name="update_never">Not checked yet</string>
+    <string name="update_auto">Check automatically</string>
+    <string name="update_hint">Check GitHub at launch and every 12 hours. Notify only; updates are installed manually.</string>
+    <string name="update_checked">Last checked %1$s</string>
+    <string name="update_available">New version %1$s</string>
+    <string name="update_install">Update</string>
+    <string name="update_installing">Preparing installation…</string>
+    <string name="update_network">Connection failed. Check your network or proxy and try again.</string>
+    <string name="update_invalid">Update package or manifest verification failed. Installation stopped.</string>
+    <string name="update_signature">The signature does not match this app. The APK was deleted.</string>
+    <string name="update_space">Free up storage space and try again.</string>
+    <string name="update_cancelled">Update cancelled</string>
+    <string name="update_failed">Installation failed. Check install permissions and try again.</string>
+    <string name="update_permission">To install this update, allow MySpotify to install unknown apps in Android settings. Installation will continue when you return.</string>
 </resources>

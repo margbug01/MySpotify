@@ -197,4 +197,21 @@
         <item quantity="one">%1$,d oyente mensual</item>
         <item quantity="other">%1$,d oyentes mensuales</item>
     </plurals>
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_checking">Comprobando…</string>
+    <string name="update_latest">Estás al día</string>
+    <string name="update_never">Aún no se ha comprobado</string>
+    <string name="update_auto">Buscar actualizaciones automáticamente</string>
+    <string name="update_hint">Consulta GitHub al abrir y cada 12 horas. Solo avisa; las actualizaciones se instalan manualmente.</string>
+    <string name="update_checked">Última comprobación: %1$s</string>
+    <string name="update_available">Nueva versión %1$s</string>
+    <string name="update_install">Actualizar</string>
+    <string name="update_installing">Preparando la instalación…</string>
+    <string name="update_network">Error de conexión. Revisa la red o el proxy e inténtalo de nuevo.</string>
+    <string name="update_invalid">No se pudo verificar el paquete o el manifiesto. Instalación detenida.</string>
+    <string name="update_signature">La firma no coincide con la de esta app. Se eliminó el APK.</string>
+    <string name="update_space">Libera espacio y vuelve a intentarlo.</string>
+    <string name="update_cancelled">Actualización cancelada</string>
+    <string name="update_failed">No se pudo instalar. Revisa los permisos de instalación e inténtalo de nuevo.</string>
+    <string name="update_permission">Para instalar la actualización, permite que MySpotify instale aplicaciones desconocidas en los ajustes de Android. La instalación continuará al volver.</string>
 </resources>

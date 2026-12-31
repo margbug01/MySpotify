@@ -190,4 +190,21 @@
     <plurals name="listeners">
         <item quantity="other">%1$,d 位每月聽眾</item>
     </plurals>
+    <string name="update_check">檢查更新</string>
+    <string name="update_checking">檢查中……</string>
+    <string name="update_latest">已是最新版本</string>
+    <string name="update_never">尚未檢查過</string>
+    <string name="update_auto">自動檢查更新</string>
+    <string name="update_hint">啟動時及之後每 12 小時向 GitHub 檢查一次，僅通知而不自動安裝</string>
+    <string name="update_checked">%1$s 檢查過</string>
+    <string name="update_available">有新版本 %1$s</string>
+    <string name="update_install">更新</string>
+    <string name="update_installing">正在準備安裝…</string>
+    <string name="update_network">網路連線失敗，請檢查網路或代理伺服器後重試。</string>
+    <string name="update_invalid">更新套件或清單驗證失敗，已停止安裝。</string>
+    <string name="update_signature">簽章與目前的應用程式不符，已刪除安裝套件。</string>
+    <string name="update_space">儲存空間不足，請清理後重試。</string>
+    <string name="update_cancelled">已取消更新</string>
+    <string name="update_failed">安裝失敗，請檢查安裝權限後重試。</string>
+    <string name="update_permission">如要安裝剛下載的更新，請在系統設定中允許 MySpotify 安裝未知應用程式。返回後會繼續安裝。</string>
 </resources>

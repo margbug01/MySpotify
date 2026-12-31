@@ -69,7 +69,7 @@ macOS arm64 / amd64, Windows amd64 and Linux amd64 are packaged at once on a Mac
    - `build.noindex/darwin-amd64/`: the dmg (renamed to `MySpotify-<version>-macos-amd64.dmg`), `vinyl-<version>-darwin-amd64.tar.gz`, `*.delta` (when earlier versions exist), `update-darwin-amd64.json`
    - `build.noindex/windows-amd64/`: put the program files in this folder and a `README.txt` into `MySpotify-<version>-windows-amd64/` and zip it under the same name; add `vinyl-<version>-windows-amd64.tar.gz`, `*.delta`, `update-windows-amd64.json`
 
-The Android package is built separately and needs a JDK, the Android SDK with its NDK, and `gomobile`. `android/keystore.properties` names the signing key and, like the key, stays out of the repository; without that key, installed copies can't be upgraded in place. The version comes from `mygo.json`. Rename the result `MySpotify-<version>-android-arm64.apk` and upload it with the rest:
+The Android package is built separately and needs a JDK, the Android SDK with its NDK, and `gomobile`. `android/keystore.properties` names the signing key and, like the key, stays out of the repository; without that key, installed copies can't be upgraded in place. The version comes from `mygo.json`. The command below reads the matching section of `CHANGELOG.md` and writes `MySpotify-<version>-android-arm64.apk` and `update-android-arm64.json` to `android/app/build/outputs/apk/release/`. Upload both files unchanged to the `v<version>` draft before publishing it as Latest.
 
 ```sh
 ANDROID_HOME=<SDK directory> sh android/build.sh release

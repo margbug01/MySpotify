@@ -26,9 +26,9 @@ fi
 mkdir -p app/libs
 if [ $variant = release ]; then
 	gomobile bind -target android/arm64 -androidapi 29 -javapkg dev.margbug.vinyl -trimpath -ldflags="-s -w" -o app/libs/vinyl.aar ../mobile
-	gradle -q assembleRelease "$@"
+	gradle -q androidReleaseAssets "$@"
 else
 	gomobile bind -target android/arm64 -androidapi 29 -javapkg dev.margbug.vinyl -o app/libs/vinyl.aar ../mobile
 	gradle -q assembleDebug "$@"
+	echo "app/build/outputs/apk/debug/app-debug.apk"
 fi
-echo "app/build/outputs/apk/$variant/app-$variant.apk"

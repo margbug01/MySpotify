@@ -1,4 +1,6 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -50,6 +52,34 @@ android {
         }
     }
     buildFeatures { compose = true }
+}
+
+tasks.register("androidReleaseAssets") {
+    dependsOn("assembleRelease")
+    val dir = layout.buildDirectory.dir("outputs/apk/release")
+    val changelog = rootProject.file("../CHANGELOG.md")
+    val version = appVersion
+    val code = android.defaultConfig.versionCode
+    val minimum = android.defaultConfig.minSdk
+    doLast {
+        val lines = changelog.readLines()
+        val start = lines.indexOfFirst { it.trimEnd() == "## $version" }
+        check(start >= 0) { "No CHANGELOG.md entry for $version" }
+        val notes = lines.drop(start + 1).takeWhile { !it.startsWith("## ") }.joinToString("\n").trim()
+        check(notes.isNotEmpty()) { "Empty CHANGELOG.md entry for $version" }
+        val output = dir.get().asFile
+        val apk = File(output, "MySpotify-$version-android-arm64.apk")
+        File(output, "app-release.apk").copyTo(apk, overwrite = true)
+        val digest = MessageDigest.getInstance("SHA-256").apply { apk.forEachBlock { bytes, n -> update(bytes, 0, n) } }
+        val manifest = File(output, "update-android-arm64.json")
+        manifest.writeText(JsonOutput.toJson(mapOf(
+            "version" to version, "versionCode" to code, "notes" to notes,
+            "url" to "https://github.com/margbug01/MySpotify/releases/download/v$version/${apk.name}",
+            "size" to apk.length(), "sha256" to digest.digest().toHexString(), "minSdk" to minimum,
+        )) + "\n")
+        println(apk)
+        println(manifest)
+    }
 }
 
 dependencies {

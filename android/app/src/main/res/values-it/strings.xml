@@ -197,4 +197,21 @@
         <item quantity="one">%1$,d ascoltatore mensile</item>
         <item quantity="other">%1$,d ascoltatori mensili</item>
     </plurals>
+    <string name="update_check">Controlla aggiornamenti</string>
+    <string name="update_checking">Controllo…</string>
+    <string name="update_latest">MySpotify è aggiornato</string>
+    <string name="update_never">Non ancora controllato</string>
+    <string name="update_auto">Controlla automaticamente</string>
+    <string name="update_hint">Controlla GitHub all\'avvio e ogni 12 ore. Solo notifica; gli aggiornamenti si installano a mano.</string>
+    <string name="update_checked">Ultimo controllo: %1$s</string>
+    <string name="update_available">Nuova versione %1$s</string>
+    <string name="update_install">Aggiorna</string>
+    <string name="update_installing">Preparazione installazione…</string>
+    <string name="update_network">Connessione non riuscita. Controlla la rete o il proxy e riprova.</string>
+    <string name="update_invalid">Verifica del pacchetto o del manifesto non riuscita. Installazione interrotta.</string>
+    <string name="update_signature">La firma non corrisponde a questa app. APK eliminato.</string>
+    <string name="update_space">Libera spazio e riprova.</string>
+    <string name="update_cancelled">Aggiornamento annullato</string>
+    <string name="update_failed">Installazione non riuscita. Controlla i permessi di installazione e riprova.</string>
+    <string name="update_permission">Per installare questo aggiornamento, consenti a MySpotify di installare app sconosciute nelle impostazioni di Android. Al ritorno, l’installazione continuerà.</string>
 </resources>
