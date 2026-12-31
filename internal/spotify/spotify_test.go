@@ -40,6 +40,14 @@ func TestLyricsLRC(t *testing.T) {
 	}
 }
 
+// A song page keeps untimed words and skips the markers for instrumental breaks.
+func TestLyricsText(t *testing.T) {
+	got, err := lyricsText([]byte(`{"lyrics":{"syncType":"UNSYNCED","lines":[{"words":" A "},{"words":"♪"},{"words":""},{"words":"B"}]}}`))
+	if err != nil || got != "A\nB" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
 // The token the web player fetched wins; a bearer seen on a request is
 // taken for 45 minutes.
 func TestParseIdentity(t *testing.T) {

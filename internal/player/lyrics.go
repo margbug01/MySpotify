@@ -13,6 +13,10 @@ import (
 	"vinyl/internal/spotify"
 )
 
+// FindLyrics returns the lyrics of a track that need not play, from wherever
+// the player finds them. It waits on the network.
+func FindLyrics(track spotify.Track) []lyrics.Line { return lyricsOf(track) }
+
 func trackLyrics(track spotify.Track) []lyrics.Line {
 	if track.Episode {
 		return episodeLyrics(track, transcriptOf)

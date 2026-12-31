@@ -48,6 +48,7 @@ enum Route: Equatable {
     case listening(ListeningScreen)
     case shelf(Shelved)
     case item(Item)
+    case song(String), profile(String)
     case section(String, String)  // its URI and title
     case category(String, String)
 }
@@ -58,6 +59,8 @@ enum Route: Equatable {
     case .library: LibraryPage(route, wide)
     case .search: SearchPage(route, wide)
     case .item(let item): Album(item, wide)
+    case .song(let id): SongPage(id, wide)
+    case .profile(let username): ProfilePage(username, wide)
     case .listening: ListeningPage(route, wide)
     default: ListPage(route, wide)
     }

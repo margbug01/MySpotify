@@ -19,6 +19,22 @@ import UIKit
         guard args.bool(forKey: "mock") else { return }
         let vinyl = Vinyl.shared
         vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(), liked: [])
+        if ["track", "credits", "profile", "songmenu", "songmore", "trackmenu"].contains(args.string(forKey: "screen") ?? "") {
+            let artist = Artist(id: "alex", name: "Alex Rivera")
+            let album = AlbumRef(id: "spotify:album:night", name: "City Lights", picUrl: likedURI)
+            let song = Track(id: "night", name: "Midnight Walk", artists: [artist, Artist(id: "mia", name: "Mia Chen")], album: album, duration: 245000)
+            let similar = Track(id: "dawn", name: "Dawn", artists: [artist], album: album, duration: 193000)
+            let list = Playlist(uri: "spotify:playlist:city", name: "City Walks", cover: likedGreen, creator: Creator(nickname: "Alex"), owner: "alex", tracks: [song, similar])
+            vinyl.mock("list:" + list.uri, list)
+            vinyl.mock("track:night", SongDetail(track: song, plays: 12345678, year: 2025, artist: ArtistCard(uri: artist.uri, name: artist.name), popular: [Playlist(uri: album.id, name: album.name, cover: album.picUrl)], recommended: [similar]))
+            vinyl.mock("words:night", words.prefix(4).map { $0.0 }.joined(separator: "\n"))
+            vinyl.mock("profile:alex", UserDetail(name: "Alex", image: "", color: 0x4966BF, followers: 2563, following: 31, playlists: [list]))
+            let author = Credits.Person(name: artist.name, artist: artist.uri, roles: ["Composer", "Lyrics"])
+            let producer = Credits.Person(name: "Mia Chen", artist: "", roles: ["Producer"])
+            vinyl.mock("credits:night", Credits(groups: [.init(name: "Writing", people: [author]), .init(name: "Production", people: [producer])], sources: ["City Lights Records"]))
+            vinyl.show(Playback(track: song, durationMs: song.duration))
+            return
+        }
         Task {
             guard let p: Playlist = try? await ask({ MobileDetail(album, $0) }), let charts: [Playlist] = try? await ask(MobileCharts) else { return }
             let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks.map { var t = $0; t.uid = "u" + t.id; return t })
@@ -102,6 +118,13 @@ import UIKit
             case "settings": SettingsPage.show()
             case "signin": SignIn.show()
             case "drawer": root.desk.openDrawer()
+            case "track": go(.song("night"))
+            case "profile": go(.profile("alex"))
+            case "credits": Vinyl.shared.track.map { CreditsSheet.show($0) }
+            case "songmenu", "songmore": Vinyl.shared.track.map { TrackMenu.show($0, more: screen == "songmore") }
+            case "trackmenu":
+                go(.song("night"))
+                after(0.6) { Vinyl.shared.track.map { TrackMenu.show($0, more: true) } }
             case "menu": Vinyl.shared.track.map { TrackMenu.show($0) }
             case "add": Vinyl.shared.track.map { AddToPlaylist.show($0) }
             case "playing", "episode": root.player.show()

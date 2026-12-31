@@ -16,7 +16,9 @@ import dev.margbug.vinyl.mobile.Mobile
 
 // A queue entry may still have a uid from a playlist. Only offer removal
 // when the menu was opened from that playlist's own row.
-data class TrackActions(val track: Track, val playlist: String? = null)
+data class TrackActions(val track: Track, val playlist: String? = null, val panel: Panel = Panel.Main) {
+    enum class Panel { Main, More, Credits }
+}
 
 sealed interface PlaylistEdit {
     data class Create(val song: Track? = null) : PlaylistEdit

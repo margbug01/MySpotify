@@ -78,6 +78,8 @@ enum class Tab(val label: Int, val icon: ImageVector) {
 // a browse category (including Made For You), or a home section's full grid.
 sealed interface Page {
     data class Tracks(val uri: String) : Page
+    data class Song(val id: String) : Page
+    data class User(val username: String) : Page
     data class Artist(val uri: String) : Page
     data class LibraryCategory(val kind: LibraryKind) : Page
     data class Category(val uri: String, val name: String = "", val locale: java.util.Locale = Settings.locale) : Page
@@ -232,7 +234,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
     // On a phone a list's page is of its cover's deep colours, in light mode
     // too, and the dock and the clock over it go with it.
     val phone = shell == Shell.Phone
-    val overDeep = phone && app.current is Page.Tracks
+    val overDeep = phone && (app.current is Page.Tracks || app.current is Page.Song)
     val backdrop = rememberBackdrop()
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
@@ -337,6 +339,8 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                                 is Page.ListeningDay -> ListeningDayPage(top.day)
                                 Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
+                                is Page.Song -> SongPage(top.id)
+                                is Page.User -> UserProfilePage(top.username)
                                 is Page.Artist -> ArtistPage(top.uri)
                                 is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
                                 is Page.Category -> CategoryDetailPage(top.uri, if (top.locale == Settings.locale) top.name else "")

@@ -666,10 +666,10 @@ final class Album: Feed {
         for b in [play, small] { b.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside) }
     }
 
-    private static func ground(_ c: Artwork) -> [UIColor] { [c.top, c.mid, c.bottom] }
+    static func ground(_ c: Artwork) -> [UIColor] { [c.top, c.mid, c.bottom] }
 
     /// White, which stands out on the colours of any cover.
-    private static var white: UIButton.Configuration {
+    static var white: UIButton.Configuration {
         var c = UIButton.Configuration.filled()
         c.cornerStyle = .capsule
         c.baseBackgroundColor = .white
@@ -704,8 +704,13 @@ final class Album: Feed {
     }
 
     @objc private func openArtist() {
-        guard artist == nil, let a = got?.artists.first(where: { !$0.id.isEmpty }) else { return }
-        open(.item(Item(a)))
+        guard artist == nil, let got else { return }
+        if let a = got.artists.first(where: { !$0.id.isEmpty }) {
+            open(.item(Item(a)))
+        } else if kind(of: item.uri) == "playlist", got.artists.isEmpty, got.creator?.nickname.isEmpty == false,
+                  !got.owner.isEmpty, got.owner != "spotify" {
+            open(.profile(got.owner))
+        }
     }
 
     // MARK: What its buttons do

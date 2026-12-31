@@ -931,7 +931,7 @@ private fun likedColors(phone: Boolean, accent: Color) = remember(phone, accent)
     buildArtworkColors(c, c)
 }
 
-private fun shareAction(context: Context, uri: String) = MoreAction(Icons.Rounded.Share, resources.getString(R.string.share)) {
+internal fun shareAction(context: Context, uri: String) = MoreAction(Icons.Rounded.Share, resources.getString(R.string.share)) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/${uriKind(uri)}/${uri.substringAfterLast(':')}")
     context.startActivity(Intent.createChooser(send, null))
@@ -1003,6 +1003,8 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, scrolled: () 
                 textAlign = TextAlign.Center,
                 modifier = if (primaryArtist != null) {
                     Modifier.clickable { app.open(Page.Artist(artistUri(primaryArtist.id))) }
+                } else if (list.kind == "playlist" && list.owner.isNotBlank() && list.owner != "spotify" && list.creator.nickname.isNotBlank()) {
+                    Modifier.clickable { app.open(Page.User(list.owner)) }
                 } else Modifier,
             )
         }

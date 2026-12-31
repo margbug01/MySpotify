@@ -236,4 +236,20 @@
     <string name="listening_minutes">%1$d 分</string>
     <string name="listening_short">1 分未満</string>
     <string name="listening_failed">消去できませんでした。しばらくしてからもう一度お試しください</string>
+
+    <string name="view_track">曲を表示</string>
+    <string name="view_credits">クレジットを表示</string>
+    <string name="credits">クレジット</string>
+    <string name="credit_source">ソース</string>
+    <string name="no_credits">Spotify にはこの曲のクレジット情報がありません</string>
+    <string name="copy_song_artist">曲名とアーティスト名をコピー</string>
+    <string name="song_plays">%1$s回再生</string>
+    <string name="song_recommended">似ている曲</string>
+    <string name="artist_popular">%1$s の人気作品</string>
+    <string name="profile_followers">%1$s人のフォロワー</string>
+    <string name="profile_following">%1$s 人をフォロー中</string>
+    <string name="public_playlists">公開プレイリスト</string>
+    <string name="no_public_playlists">公開プレイリストはありません</string>
+    <string name="more_public_playlists">Spotify にほかのプレイリストが %1$s 件あります</string>
+    <string name="song_copied">コピーしました</string>
 </resources>
