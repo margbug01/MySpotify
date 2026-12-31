@@ -199,7 +199,7 @@
     <string name="update_checked">%1$s 檢查過</string>
     <string name="update_available">有新版本 %1$s</string>
     <string name="update_install">更新</string>
-    <string name="update_installing">正在準備安裝…</string>
+    <string name="update_installing">正在安裝。應用程式可能會關閉，安裝完成後重新開啟即可。</string>
     <string name="update_network">網路連線失敗，請檢查網路或代理伺服器後重試。</string>
     <string name="update_invalid">更新套件或清單驗證失敗，已停止安裝。</string>
     <string name="update_signature">簽章與目前的應用程式不符，已刪除安裝套件。</string>

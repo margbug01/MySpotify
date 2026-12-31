@@ -199,7 +199,7 @@
     <string name="update_checked">最終確認：%1$s</string>
     <string name="update_available">新しいバージョン %1$s</string>
     <string name="update_install">アップデート</string>
-    <string name="update_installing">インストールを準備中…</string>
+    <string name="update_installing">インストール中です。MySpotify が閉じた場合は、完了後に開き直してください。</string>
     <string name="update_network">接続できません。ネットワークまたはプロキシを確認してください。</string>
     <string name="update_invalid">更新ファイルまたはマニフェストを検証できないため、インストールを中止しました。</string>
     <string name="update_signature">署名が現在のアプリと異なるため、APK を削除しました。</string>

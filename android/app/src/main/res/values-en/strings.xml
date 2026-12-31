@@ -206,7 +206,7 @@
     <string name="update_checked">Last checked %1$s</string>
     <string name="update_available">New version %1$s</string>
     <string name="update_install">Update</string>
-    <string name="update_installing">Preparing installation…</string>
+    <string name="update_installing">Installing. MySpotify may close; open it again when the update is done.</string>
     <string name="update_network">Connection failed. Check your network or proxy and try again.</string>
     <string name="update_invalid">Update package or manifest verification failed. Installation stopped.</string>
     <string name="update_signature">The signature does not match this app. The APK was deleted.</string>

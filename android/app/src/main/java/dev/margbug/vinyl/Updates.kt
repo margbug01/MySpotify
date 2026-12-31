@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -181,7 +180,6 @@ internal object Updates {
 
     @Composable
     fun Installer() {
-        val context = LocalContext.current
         // Android can reclaim the process while its settings page is open.
         var version by rememberSaveable { mutableStateOf("") }
         var code by rememberSaveable { mutableLongStateOf(0L) }
@@ -206,13 +204,20 @@ internal object Updates {
                 dismissButton = { TextButton(onClick = { fail(R.string.update_cancelled) }) { Text(resources.getString(R.string.cancel)) } },
             )
         }
+        // Some makers' installers say nothing when swiped away, which would leave no way to try again.
+        val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            scope.launch {
+                delay(10_000)
+                if (stage == Stage.Installing) stage = Stage.Idle
+            }
+        }
         LaunchedEffect(confirmation, appVisible) {
             val intent = confirmation ?: return@LaunchedEffect
             if (appVisible) {
                 confirmation = null
                 try {
                     Mobile.saveSession()
-                    context.startActivity(intent)
+                    installer.launch(intent)
                 } catch (_: Exception) { fail(R.string.update_failed) }
             }
         }

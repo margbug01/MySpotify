@@ -206,7 +206,7 @@
     <string name="update_checked">Ultimo controllo: %1$s</string>
     <string name="update_available">Nuova versione %1$s</string>
     <string name="update_install">Aggiorna</string>
-    <string name="update_installing">Preparazione installazione…</string>
+    <string name="update_installing">Installazione in corso. MySpotify potrebbe chiudersi: riaprila al termine.</string>
     <string name="update_network">Connessione non riuscita. Controlla la rete o il proxy e riprova.</string>
     <string name="update_invalid">Verifica del pacchetto o del manifesto non riuscita. Installazione interrotta.</string>
     <string name="update_signature">La firma non corrisponde a questa app. APK eliminato.</string>

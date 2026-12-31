@@ -199,7 +199,7 @@
     <string name="update_checked">%1$s 检查过</string>
     <string name="update_available">有新版本 %1$s</string>
     <string name="update_install">更新</string>
-    <string name="update_installing">正在准备安装…</string>
+    <string name="update_installing">正在安装。应用可能会关闭，装好后重新打开就行。</string>
     <string name="update_network">网络连接失败，请检查网络或代理后重试。</string>
     <string name="update_invalid">更新包或清单校验失败，已停止安装。</string>
     <string name="update_signature">签名与当前应用不符，已删除安装包。</string>
