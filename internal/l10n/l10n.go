@@ -36,11 +36,18 @@ func Count(key string, n int) string {
 // English reports whether the selected interface is English.
 func English() bool { return i18n.Base(i18n.Locale()) == "en" }
 
+// Supported reports whether one of the preferred language tags matches a
+// language the app ships.
+func Supported(preferred []string) bool {
+	return i18n.Match(preferred, catalog.Languages()) != ""
+}
+
 // Canonical interface language tags returned by Language.
 const (
 	LangZHCN = "zh-CN"
 	LangZHTW = "zh-TW"
 	LangEN   = "en"
+	LangES   = "es"
 	LangIT   = "it"
 	LangJA   = "ja"
 )
@@ -51,6 +58,8 @@ func Language() string {
 	switch i18n.Base(loc) {
 	case "en":
 		return LangEN
+	case "es":
+		return LangES
 	case "it":
 		return LangIT
 	case "ja":
