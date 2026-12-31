@@ -190,11 +190,25 @@ object Vinyl : Host {
         }
     }
 
+    // The page whose songs were put on last, "" for none.
+    private var playingFrom by mutableStateOf("")
+
+    // isOn is whether what is on is from the page uri with those tracks. An
+    // album's songs say so themselves, after the app was closed too.
+    fun isOn(uri: String, tracks: List<Track>): Boolean {
+        val t = playback.track ?: return false
+        val ofAlbum = uriKind(uri) == "album" && t.album.id.substringAfterLast(':') == uri.substringAfterLast(':')
+        return (playingFrom == uri || ofAlbum) && tracks.any { it.id == t.id }
+    }
+
+    fun isPlaying(uri: String, tracks: List<Track>) = playback.playing && isOn(uri, tracks)
+
     // play plays tracks from start, starting the playback service, which
     // keeps the page that plays while the app is out of sight; shuffled, if
     // shuffle says, from there on.
-    fun play(tracks: List<Track>, start: Int, shuffle: Boolean? = null) {
+    fun play(tracks: List<Track>, start: Int, shuffle: Boolean? = null, from: String = "") {
         ensureService()
+        playingFrom = from
         val list = json.encodeToString(ListSerializer(Track.serializer()), tracks)
         scope.launch {
             io {
@@ -282,6 +296,7 @@ object Vinyl : Host {
     suspend fun startRadio(uri: String, label: String) {
         ensureService()
         io { Mobile.startRadio(uri, label) }
+        playingFrom = ""
     }
 
     fun togglePlay() {

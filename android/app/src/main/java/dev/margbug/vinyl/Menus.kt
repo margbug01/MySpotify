@@ -1,9 +1,10 @@
 package dev.margbug.vinyl
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import android.os.Build
 import dev.margbug.vinyl.Settings.resources
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -67,13 +67,7 @@ fun TrackMenu(entry: TrackActions) {
         }
     }
 
-    val sheetBg = if (vc.dark) vc.background else vc.surface
-    ModalBottomSheet(
-        onDismissRequest = { app.menu = null },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = sheetBg,
-        dragHandle = null,
-    ) {
+    GlassSheet(onDismiss = { app.menu = null }, whole = true) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -85,9 +79,7 @@ fun TrackMenu(entry: TrackActions) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(vc.surfaceElevated)
-                    .border(0.5.dp, vc.hairline, RoundedCornerShape(16.dp))
+                    .glass(RoundedCornerShape(20.dp), Color.White.copy(alpha = if (vc.dark) 0.08f else 0.55f))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -212,9 +204,7 @@ fun TrackMenu(entry: TrackActions) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(vc.surfaceElevated)
-                    .border(0.5.dp, vc.hairline, RoundedCornerShape(16.dp))
+                    .glass(RoundedCornerShape(20.dp), Color.White.copy(alpha = if (vc.dark) 0.08f else 0.55f))
             ) {
                 actions.forEachIndexed { idx, (icon, label, action) ->
                     MenuItem(icon = icon, label = label, onClick = action)
@@ -228,6 +218,27 @@ fun TrackMenu(entry: TrackActions) {
                 }
             }
         }
+    }
+}
+
+// GlassSheet comes up from the foot of the screen. App blurs what is behind
+// it from Android 12 on, so it can be clear; before that it is all but opaque.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GlassSheet(onDismiss: () -> Unit, whole: Boolean = false, content: @Composable () -> Unit) {
+    val vc = LocalVinylColors.current
+    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    val fill = if (vc.dark) Color(0xFF1C1C20) else Color(0xFFF6F6F9)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = whole),
+        shape = shape,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = 0.22f),
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Box(Modifier.fillMaxWidth().glass(shape, fill.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.66f else 0.96f))) { content() }
     }
 }
 
@@ -260,15 +271,12 @@ fun AddToPlaylist(t: Track) {
     val key = Vinyl.libraryKey()
     val lib = remote(key) { Vinyl.library() }
 
-    ModalBottomSheet(
-        onDismissRequest = { app.addTo = null },
-        containerColor = vc.background,
-    ) {
+    GlassSheet(onDismiss = { app.addTo = null }) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp),
+                .padding(top = 12.dp, bottom = 16.dp),
         ) {
             Text(
                 resources.getString(R.string.add_playlist),

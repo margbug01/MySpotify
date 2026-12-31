@@ -1,5 +1,8 @@
 package dev.margbug.vinyl
 
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import dev.margbug.vinyl.Settings.resources
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -251,13 +254,13 @@ fun Avatar(p: Profile, size: Dp) {
 private fun Color.luminance() = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
 @Composable
-fun SectionTitle(text: String, showChevron: Boolean = false, onClick: (() -> Unit)? = null) {
+fun SectionTitle(text: String, showChevron: Boolean = false, above: Dp = 24.dp, below: Dp = 10.dp, onClick: (() -> Unit)? = null) {
     val vc = LocalVinylColors.current
     Row(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = 24.dp, bottom = 10.dp),
+            .padding(start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, top = above, bottom = below),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -273,7 +276,8 @@ fun SectionTitle(text: String, showChevron: Boolean = false, onClick: (() -> Uni
 }
 
 // TrackRow is a song or an episode in a list: tapped it plays, long-pressed (with
-// haptic feedback) or via ⋯ it opens TrackMenu.
+// haptic feedback) or via ⋯ it opens TrackMenu. On an album's page its own
+// artists go without saying, and so does the concert it is of.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
@@ -282,6 +286,7 @@ fun TrackRow(
     showCover: Boolean = true,
     showDivider: Boolean = true,
     playlist: String? = null,
+    album: Playlist? = null,
     onPlay: () -> Unit,
 ) {
     val app = LocalApp.current
@@ -289,6 +294,12 @@ fun TrackRow(
     val haptic = LocalHapticFeedback.current
     val current = Vinyl.playback.track?.id == t.id
     val dim = if (t.unplayable) 0.38f else 1f
+    val by = when {
+        t.episode -> listOfNotNull(t.releaseDate, clock(t.duration)).joinToString(" · ")
+        album != null && t.artists.map { it.name }.toSet() == album.artists.map { it.name }.toSet() -> ""
+        else -> t.artistNames
+    }
+    val liked = t.likeId in Vinyl.liked
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -302,7 +313,7 @@ fun TrackRow(
                         app.menu = TrackActions(t, playlist)
                     },
                 )
-                .padding(start = VinylDimens.ScreenHorizontal, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                .padding(start = VinylDimens.ScreenHorizontal, end = 8.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (number != null) {
@@ -319,33 +330,37 @@ fun TrackRow(
                 }
             }
             if (showCover) {
-                Cover(t.album.picUrl, 46.dp, RoundedCornerShape(VinylDimens.SleeveRadius))
+                Cover(t.album.picUrl, 44.dp, RoundedCornerShape(VinylDimens.SleeveRadius))
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {
+                val title = if (album != null) displayTrackTitle(t.name, album.name) else TrackTitle(t.name)
                 Text(
-                    t.name,
+                    buildAnnotatedString {
+                        append(title.name)
+                        if (title.live) withStyle(SpanStyle(color = vc.textSecondary.copy(alpha = vc.textSecondary.alpha * dim), fontWeight = FontWeight.Normal)) { append(" (Live)") }
+                    },
                     fontSize = 16.sp,
                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (current) vc.accent else vc.textPrimary.copy(alpha = dim),
                 )
-                Spacer(Modifier.height(1.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (t.likeId in Vinyl.liked) {
-                        Icon(Icons.Rounded.Favorite, resources.getString(R.string.liked), tint = vc.accent, modifier = Modifier.size(12.dp))
+                if (by.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (liked) {
+                        LikedMark()
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        if (t.episode) listOfNotNull(t.releaseDate, clock(t.duration)).joinToString(" · ") else t.artistNames,
+                        by,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 13.sp,
-                        color = vc.textSecondary.copy(alpha = dim),
+                        color = vc.textSecondary.copy(alpha = vc.textSecondary.alpha * dim),
                     )
                 }
             }
+            if (by.isEmpty() && liked) LikedMark()
             if (!t.episode && t.duration > 0) {
                 Text(
                     clock(t.duration),
@@ -363,8 +378,8 @@ fun TrackRow(
         }
         if (showDivider) {
             val startIndent = when {
-                showCover && number != null -> VinylDimens.ScreenHorizontal + 28.dp + 58.dp
-                showCover -> VinylDimens.ScreenHorizontal + 58.dp
+                showCover && number != null -> VinylDimens.ScreenHorizontal + 28.dp + 56.dp
+                showCover -> VinylDimens.ScreenHorizontal + 56.dp
                 number != null -> VinylDimens.ScreenHorizontal + 28.dp
                 else -> VinylDimens.ScreenHorizontal
             }
@@ -376,6 +391,10 @@ fun TrackRow(
         }
     }
 }
+
+@Composable
+private fun LikedMark() =
+    Icon(Icons.Rounded.Favorite, resources.getString(R.string.liked), tint = LocalVinylColors.current.accent, modifier = Modifier.size(12.dp))
 
 // Card is an LP-sleeve card for a playlist, album, artist or podcast in a horizontal rail.
 @OptIn(ExperimentalFoundationApi::class)

@@ -203,7 +203,7 @@ private fun SidebarSearch() {
             .padding(top = 12.dp, bottom = 14.dp)
             .heightIn(min = 36.dp)
             .clip(shape)
-            .background(vc.chromeButtonFill)
+            .background(vc.glassPillActive)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -629,7 +629,7 @@ fun DeskHome() {
         }
         val h = home.value
         if (facet.isEmpty()) {
-            items(h.shortcuts.chunked(tiles)) { row ->
+            items(homeShortcuts(h, 8).chunked(tiles)) { row ->
                 Row(Modifier.padding(horizontal = PagePad, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { Shortcut(it, Modifier.weight(1f)) { open(it) } }
                     repeat(tiles - row.size) { Spacer(Modifier.weight(1f)) }

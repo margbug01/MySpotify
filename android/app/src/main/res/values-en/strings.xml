@@ -41,7 +41,6 @@
     <string name="collection">Collection</string>
     <string name="compilations">Compilations</string>
     <string name="daily">Daily picks</string>
-    <string name="daily_date">%1$s · Daily picks</string>
     <string name="daily_hint">Updated daily based on what you listen to</string>
     <string name="delete">Delete</string>
     <string name="delete_confirm">Delete “%1$s” from your library?</string>
@@ -96,9 +95,7 @@
     <string name="pause">Pause</string>
     <string name="pink">Pink</string>
     <string name="play">Play</string>
-    <string name="play_all">Play all</string>
     <string name="play_next">Play next</string>
-    <string name="play_now">Play now</string>
     <string name="playback">Playback</string>
     <string name="playing_track">Now playing %1$s</string>
     <string name="playlist">Playlist</string>
@@ -167,8 +164,12 @@
     <string name="verified">Verified artist</string>
     <string name="view_album">Go to album</string>
     <string name="view_artist">Go to artist: %1$s</string>
-    <string name="view_playlist">View playlist</string>
     <string name="view_podcast">Go to podcast</string>
+    <string name="disc_number">Disc %1$d</string>
+    <string name="good_morning">Good morning</string>
+    <string name="good_afternoon">Good afternoon</string>
+    <string name="good_evening">Good evening</string>
+    <string name="share">Share</string>
     <plurals name="song_total">
         <item quantity="one">%1$,d song</item>
         <item quantity="other">%1$,d songs</item>
@@ -221,6 +222,7 @@
     <string name="this_device">This device</string>
     <string name="active_device">Active device</string>
     <string name="device_volume">Device volume</string>
+    <string name="play_all">Play all</string>
     <string name="listening">Listening stats</string>
     <string name="listening_weeks">Last 4 weeks</string>
     <string name="listening_months">Last 6 months</string>

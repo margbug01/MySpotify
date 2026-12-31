@@ -41,7 +41,6 @@
     <string name="collection">コレクション</string>
     <string name="compilations">コンピレーション</string>
     <string name="daily">デイリーピック</string>
-    <string name="daily_date">%1$s · デイリーピック</string>
     <string name="daily_hint">よく聴く曲に合わせて毎日更新</string>
     <string name="delete">削除</string>
     <string name="delete_confirm">ライブラリから「%1$s」を削除しますか？</string>
@@ -96,9 +95,7 @@
     <string name="pause">一時停止</string>
     <string name="pink">ピンク</string>
     <string name="play">再生</string>
-    <string name="play_all">すべて再生</string>
     <string name="play_next">次に再生</string>
-    <string name="play_now">今すぐ再生</string>
     <string name="playback">再生</string>
     <string name="playing_track">再生中 %1$s</string>
     <string name="playlist">プレイリスト</string>
@@ -167,8 +164,12 @@
     <string name="verified">認証済みアーティスト</string>
     <string name="view_album">アルバムを表示</string>
     <string name="view_artist">アーティストを表示：%1$s</string>
-    <string name="view_playlist">リストを見る</string>
     <string name="view_podcast">ポッドキャストを表示</string>
+    <string name="disc_number">ディスク%1$d</string>
+    <string name="good_morning">おはようございます</string>
+    <string name="good_afternoon">こんにちは</string>
+    <string name="good_evening">こんばんは</string>
+    <string name="share">共有</string>
     <plurals name="song_total">
         <item quantity="other">%1$,d曲</item>
     </plurals>
@@ -214,6 +215,7 @@
     <string name="this_device">このデバイス</string>
     <string name="active_device">再生中のデバイス</string>
     <string name="device_volume">デバイスの音量</string>
+    <string name="play_all">すべて再生</string>
     <string name="listening">再生の統計</string>
     <string name="listening_weeks">過去 4 週間</string>
     <string name="listening_months">過去 6 か月</string>

@@ -55,7 +55,6 @@ fun deskColors(phone: VinylColors): VinylColors = if (phone.dark) {
         divider = Color(0x12FFFFFF),
         hairline = Color(0x12FFFFFF),
         glassPillActive = Color(0x1AFFFFFF),
-        chromeButtonFill = Color(0x0FFFFFFF),
     )
 } else {
     phone.copy(
@@ -68,6 +67,5 @@ fun deskColors(phone: VinylColors): VinylColors = if (phone.dark) {
         divider = Color(0x12000000),
         hairline = Color(0x12000000),
         glassPillActive = Color(0x14000000),
-        chromeButtonFill = Color(0x0A000000),
     )
 }

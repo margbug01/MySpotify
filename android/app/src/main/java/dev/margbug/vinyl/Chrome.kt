@@ -2,6 +2,24 @@ package dev.margbug.vinyl
 
 import dev.margbug.vinyl.Settings.resources
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.lerp
@@ -9,7 +27,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.core.animateFloatAsState
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -21,7 +38,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,103 +64,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// FrostedSurface samples an explicitly passed sibling GraphicsLayer (never an
-// ancestor layer, which would create a RenderNode cycle) and applies GPU blur
-// on Android 12+ (API 31+), falling back to a rich translucent surface otherwise.
+// rememberCollapseFraction is how far a page's first item, its header, has gone:
+// 0f until it is scrolled by from, 1f from threshold on.
 @Composable
-fun FrostedSurface(
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    backdropLayer: GraphicsLayer? = null,
-    fillColor: Color = LocalVinylColors.current.glassFill,
-    strokeColor: Color = LocalVinylColors.current.glassStroke,
-    elevation: Dp = 14.dp,
-    blurRadius: Dp = 26.dp,
-    content: @Composable () -> Unit,
-) {
-    val vc = LocalVinylColors.current
-    var pos by remember { mutableStateOf(Offset.Zero) }
-    val shadowTint = if (vc.dark) Color(0x70000000) else Color(0x2A1A140E)
-
-    Box(
-        modifier
-            .then(
-                if (elevation > 0.dp) {
-                    Modifier.shadow(elevation, shape, ambientColor = shadowTint, spotColor = shadowTint)
-                } else Modifier
-            )
-            .clip(shape)
-            .onGloballyPositioned { pos = it.positionInRoot() }
-    ) {
-        if (Build.VERSION.SDK_INT >= 31 && backdropLayer != null) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .blur(blurRadius, BlurredEdgeTreatment.Unbounded)
-                    .drawWithContent {
-                        drawContext.canvas.save()
-                        drawContext.canvas.translate(-pos.x, -pos.y)
-                        drawLayer(backdropLayer)
-                        drawContext.canvas.restore()
-                    }
-            )
-        }
-        val effectiveFill = if (Build.VERSION.SDK_INT >= 31 && backdropLayer != null) {
-            fillColor
-        } else {
-            fillColor.copy(alpha = (fillColor.alpha + 0.14f).coerceAtMost(0.96f))
-        }
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(effectiveFill)
-                .then(
-                    if (elevation > 0.dp) {
-                        Modifier.border(
-                            0.9.dp,
-                            Brush.verticalGradient(listOf(strokeColor, strokeColor.copy(alpha = 0.14f))),
-                            shape,
-                        )
-                    } else Modifier
-                )
-        )
-        content()
-    }
-}
-
-// Compute 0f..1f collapse progress for a LazyColumn whose first item is the large title header.
-@Composable
-fun rememberCollapseFraction(listState: LazyListState, thresholdDp: Dp = 52.dp): Float {
-    val thresholdPx = with(LocalDensity.current) { thresholdDp.toPx() }
-    val fraction by remember(listState, thresholdPx) {
+fun rememberCollapseFraction(listState: LazyListState, thresholdDp: Dp = 52.dp, from: Dp = 0.dp): Float {
+    val (fromPx, thresholdPx) = with(LocalDensity.current) { from.toPx() to thresholdDp.toPx() }
+    val fraction by remember(listState, fromPx, thresholdPx) {
         derivedStateOf {
             when {
                 listState.firstVisibleItemIndex > 0 -> 1f
-                else -> (listState.firstVisibleItemScrollOffset / thresholdPx).coerceIn(0f, 1f)
+                else -> ((listState.firstVisibleItemScrollOffset - fromPx) / (thresholdPx - fromPx)).coerceIn(0f, 1f)
             }
         }
     }
@@ -185,55 +130,83 @@ fun StatusBarFill(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(LocalVinylColors.current.background))
 }
 
-// FloatingPageTopBar overlays sub-pages (Album/Playlist/Artist/Category),
-// providing a circular frosted back button and a title that fades in on scroll.
+// barHeight is how much of the page the bar along its top covers.
+@Composable
+fun barHeight(): Dp {
+    val clock = if (LocalShell.current == Shell.Phone) WindowInsets.statusBars.getTop(LocalDensity.current) else 0
+    return with(LocalDensity.current) { clock.toDp() } + TopBarHeight
+}
+
+private val TopBarHeight = 54.dp
+
+// rememberHeaderGone is whether a page's header is under the bar down to its
+// play button, which has below blank under it.
+@Composable
+fun rememberHeaderGone(listState: LazyListState, below: Dp = 0.dp): Boolean {
+    val bar = with(LocalDensity.current) { (barHeight() + below).toPx() }
+    val gone by remember(listState, bar) {
+        derivedStateOf {
+            val header = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf false
+            header.index > 0 || header.offset + header.size < bar
+        }
+    }
+    return gone
+}
+
+// FloatingPageTopBar lies over a page opened on a tab's own: a glass back
+// button, and the title, which fades in once the page's own is gone. veil is
+// the page's colour at its top, which comes in under the bar as the page
+// scrolls and fades out below it, with no edge.
 @Composable
 fun FloatingPageTopBar(
     title: String,
     collapseFraction: Float,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+    veil: Color = LocalVinylColors.current.background,
+    titleFraction: Float = collapseFraction,
     actions: @Composable () -> Unit = {},
 ) {
     val vc = LocalVinylColors.current
-    val bgAlpha = ((collapseFraction - 0.2f) / 0.8f).coerceIn(0f, 1f)
-    Box(modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().background(vc.background.copy(alpha = bgAlpha)))
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .padding(horizontal = 14.dp),
+    Column(
+        modifier
+            .fillMaxWidth()
+            .drawBehind {
+                if (collapseFraction == 0f) return@drawBehind
+                val foot = size.height + 14.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(0f to veil, (size.height - 6.dp.toPx()) / foot to veil, 1f to veil.copy(alpha = 0f), endY = foot),
+                    size = Size(size.width, foot),
+                    alpha = collapseFraction,
+                )
+            }
+            .statusBarsPadding(),
+    ) {
+        CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            Row(
+                Modifier.fillMaxWidth().height(TopBarHeight).padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // A tablet's back arrow is in the bar above.
                 if (LocalShell.current == Shell.Phone) {
-                    CircleChromeButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        description = resources.getString(R.string.go_back),
-                        onClick = onBack,
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
+                    CircleChromeButton(Icons.AutoMirrored.Rounded.ArrowBack, resources.getString(R.string.go_back), onBack)
                 }
-                if (bgAlpha > 0.05f) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = vc.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 96.dp)
-                            .alpha(bgAlpha),
-                    )
+                Box(Modifier.weight(1f)) {
+                    if (titleFraction > 0f) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = vc.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(titleFraction),
+                        )
+                    }
                 }
-                Row(
-                    Modifier.align(Alignment.CenterEnd),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { actions() }
+                actions()
             }
         }
     }
@@ -247,25 +220,89 @@ fun CircleChromeButton(
     modifier: Modifier = Modifier,
     tint: Color = LocalVinylColors.current.textPrimary,
 ) {
-    val vc = LocalVinylColors.current
-    val shadowTint = if (vc.dark) Color.Transparent else Color(0x20000000)
-    Box(
-        modifier
-            .size(38.dp)
-            .shadow(if (vc.dark) 0.dp else 4.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
-            .clip(CircleShape)
-            .background(vc.chromeButtonFill)
-            .border(0.5.dp, vc.hairline, CircleShape)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+    LiquidGlass(CircleShape, modifier.size(40.dp), elevation = 5.dp) {
+        Box(
+            Modifier.fillMaxSize().clickable(onClick = onClick).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
+        }
     }
 }
 
-// FloatingBottomDock is the mini player over the 3-tab bar. Folded, as a page
-// is scrolled down, it is one row: the current tab, the mini player, search.
+// GlassDisc is a round glass button in a page, beside its play button.
+@Composable
+fun GlassDisc(icon: ImageVector, description: String, tint: Color, size: Dp = 44.dp, loading: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(size)
+            .press(depth = 0.88f, enabled = !loading, onClick = onClick)
+            .glass(CircleShape)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) Spinner(tint) else Icon(icon, null, tint = tint, modifier = Modifier.size(size / 2))
+    }
+}
+
+// BarPlay stands in the top bar for a page's play button once that has
+// scrolled away.
+@Composable
+fun BarPlay(visible: Boolean, playing: Boolean, container: Color, content: Color, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible,
+        enter = scaleIn(spring(dampingRatio = 0.8f, stiffness = 500f), initialScale = 0.5f) + fadeIn(tween(180)),
+        exit = scaleOut(tween(150), targetScale = 0.5f) + fadeOut(tween(150)),
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .press(depth = 0.88f, onClick = onClick)
+                .semantics { contentDescription = resources.getString(if (playing) R.string.pause else R.string.play) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(32.dp).background(container, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = content, modifier = Modifier.size(23.dp))
+            }
+        }
+    }
+}
+
+// MoreAction is a line of a page's menu.
+class MoreAction(val icon: ImageVector, val label: String, val run: () -> Unit)
+
+// MoreButton holds what a page can do beyond its own buttons.
+@Composable
+fun MoreButton(actions: List<MoreAction>) {
+    if (actions.isEmpty()) return
+    val vc = LocalVinylColors.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CircleChromeButton(Icons.Rounded.MoreHoriz, resources.getString(R.string.more), { open = true })
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = vc.surfaceElevated.copy(alpha = 0.985f),
+            border = BorderStroke(0.75.dp, if (vc.dark) vc.glassStroke.copy(alpha = 0.25f) else vc.hairline),
+        ) {
+            actions.forEach { a ->
+                DropdownMenuItem(
+                    text = { Text(a.label, fontSize = 16.sp, color = vc.textPrimary) },
+                    leadingIcon = { Icon(a.icon, null, tint = vc.textPrimary, modifier = Modifier.size(21.dp)) },
+                    onClick = {
+                        open = false
+                        a.run()
+                    },
+                )
+            }
+        }
+    }
+}
+
+// FloatingBottomDock is the mini player over a glass bar with Home and Library
+// and, on its own, search. Folded, as a page is scrolled down, it is one row:
+// the current tab, the mini player, search.
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.FloatingBottomDock(
@@ -275,7 +312,6 @@ fun SharedTransitionScope.FloatingBottomDock(
     onUnfold: () -> Unit,
     onSelectTab: (Tab) -> Unit,
     onOpenNowPlaying: () -> Unit,
-    backdropLayer: GraphicsLayer?,
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
@@ -288,55 +324,29 @@ fun SharedTransitionScope.FloatingBottomDock(
     // The spring overshoots a little: sizes may, opacity may not.
     val q = p.coerceIn(0f, 1f)
     val playing = playback.track != null
-    Box(
+    val height = lerp(BarSize, FoldedSize, p)
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp)
-            .height(lerp(if (playing) 135.dp else 68.dp, FoldedSize, p).coerceAtLeast(FoldedSize)),
+            .height(lerp(if (playing) BarSize + 8.dp + MiniSize else BarSize, FoldedSize, p).coerceAtLeast(FoldedSize)),
     ) {
-        if (q < 0.99f) {
-            FrostedSurface(
-                shape = RoundedCornerShape(VinylDimens.TabBarRadius),
-                backdropLayer = backdropLayer,
-                elevation = 16.dp * (1f - q),
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(68.dp).alpha(1f - q),
-            ) {
-                Row(
-                    Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Tab.entries.forEach { t ->
-                        val selected = activeTab == t
-                        val tint = if (selected) vc.accent else vc.textPrimary.copy(alpha = 0.84f)
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(VinylDimens.TabBarRadius - 4.dp))
-                                .background(if (selected) vc.glassPillActive else Color.Transparent)
-                                .press(depth = 0.9f) { onSelectTab(t) }
-                                .semantics { contentDescription = resources.getString(t.label) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(t.icon, null, tint = tint, modifier = Modifier.size(28.dp))
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    resources.getString(t.label),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = tint,
-                                )
-                            }
-                        }
-                    }
-                }
+        val whole = maxWidth - BarSize - 10.dp
+        // Drawn in ahead of the mini player coming down, which takes its place.
+        val width = lerp(whole, FoldedSize, (p * 1.5f).coerceAtMost(1f)).coerceAtLeast(FoldedSize)
+        LiquidGlass(CircleShape, Modifier.align(Alignment.BottomStart).size(width, height)) {
+            if (q < 0.6f) {
+                TabPair(activeTab, onSelectTab, Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(whole).alpha((1f - q * 2f).coerceAtLeast(0f)))
+            }
+            if (q > 0.4f) {
+                // Search has its own circle: there, home stands for the bar.
+                val shown = if (activeTab == Tab.Search) Tab.Home else activeTab
+                DockIcon(shown.icon, resources.getString(R.string.expand_tabs), if (shown == activeTab) vc.accent else vc.textPrimary, Modifier.alpha((q * 2f - 1f).coerceAtLeast(0f)), onUnfold)
             }
         }
-        if (q > 0.01f) {
-            DockCircle(activeTab.icon, resources.getString(R.string.expand_tabs), vc.accent, backdropLayer, Modifier.align(Alignment.BottomStart).alpha(q), onUnfold)
-            DockCircle(Icons.Rounded.Search, resources.getString(R.string.open_search), vc.textPrimary, backdropLayer, Modifier.align(Alignment.BottomEnd).alpha(q)) {
+        LiquidGlass(CircleShape, Modifier.align(Alignment.BottomEnd).size(height)) {
+            DockIcon(Icons.Rounded.Search, resources.getString(R.string.open_search), if (activeTab == Tab.Search) vc.accent else vc.textPrimary) {
                 onSelectTab(Tab.Search)
             }
         }
@@ -346,7 +356,6 @@ fun SharedTransitionScope.FloatingBottomDock(
                 MiniPlayer(
                     p = playback,
                     open = onOpenNowPlaying,
-                    backdropLayer = backdropLayer,
                     animatedVisibilityScope = animatedVisibilityScope,
                     compact = folded,
                 )
@@ -355,45 +364,73 @@ fun SharedTransitionScope.FloatingBottomDock(
     }
 }
 
-private val FoldedSize = 58.dp
+private val BarSize = 62.dp
+private val MiniSize = 56.dp
+private val FoldedSize = MiniSize
 
+// TabPair is Home and Library, with a pill of clearer glass that slides to the
+// one shown.
 @Composable
-private fun DockCircle(
-    icon: ImageVector,
-    description: String,
-    tint: Color,
-    backdropLayer: GraphicsLayer?,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    FrostedSurface(shape = CircleShape, backdropLayer = backdropLayer, elevation = 12.dp, modifier = modifier.size(FoldedSize)) {
-        Box(
-            Modifier.fillMaxSize().press(depth = 0.85f, onClick = onClick).semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
+private fun TabPair(activeTab: Tab, onSelectTab: (Tab) -> Unit, modifier: Modifier) {
+    val vc = LocalVinylColors.current
+    val tabs = listOf(Tab.Home, Tab.Library)
+    val at by animateFloatAsState(tabs.indexOf(activeTab).coerceAtLeast(0).toFloat(), spring(dampingRatio = 0.8f, stiffness = 420f), label = "tab")
+    BoxWithConstraints(modifier.fillMaxHeight().padding(4.dp)) {
+        val each = maxWidth / tabs.size
+        if (activeTab in tabs) Box(Modifier.offset { IntOffset((each * at).roundToPx(), 0) }.width(each).fillMaxHeight().glass(CircleShape))
+        Row(Modifier.fillMaxSize()) {
+            tabs.forEach { t ->
+                val selected = activeTab == t
+                val tint = if (selected) vc.accent else vc.textPrimary
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .press(depth = 0.9f) { onSelectTab(t) }
+                        .semantics(mergeDescendants = true) { this.selected = selected },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(t.icon, null, tint = tint, modifier = Modifier.size(26.dp))
+                    Text(
+                        resources.getString(t.label),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
 
-// MiniPlayer is the warm frosted floating bar over the tabs; tapped, its cover
+@Composable
+private fun DockIcon(icon: ImageVector, description: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.fillMaxSize().press(depth = 0.85f, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(27.dp))
+    }
+}
+
+// MiniPlayer is the glass bar over the tabs; tapped, its cover
 // expands into NowPlaying via SharedTransitionLayout.
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.MiniPlayer(
     p: Playback,
     open: () -> Unit,
-    backdropLayer: GraphicsLayer?,
     animatedVisibilityScope: AnimatedVisibilityScope,
     compact: Boolean = false,
 ) {
     val t = p.track ?: return
     val vc = LocalVinylColors.current
     val coverKey = "np-cover-${t.id}"
-    FrostedSurface(
+    LiquidGlass(
         shape = RoundedCornerShape(VinylDimens.MiniPlayerRadius),
-        backdropLayer = backdropLayer,
-        elevation = 14.dp,
         modifier = Modifier
             .sharedBounds(
                 sharedContentState = rememberSharedContentState(key = PlayerCard),
@@ -405,12 +442,12 @@ fun SharedTransitionScope.MiniPlayer(
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(VinylDimens.MiniPlayerRadius)),
             )
             .fillMaxWidth()
-            .height(58.dp)
+            .height(MiniSize)
             .semantics { contentDescription = resources.getString(R.string.playing_track, t.name) },
     ) {
         Box(Modifier.fillMaxSize().clickable(onClick = open)) {
             Row(
-                Modifier.fillMaxSize().padding(start = 10.dp, end = 6.dp),
+                Modifier.fillMaxSize().padding(start = 14.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Cover(
@@ -454,10 +491,10 @@ fun SharedTransitionScope.MiniPlayer(
                 val frac = (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f)
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
-                        .height(2.dp)
                         .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 26.dp, end = 26.dp, bottom = 2.5.dp)
+                        .height(2.dp)
                         .clip(CircleShape)
                         .background(vc.textPrimary.copy(alpha = 0.08f))
                 ) {

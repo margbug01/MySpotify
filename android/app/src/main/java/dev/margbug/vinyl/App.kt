@@ -1,5 +1,10 @@
 package dev.margbug.vinyl
 
+import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.margbug.vinyl.Settings.resources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.text.input.TextFieldState
@@ -56,10 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -121,6 +123,9 @@ class AppState {
     // The page on screen, null for a tab's own.
     val current: Page? get() = stacks.getValue(tab).lastOrNull()
 
+    // Whether the artist's page shown still has its picture under the clock.
+    var overPicture by mutableStateOf(false)
+
     // What back stepped out of, for forward to step into again.
     private val forward = mutableStateListOf<Page>()
     val canGoForward get() = forward.isNotEmpty()
@@ -167,12 +172,25 @@ class AppState {
 
     // play plays tracks from i: signed out, Spotify plays nothing, so the
     // listener signs in first.
-    fun play(tracks: List<Track>, i: Int) {
+    fun play(tracks: List<Track>, i: Int, shuffle: Boolean? = null, from: String = "") {
         when {
             Vinyl.restoring -> return
             Vinyl.profile == null -> signingIn = true
-            else -> Vinyl.play(tracks, i)
+            else -> Vinyl.play(tracks, i, shuffle, from)
         }
+    }
+
+    // playOrPause is a page's play button: from its first song, or pausing and
+    // going on where its songs are what plays.
+    fun playOrPause(uri: String, tracks: List<Track>) {
+        if (Vinyl.isOn(uri, tracks)) return Vinyl.togglePlay()
+        val first = tracks.indexOfFirst { !it.unplayable }
+        if (first >= 0) play(tracks, first, shuffle = false, from = uri)
+    }
+
+    fun shuffle(tracks: List<Track>, from: String) {
+        val any = tracks.indices.filter { !tracks[it].unplayable }.randomOrNull() ?: return
+        play(tracks, any, shuffle = true, from = from)
     }
 
     // back closes what is over the pages, then the page on top, then goes
@@ -204,13 +222,18 @@ var appVisible by mutableStateOf(false)
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
-    val app = remember { AppState() }
+fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
     val pages = rememberSaveableStateHolder()
     val screen = LocalConfiguration.current
     val shell = shellFor(screen.screenWidthDp, screen.screenHeightDp)
     val vc = LocalVinylColors.current.let { if (shell == Shell.Phone) it else deskColors(it) }
-    val backdropLayer = rememberGraphicsLayer()
+    val accent = ThemePrefs.accent
+    val deep = remember(accent) { deepColors(accent) }
+    // On a phone a list's page is of its cover's deep colours, in light mode
+    // too, and the dock and the clock over it go with it.
+    val phone = shell == Shell.Phone
+    val overDeep = phone && app.current is Page.Tracks
+    val backdrop = rememberBackdrop()
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
 
@@ -223,9 +246,16 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
         focus.clearFocus()
     }
 
-    LaunchedEffect(app.nowPlaying) {
-        onSystemBarLightIcons(app.nowPlaying)
+    val lightIcons = when {
+        app.settings || app.signingIn -> false
+        app.nowPlaying -> true
+        else -> overDeep || phone && app.current is Page.Artist && app.overPicture
     }
+    LaunchedEffect(lightIcons, vc.dark) { onSystemBarLightIcons(lightIcons) }
+
+    // A sheet of glass blurs the whole app behind it: it is a window of its
+    // own, with no backdrop to look through to.
+    val haze by animateFloatAsState(if (app.menu != null || app.addTo != null) 1f else 0f, tween(220), label = "haze")
 
     // Where the song is moves on, and its lyrics come in, without Go saying.
     LaunchedEffect(appVisible) {
@@ -238,16 +268,19 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
     CompositionLocalProvider(LocalApp provides app, LocalVinylColors provides vc, LocalShell provides shell) {
         BackHandler(enabled = app.canGoBack) { app.back() }
         SharedTransitionLayout {
-            Box(Modifier.fillMaxSize().background(vc.background)) {
-                // Main page stack recorded into backdropLayer ONLY for the sibling
-                // FloatingBottomDock outside this subtree (prevents RenderNode cycles).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val radius = 22.dp.toPx() * haze
+                        renderEffect = if (Build.VERSION.SDK_INT >= 31 && radius > 1f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                    }
+                    .background(vc.background),
+            ) {
                 Row(
                     Modifier
                         .fillMaxSize()
-                        .drawWithContent {
-                            backdropLayer.record { this@drawWithContent.drawContent() }
-                            drawLayer(backdropLayer)
-                        }
+                        .recordedIn(backdrop)
                         .background(vc.background)
                 ) {
                 if (shell == Shell.Sidebar) Sidebar(Modifier.width(shell.sideWidth))
@@ -316,7 +349,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                 }
                 }
 
-                // Floating frosted MiniPlayer + 3-tab bar.
+                // The floating glass dock.
                 // Uses fade (never slide/resize) so the shared cover grows cleanly without clipping or squashing.
                 AnimatedVisibility(
                     visible = !app.nowPlaying,
@@ -330,19 +363,23 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                             animatedVisibilityScope = this@AnimatedVisibility,
                             modifier = Modifier.padding(start = shell.sideWidth),
                         )
-                    } else FloatingBottomDock(
-                        playback = Vinyl.playback,
-                        activeTab = app.tab,
-                        folded = dock.folded,
-                        onUnfold = { dock.open() },
-                        onSelectTab = {
-                            dock.open()
-                            app.select(it)
-                        },
-                        onOpenNowPlaying = { app.nowPlaying = true },
-                        backdropLayer = backdropLayer,
-                        animatedVisibilityScope = this@AnimatedVisibility,
-                    )
+                    } else CompositionLocalProvider(
+                        LocalVinylColors provides if (overDeep) deep else vc,
+                        LocalBackdrop provides backdrop,
+                    ) {
+                        FloatingBottomDock(
+                            playback = Vinyl.playback,
+                            activeTab = app.tab,
+                            folded = dock.folded,
+                            onUnfold = { dock.open() },
+                            onSelectTab = {
+                                dock.open()
+                                app.select(it)
+                            },
+                            onOpenNowPlaying = { app.nowPlaying = true },
+                            animatedVisibilityScope = this@AnimatedVisibility,
+                        )
+                    }
                 }
 
                 // Full-screen Now Playing sheet with shared-element cover transition.
@@ -364,8 +401,10 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                 if (shell == Shell.Drawer) SideDrawer(app.drawer && !app.nowPlaying)
                 if (app.devicesOpen) DeviceSheet()
                 if (app.signingIn) SignIn()
-                app.menu?.let { TrackMenu(it) }
-                app.addTo?.let { AddToPlaylist(it) }
+                CompositionLocalProvider(LocalVinylColors provides if (overDeep || app.nowPlaying) deep else vc) {
+                    app.menu?.let { TrackMenu(it) }
+                    app.addTo?.let { AddToPlaylist(it) }
+                }
                 app.edit?.let { PlaylistDialog(it) }
             }
         }

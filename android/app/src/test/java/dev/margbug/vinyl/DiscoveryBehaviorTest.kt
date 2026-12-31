@@ -59,4 +59,20 @@ class DiscoveryBehaviorTest {
         assertEquals(listOf("YOASOBI", "Ado", "米津玄師"), dailyArtists(tracks))
         assertEquals(emptyList<String>(), dailyArtists(emptyList()))
     }
+
+    // The mix the card at the top of Home shows is not a shortcut under it too, and leaves its place to the next.
+    @Test
+    fun shortcutsLeaveOutTheMixAlreadyShown() {
+        val home = Home(shortcuts = List(16) { HomeItem(list = Playlist(uri = "spotify:playlist:$it")) })
+        assertEquals((1..6).map { "spotify:playlist:$it" }, homeShortcuts(home, 6, except = "spotify:playlist:0").map { it.list?.uri })
+    }
+
+    // The greeting turns at five, noon and six, and stays evening past midnight.
+    @Test
+    fun greetingFollowsTheClock() {
+        assertEquals(
+            listOf(R.string.good_evening, R.string.good_morning, R.string.good_morning, R.string.good_afternoon, R.string.good_afternoon, R.string.good_evening, R.string.good_evening),
+            listOf(4, 5, 11, 12, 17, 18, 0).map(::greeting),
+        )
+    }
 }
