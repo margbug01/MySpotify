@@ -36,6 +36,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.cancellation.CancellationException
+import dev.margbug.vinyl.mobile.Mobile
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 
@@ -68,6 +72,15 @@ sealed interface Remote<out T> {
 // rather than asking again; drop has one asked for again.
 object Pages {
     val loaded = mutableStateMapOf<String, Remote<Any?>>()
+    var network by mutableIntStateOf(0)
+        private set
+
+    fun networkChanged() {
+        Mobile.networkChanged()
+        network++
+        loaded.clear()
+    }
+
     fun drop(key: String) = loaded.remove(key)
 }
 
@@ -77,7 +90,7 @@ object Pages {
 fun <T> remote(key: String, fetch: suspend () -> T): Remote<T> {
     val got = Pages.loaded[key]
     if (got == null) {
-        LaunchedEffect(key) { load(key, fetch) }
+        LaunchedEffect(key, Pages.network) { load(key, fetch) }
     }
     return (got ?: Remote.Loading) as Remote<T>
 }
@@ -86,13 +99,15 @@ fun <T> remote(key: String, fetch: suspend () -> T): Remote<T> {
 // key at once: the first answer is kept and the others are cancelled, which is
 // not a failure to keep over it.
 internal suspend fun <T> load(key: String, fetch: suspend () -> T) {
-    Pages.loaded[key] = try {
-        Remote.Ok(fetch())
+    val network = Pages.network
+    val result = try {
+        Remote.Ok(readRemote(fetch))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Remote.Failed(e.message ?: e.toString())
+        Remote.Failed(e.userMessage())
     }
+    if (network == Pages.network) Pages.loaded[key] = result
 }
 
 // Loaded shows what remote has: a spinner, the error with a way to try
@@ -105,14 +120,20 @@ fun <T> Loaded(key: String, r: Remote<T>, content: @Composable (T) -> Unit) {
         Remote.Loading -> Box(Modifier.fillMaxSize().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
             CircularProgressIndicator(color = vc.accent, strokeWidth = 2.5.dp)
         }
-        is Remote.Failed -> Column(
-            Modifier.fillMaxWidth().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("加载失败：${r.message}", color = vc.error, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { Pages.drop(key) }) { Text("重试", color = vc.accent) }
-        }
+        is Remote.Failed -> LoadError(r.message) { Pages.drop(key) }
+    }
+}
+
+@Composable
+fun LoadError(message: String, retry: () -> Unit) {
+    val vc = LocalVinylColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(message, color = vc.error, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = retry) { Text("重试", color = vc.accent) }
     }
 }
 
@@ -257,6 +278,7 @@ fun TrackRow(
     number: Int? = null,
     showCover: Boolean = true,
     showDivider: Boolean = true,
+    playlist: String? = null,
     onPlay: () -> Unit,
 ) {
     val app = LocalApp.current
@@ -274,7 +296,7 @@ fun TrackRow(
                     onClick = onPlay,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        app.menu = t
+                        app.menu = TrackActions(t, playlist)
                     },
                 )
                 .padding(start = VinylDimens.ScreenHorizontal, end = 8.dp, top = 9.dp, bottom = 9.dp),
@@ -330,7 +352,7 @@ fun TrackRow(
                 )
             }
             IconButton(
-                onClick = { app.menu = t },
+                onClick = { app.menu = TrackActions(t, playlist) },
                 modifier = Modifier.size(38.dp),
             ) {
                 Icon(Icons.Rounded.MoreHoriz, "更多", tint = vc.textSecondary, modifier = Modifier.size(20.dp))

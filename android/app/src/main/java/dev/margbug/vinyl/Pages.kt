@@ -48,12 +48,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
@@ -110,7 +111,7 @@ const val LIKED = "spotify:collection:tracks"
 fun AccountButton() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    IconButton(onClick = { app.settings = true }) {
+    IconButton(onClick = { app.settings = true }, modifier = Modifier.semantics { contentDescription = "设置" }) {
         val p = Vinyl.profile
         if (p != null) {
             Avatar(p, 34.dp)
@@ -123,7 +124,7 @@ fun AccountButton() {
                     .border(0.5.dp, vc.hairline, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Settings, "设置", tint = vc.accent, modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Settings, null, tint = vc.accent, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -328,10 +329,9 @@ fun SearchPage() {
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState)
-    val queryState = rememberTextFieldState()
-    var typed by rememberSaveable { mutableStateOf("") }
+    val queryState = app.search
     val desk = LocalShell.current != Shell.Phone
-    val asked = if (desk) app.query else typed
+    val asked = app.query
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         val key = "search:$asked"
@@ -349,12 +349,12 @@ fun SearchPage() {
                 SearchPillField(
                     state = queryState,
                     onSearch = {
-                        typed = queryState.text.toString().trim()
+                        app.query = queryState.text.toString().trim()
                         focus.clearFocus()
                     },
                     onClear = {
                         queryState.clearText()
-                        typed = ""
+                        app.query = ""
                     },
                 )
             }
@@ -519,6 +519,7 @@ fun LibraryPage() {
                     // Apple-Music-style category navigation rows
                     item(key = "categories") {
                         Column(Modifier.fillMaxWidth()) {
+                            NewPlaylistButton()
                             LibraryEntryRow(Icons.AutoMirrored.Rounded.QueueMusic, "歌单", "$playlistCount") {
                                 app.open(Page.LibraryCategory(LibraryKind.Playlists))
                             }
@@ -679,6 +680,7 @@ fun LibraryCategoryPage(kind: LibraryKind) {
                         }
                     }
                     if (kind == LibraryKind.Playlists) {
+                        item(key = "create") { NewPlaylistButton() }
                         item(key = LIKED) {
                             ListRow("喜欢的歌曲", "歌单 · ${Vinyl.liked.size} 首", "", liked = true) { app.open(Page.Tracks(LIKED)) }
                         }
@@ -773,8 +775,10 @@ fun TracksPage(uri: String) {
     val p = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
     val collapse = rememberCollapseFraction(listState, thresholdDp = 260.dp)
+    val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
     val pageTitle = if (uri == LIKED) "喜欢的歌曲" else p?.name.orEmpty()
     val beside = isTwoPane()
+    val headerWidth = 340.dp
     val desk = LocalShell.current != Shell.Phone
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
@@ -795,13 +799,14 @@ fun TracksPage(uri: String) {
                         number = i + 1,
                         showCover = !album,
                         showDivider = i < list.tracks.lastIndex,
+                        playlist = if (mine) uri else null,
                     ) { app.play(list.tracks, i) }
                 }
             }
             val room = LocalDockHeight.current + 24.dp
             if (beside) {
                 Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
+                    Column(Modifier.width(headerWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = room)) {
                         ListHeader(list, uri, playable.isNotEmpty(), palette)
                     }
                     // Its own place: the header is not in this list, so the
@@ -860,11 +865,16 @@ fun TracksPage(uri: String) {
             // Side by side, the name is there to read all along.
             collapseFraction = if (beside) 0f else collapse,
             onBack = { app.back() },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = if (beside) Modifier.align(Alignment.TopStart).width(headerWidth) else Modifier.align(Alignment.TopCenter),
             actions = {
                 val list = p
                 val savable = list != null && uri != LIKED && Vinyl.profile != null && list.owner != Vinyl.profile?.userId
-                if (savable) {
+                if (mine && list != null) {
+                    CircleChromeButton(icon = Icons.Rounded.Edit, description = "重命名歌单",
+                        onClick = { app.edit = PlaylistEdit.Rename(list) })
+                    CircleChromeButton(icon = Icons.Rounded.DeleteOutline, description = "删除歌单",
+                        onClick = { app.edit = PlaylistEdit.Delete(list) })
+                } else if (savable) {
                     val on = uri in Vinyl.saved
                     CircleChromeButton(
                         icon = if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -876,7 +886,7 @@ fun TracksPage(uri: String) {
                                     Vinyl.save(uri, !on)
                                     Toast.makeText(context, if (on) "已从音乐库移除" else "已加入音乐库", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "没能保存：${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -892,13 +902,14 @@ private fun ListHeader(list: Playlist, uri: String, playable: Boolean, palette: 
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val washTop = if (vc.dark) palette.top.copy(alpha = 0.44f) else palette.glow.copy(alpha = 0.11f)
+    val hasActions = uri != LIKED && Vinyl.profile != null
 
     Column(
         Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(washTop, vc.background)))
             .statusBarsPadding()
-            .padding(top = if (LocalShell.current == Shell.Phone) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
+            .padding(top = if (LocalShell.current == Shell.Phone || hasActions) 60.dp else 20.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (uri == LIKED && LocalShell.current != Shell.Phone) {
@@ -1020,7 +1031,7 @@ fun CapsuleActionButton(
             .press(depth = 0.96f, enabled = enabled && !loading, onClick = onClick)
             .clip(shape)
             .background(container)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (LocalContentWidth.current < 380) 6.dp else 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1031,7 +1042,7 @@ fun CapsuleActionButton(
             Icon(icon, null, tint = content, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 17.sp)
     }
 }
 
@@ -1136,13 +1147,14 @@ private fun ArtistHeader(a: ArtistPage) {
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (a.topTracks.isNotEmpty()) {
+                val first = a.topTracks.indexOfFirst { !it.unplayable }
+                if (first >= 0) {
                     CapsuleActionButton(
                         label = "播放",
                         icon = Icons.Rounded.PlayArrow,
                         container = vc.accent,
                         content = vc.onAccent,
-                        onClick = { app.play(a.topTracks, 0) },
+                        onClick = { app.play(a.topTracks, first) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1160,7 +1172,7 @@ private fun ArtistHeader(a: ArtistPage) {
                                     Vinyl.save(a.uri, want)
                                 } catch (e: Exception) {
                                     followed = !want
-                                    Toast.makeText(context, "没能${if (want) "关注" else "取消关注"}：${e.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -1184,7 +1196,7 @@ private fun ArtistHeader(a: ArtistPage) {
                             try {
                                 Vinyl.startRadio(a.uri, a.name)
                             } catch (e: Exception) {
-                                Toast.makeText(context, "电台没能开始：${e.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, e.userMessage(), Toast.LENGTH_SHORT).show()
                             }
                             radio = false
                         }

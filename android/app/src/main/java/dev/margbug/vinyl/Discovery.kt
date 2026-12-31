@@ -102,6 +102,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
     val detail = remote(key) { json.decodeFromString<Playlist>(io { Mobile.detail(dailyUri) }) }
     val pl = (detail as? Remote.Ok)?.value
     val tracks = pl?.tracks.orEmpty()
+    val first = tracks.indexOfFirst { !it.unplayable }
     val coverUrl = tracks.firstOrNull()?.album?.picUrl?.ifEmpty { null } ?: pl?.cover.orEmpty()
     val palette = rememberArtworkColors(coverUrl)
     val todayLabel = remember {
@@ -187,10 +188,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
                         Modifier
                             .clip(CircleShape)
                             .background(LocalVinylColors.current.accent)
-                            .clickable(enabled = tracks.isNotEmpty()) {
-                                val first = tracks.indexOfFirst { !it.unplayable }
-                                if (first >= 0) app.play(tracks, first)
-                            }
+                            .clickable(enabled = first >= 0) { app.play(tracks, first) }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -209,7 +207,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String = "每日推荐", modif
             Spacer(Modifier.width(14.dp))
             Cover(
                 url = coverUrl,
-                size = 110.dp,
+                size = if (LocalContentWidth.current < 380) 72.dp else 110.dp,
                 shape = RoundedCornerShape(VinylDimens.HeroSleeveRadius),
                 elevation = 16.dp,
                 shadowColor = Color.Black,
@@ -365,6 +363,15 @@ fun CategoryDetailPage(uri: String, initialTitle: String = "") {
                         Text(title, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
                     }
                 }
+                if (cat.shelves.all { it.lists.isEmpty() && it.tiles.isEmpty() }) {
+                    item(key = "empty") {
+                        if (uri == MADE_FOR_YOU_URI && Vinyl.profile == null) {
+                            SignInPrompt("看到为你打造的推荐")
+                        } else {
+                            Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
+                        }
+                    }
+                }
                 cat.shelves.forEachIndexed { idx, shelf ->
                     if (shelf.lists.isNotEmpty()) {
                         if (shelf.title.isNotEmpty()) {
@@ -450,6 +457,11 @@ fun HomeSectionPage(uri: String, title: String) {
                             .padding(top = 60.dp, start = VinylDimens.ScreenHorizontal, end = VinylDimens.ScreenHorizontal, bottom = 10.dp),
                     ) {
                         Text(title, style = MaterialTheme.typography.displaySmall, color = vc.textPrimary)
+                    }
+                }
+                if (itemsList.isEmpty()) {
+                    item(key = "empty") {
+                        Text("这里还没有内容", color = vc.textSecondary, modifier = Modifier.padding(24.dp))
                     }
                 }
                 val rows = itemsList.chunked(across)

@@ -15,6 +15,8 @@ object Settings {
 
     var highQuality by mutableStateOf(false)
         private set
+    var cdnDirect by mutableStateOf(false)
+        private set
     var cacheMb by mutableStateOf(1024)
         private set
     // The listener's own proxy, host:port or a URL; "" goes by the network's.
@@ -24,6 +26,7 @@ object Settings {
     fun init(context: Context) {
         prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         highQuality = prefs.getBoolean("highQuality", false)
+        cdnDirect = prefs.getBoolean("cdnDirect", false)
         cacheMb = prefs.getInt("cacheMb", 1024)
         proxy = prefs.getString("proxy", "").orEmpty()
     }
@@ -32,6 +35,13 @@ object Settings {
         highQuality = on
         prefs.edit { putBoolean("highQuality", on) }
         Mobile.setHighQuality(on)
+    }
+
+    fun chooseCDNDirect(on: Boolean) {
+        cdnDirect = on
+        prefs.edit { putBoolean("cdnDirect", on) }
+        Mobile.setCDNDirect(on)
+        Pages.networkChanged()
     }
 
     fun chooseCacheMb(mb: Int) {
