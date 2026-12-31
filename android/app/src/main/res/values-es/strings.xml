@@ -214,4 +214,11 @@
     <string name="update_cancelled">Actualización cancelada</string>
     <string name="update_failed">No se pudo instalar. Revisa los permisos de instalación e inténtalo de nuevo.</string>
     <string name="update_permission">Para instalar la actualización, permite que MySpotify instale aplicaciones desconocidas en los ajustes de Android. La instalación continuará al volver.</string>
+    <string name="connect_devices">Elegir dispositivo</string>
+    <string name="connecting_device">Conectando…</string>
+    <string name="playing_on">Sonando en %1$s</string>
+    <string name="connect_failed">Se perdió la conexión</string>
+    <string name="this_device">Este dispositivo</string>
+    <string name="active_device">Dispositivo activo</string>
+    <string name="device_volume">Volumen del dispositivo</string>
 </resources>

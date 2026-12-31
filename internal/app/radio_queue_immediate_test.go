@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"vinyl/internal/connect"
 
 	"vinyl/internal/spotify"
 )
@@ -12,13 +13,13 @@ import (
 // artist tracks on screen until pause. All radio tracks must appear at once
 // without restarting audio, and stale small clusters must not revert them.
 func TestRadioQueueShowsImmediatelyWithoutWaitingForPause(t *testing.T) {
-	oldCommand := connectCommand
-	defer func() { connectCommand = oldCommand }()
-	connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return nil }
+	oldCommand := connect.Command
+	defer func() { connect.Command = oldCommand }()
+	connect.Command = func(*spotify.Connect, string, string, map[string]any) error { return nil }
 
 	a := testConnectApp(t)
 	deviceSnapshot(a, "local", true)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 
 	artist := make([]spotify.Track, 10)
 	for i := range artist {
@@ -53,7 +54,7 @@ func TestRadioQueueShowsImmediatelyWithoutWaitingForPause(t *testing.T) {
 		staleNext += fmt.Sprintf(`{"uri":"spotify:track:artist%d","uid":"au%d","metadata":{"title":"Artist %d"}}`, i, i, i)
 	}
 	staleCluster := `{"active_device_id":"local","player_state":{"track":{"uri":"spotify:track:seed","uid":"u0","metadata":{"title":"Seed"}},"next_tracks":[` + staleNext + `]}}`
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(staleCluster)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(staleCluster)})
 	if len(a.pl.Queue()) != 50 {
 		t.Fatalf("stale old-artist cluster reverted radio queue to %d tracks", len(a.pl.Queue()))
 	}

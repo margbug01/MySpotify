@@ -320,7 +320,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         speed.accessibilityLabel = String(localized: "播放速度")
         speed.configuration?.contentInsets = .zero
         fix(speed, 56, 44)
-        let tools = stack(.horizontal, 0, [lyricsToggle, speed, route, queueToggle])
+        let tools = stack(.horizontal, 0, [lyricsToggle, speed, deviceButton(dimText), route, queueToggle])
         tools.distribution = .equalSpacing
         let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 26)])
         fix(buttons, nil, 60)
@@ -475,8 +475,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private func say() {
         let p = vinyl.playback
         for l in [names[1], smallNames[1]] {
-            l.numberOfLines = p.error.isEmpty ? 1 : 2
-            l.text = p.error.isEmpty ? p.track?.by : p.error
+            l.numberOfLines = p.error.isEmpty && !p.remote ? 1 : 2
+            l.text = p.subtitle
             l.textColor = p.error.isEmpty ? UIColor(white: 1, alpha: 0.6) : UIColor(rgb: 0xFFB340)
         }
     }

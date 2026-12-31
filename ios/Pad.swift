@@ -6,7 +6,7 @@ import UIKit
 // MARK: - The shell
 
 final class Desk: UIViewController {
-    let mini = MiniPlayer()
+    let mini = MiniPlayer(wide: true)
     /// The glass the mini player sits on; the player grows out of it.
     let dock: UIVisualEffectView = {
         guard #available(iOS 26.0, *) else {

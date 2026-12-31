@@ -53,11 +53,7 @@ func AddToQueue(track string) error {
 // SetPlaying plays or pauses: a pause asked for while paused does nothing,
 // as a play while playing does, which a toggle would not.
 func SetPlaying(on bool) {
-	loop.do(func() {
-		if pl.Playing() != on {
-			pl.TogglePlay()
-		}
-	})
+	loop.do(func() { pl.SetPlaying(on) })
 }
 
 func TogglePlay()       { loop.do(func() { pl.TogglePlay() }) }
@@ -71,7 +67,13 @@ func State() (s string) { loop.do(func() { s = state() }); return }
 
 // Release pauses and lets go of the page that plays, as the app's playback
 // service, which keeps the page, ends.
-func Release() { loop.do(func() { pl.Release() }) }
+func Release() {
+	loop.do(func() {
+		if !remote() {
+			pl.Release()
+		}
+	})
+}
 
 // JumpTo plays the track at k in the queue's play order, as Queue lists it.
 func JumpTo(k int) {
@@ -121,18 +123,21 @@ func radioFeed(got func([]spotify.Track)) {
 
 // playback is what the app shows of what plays.
 type playback struct {
-	Track    *spotify.Track `json:"track"`
-	Playing  bool           `json:"playing"`
-	Loading  bool           `json:"loading"`
-	Position int64          `json:"positionMs"`
-	Duration int64          `json:"durationMs"`
-	Err      string         `json:"error"`
-	Shuffle  bool           `json:"shuffle"`
-	Repeat   int            `json:"repeat"` // 0 off, 1 the queue, 2 the track
-	Rate     float64        `json:"rate"`   // the speed a podcast plays at
-	Radio    string         `json:"radio"`  // the name of the radio playing, "" for none
-	At       int            `json:"at"`     // where in the play order the track is
-	Count    int            `json:"count"`
+	Remote     bool           `json:"remote"`
+	Device     string         `json:"device"`
+	Connecting bool           `json:"connecting"`
+	Track      *spotify.Track `json:"track"`
+	Playing    bool           `json:"playing"`
+	Loading    bool           `json:"loading"`
+	Position   int64          `json:"positionMs"`
+	Duration   int64          `json:"durationMs"`
+	Err        string         `json:"error"`
+	Shuffle    bool           `json:"shuffle"`
+	Repeat     int            `json:"repeat"` // 0 off, 1 the queue, 2 the track
+	Rate       float64        `json:"rate"`   // the speed a podcast plays at
+	Radio      string         `json:"radio"`  // the name of the radio playing, "" for none
+	At         int            `json:"at"`     // where in the play order the track is
+	Count      int            `json:"count"`
 	// QueueKey changes as the queue or its order does: Queue has it then.
 	QueueKey string `json:"queueKey"`
 	// Lyrics says the track's lyrics are in, or that it has none: Lyrics
@@ -149,6 +154,7 @@ func state() string {
 		_, radio, _ = strings.Cut(name, "#")
 	}
 	b, _ := json.Marshal(playback{
+		Remote: remote(), Device: activeDevice(), Connecting: connecting(),
 		Track:    pl.Current(),
 		Playing:  pl.Playing(),
 		Loading:  pl.Loading(),

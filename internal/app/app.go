@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -72,7 +73,9 @@ type app struct {
 	// in the history twice comes back where it was last left.
 	spots map[route]pageSpot
 
-	connect      *connectState
+	connect      *connect.State
+	connectOpen  bool
+	castUnsub    func()
 	castRegistry *spotify.SpeakerRegistry
 	castWakeup   *spotify.CastWakeupClient
 	castConnect  func(context.Context, *spotify.CastSpeaker) (string, error)
@@ -295,7 +298,7 @@ func (a *app) playbackChanged() {
 		a.saveSession()
 	}
 	a.keepSession()
-	a.reportConnect()
+	a.controller().Report()
 	// Here, not as a window draws: with the main window hidden and the desk
 	// lyrics hidden by a pause, no window draws to bring them back.
 	a.syncDesk()
@@ -363,7 +366,7 @@ func (a *app) showMain() {
 const appName = "MySpotify"
 
 func (a *app) isRemote() bool {
-	if state := a.connect; state != nil && state.isRemoteActive() {
+	if state := a.connect; state != nil && state.IsRemoteActive() {
 		return true
 	}
 	return a.pl != nil && a.pl.IsRemote()
@@ -377,10 +380,10 @@ func (a *app) restoreLocalVolume() {
 		a.localVolume = a.volume
 	}
 	if a.connect != nil {
-		a.connect.volLocal = time.Time{}
+		a.connect.VolLocal = time.Time{}
 	}
 	if a.pl != nil && !a.isRemote() {
-		a.here(func() { a.pl.SetVolume(a.volume) })
+		a.controller().Here(func() { a.pl.SetVolume(a.volume) })
 	}
 }
 

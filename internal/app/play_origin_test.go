@@ -116,15 +116,15 @@ func TestPlayChoiceCancelled(t *testing.T) {
 		t.Fatal("selection carried past a different cue")
 	}
 	choose()
-	a.connect.decorating = true
-	a.connect.receiver = false
-	a.connect.ref = &spotify.ConnectRef{}
-	a.connectControl("play", nil)
+	a.connect.Decorating = true
+	a.connect.Receiver = false
+	a.connect.Ref = &spotify.ConnectRef{}
+	a.controller().Control("play", nil)
 	if a.pendingPlay != nil {
 		t.Fatal("rejected selection kept")
 	}
 	choose()
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"is_playing":true,"track":{"uri":"spotify:track:two"}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"is_playing":true,"track":{"uri":"spotify:track:two"}}}`)})
 	a.heardNow()
 	if a.pendingPlay != nil || a.hear.note.ID != "" || !a.hear.since.IsZero() {
 		t.Fatal("a remote song counted here")

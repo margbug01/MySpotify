@@ -327,6 +327,10 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     Unit
                 }
                 val error = @Composable {
+                    if (p.remote || p.connecting) {
+                        Text(p.outputLabel(), color = vc.accentOnDarkBackdrop, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     if (p.error.isNotEmpty()) {
                         Text(
                             p.error,
@@ -338,6 +342,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     }
                 }
                 val radio = @Composable {
+                    DeviceButton(p, onBackdrop = true)
                     if (t.episode) EpisodeSpeed(p.rate)
                     if (p.radio.isNotEmpty()) {
                         TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {

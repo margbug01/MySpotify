@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"vinyl/internal/connect"
 
 	"vinyl/internal/spotify"
 )
@@ -15,17 +16,17 @@ import (
 func TestLocalSkipAndNaturalAdvanceStayLocal(t *testing.T) {
 	a := testConnectApp(t)
 	deviceSnapshot(a, "local", true)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 	a.pl.Cue([]spotify.Track{{ID: "1"}, {ID: "2"}, {ID: "3"}, {ID: "4"}, {ID: "5"}})
-	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"s2","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:1"}},{"metadata":{"uri":"spotify:track:2"}}]}`), &a.connect.machine)
+	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"s2","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:1"}},{"metadata":{"uri":"spotify:track:2"}}]}`), &a.connect.Machine)
 
-	if a.connectControl("skip_next", nil) || a.connectControl("skip_prev", nil) || a.connectControl("advance", nil) {
+	if a.controller().Control("skip_next", nil) || a.controller().Control("skip_prev", nil) || a.controller().Control("advance", nil) {
 		t.Fatal("local skip/advance claimed by Connect control")
 	}
-	if len(a.connect.jobs) != 0 {
-		t.Fatalf("local skip queued %d Connect jobs, want 0", len(a.connect.jobs))
+	if len(a.connect.Jobs) != 0 {
+		t.Fatalf("local skip queued %d Connect jobs, want 0", len(a.connect.Jobs))
 	}
-	if !a.connectControl("advance", "spotify:track:other") {
+	if !a.controller().Control("advance", "spotify:track:other") {
 		t.Fatal("crossfade advance hint not kept on its guard")
 	}
 
@@ -58,11 +59,11 @@ func TestConnectQueueBridgeKeepsFullContextQueue(t *testing.T) {
 
 	// replace_state for album B arrives BEFORE cluster updates: machine has 2 states (b0, b1).
 	cmd := `{"type":"replace_state","state_ref":{"state_index":0},"state_machine":` + mkMachine("b0", "b1") + `}`
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
 
 	// Report response arrives while cluster still points at context A: must not wedge cursor into mismatch.
 	repA := `{"updated_state_ref":{"state_index":0},"state_machine":` + mkMachine("b0", "b1") + `}`
-	a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(repA)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(repA)})
 	if a.pl.Current() == nil {
 		t.Fatal("current lost after early report")
 	}
@@ -76,7 +77,7 @@ func TestConnectQueueBridgeKeepsFullContextQueue(t *testing.T) {
 		next += fmt.Sprintf(`{"uri":"spotify:track:b%d","uid":"u%d","metadata":{"title":"t%d"}}`, i, i, i)
 	}
 	cl := `{"active_device_id":"local","player_state":{"track":{"uri":"spotify:track:b0","uid":"u0","metadata":{"title":"b0"}},"next_tracks":[` + next + `]}}`
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(cl)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(cl)})
 	if len(a.pl.Queue()) < 25 {
 		t.Fatalf("queue not expanded to full cluster queue: got %d tracks", len(a.pl.Queue()))
 	}
@@ -86,7 +87,7 @@ func TestConnectQueueBridgeKeepsFullContextQueue(t *testing.T) {
 	// Later lagging machine reports (machine on b0 while p.track maybe b1, or small cluster) must never shrink queue.
 	repSmall := `{"updated_state_ref":{"state_index":1},"state_machine":` + mkMachine("b0", "b1") + `}`
 	for i := 0; i < 3; i++ {
-		a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(repSmall)})
+		a.controller().Event(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(repSmall)})
 	}
 	if len(a.pl.Queue()) != fullLen {
 		t.Fatalf("later reports shrank queue from %d back to %d", fullLen, len(a.pl.Queue()))
@@ -99,12 +100,12 @@ func TestConnectQueueBridgeKeepsFullContextQueue(t *testing.T) {
 func TestLocalPlayContextKeepsFullQueueAndNextStepsThroughIt(t *testing.T) {
 	a := testConnectApp(t)
 	deviceSnapshot(a, "local", true)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 
-	oldCommand := connectCommand
-	defer func() { connectCommand = oldCommand }()
+	oldCommand := connect.Command
+	defer func() { connect.Command = oldCommand }()
 	var endpoints []string
-	connectCommand = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
 		endpoints = append(endpoints, target+"/"+action)
 		return nil
 	}
@@ -132,7 +133,7 @@ func TestLocalPlayContextKeepsFullQueueAndNextStepsThroughIt(t *testing.T) {
 		}
 	}
 	for _, e := range endpoints {
-		if e == a.connect.client.ID+"/skip_next" || e == a.connect.client.ID+"/skip_prev" {
+		if e == a.connect.Client.ID+"/skip_next" || e == a.connect.Client.ID+"/skip_prev" {
 			t.Fatalf("bare skip sent to self over Connect: %v", endpoints)
 		}
 	}

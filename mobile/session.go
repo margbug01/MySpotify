@@ -33,6 +33,9 @@ func keepSession() {
 }
 
 func saveSession() {
+	if remote() || pl.MirroredQueue() {
+		return
+	}
 	s, ok := pl.Session()
 	if !ok || signedIn() == "" {
 		return
@@ -63,7 +66,7 @@ func RestoreSession() {
 		return
 	}
 	loop.do(func() {
-		if pl.Current() != nil {
+		if remote() || pl.Current() != nil {
 			return
 		}
 		pl.Restore(s)

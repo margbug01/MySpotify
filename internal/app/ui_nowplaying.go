@@ -55,7 +55,7 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 		}
 		a.npOpen, a.npChangedAt = open, now
 		if a.connect != nil {
-			a.connect.open = false
+			a.connectOpen = false
 		}
 		a.npSongMenuOpen = false
 		// A build once it is at rest: to stop painting what it covers, or

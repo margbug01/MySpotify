@@ -34,17 +34,22 @@ func init() {
 // socket AVPlayer reads it from, as it does a suspended app's. The app calls
 // it as it comes back and before it plays from the lock screen.
 func Wake() {
+	var b *player.AVPlayerBackend
 	loop.do(func() {
-		if b, ok := pl.Backend.(*player.AVPlayerBackend); ok && !b.Reachable() {
+		if !remote() {
+			b, _ = pl.Backend.(*player.AVPlayerBackend)
+		}
+	})
+	if b == nil || b.Reachable() {
+		return
+	}
+	loop.do(func() {
+		if !remote() && pl.Backend == b {
 			log.Print("player: the local server is gone after a suspension; opening anew")
 			pl.Release()
 		}
 	})
 }
-
-// Clear stops what plays and empties the queue. The app calls it after
-// SignOut.
-func Clear() { loop.do(func() { pl.Clear() }) }
 
 // PrevTrack plays the track before this one, however far this one has
 // played, as flinging the cover back asks for.

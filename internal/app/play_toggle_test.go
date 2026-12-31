@@ -241,15 +241,15 @@ func TestHomeShortcutWaveAndHoverPause(t *testing.T) {
 // across remote devices, normalizes user collection URIs, and clears when gone.
 func TestConnectContextTracksPlayingSource(t *testing.T) {
 	a := testConnectApp(t)
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"context_uri":"spotify:playlist:ctx1","is_playing":true,"is_paused":false,"position_as_of_timestamp":"5000","timestamp":"2000","duration":"200000","track":{"uri":"spotify:track:two","metadata":{"title":"Two"}}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"context_uri":"spotify:playlist:ctx1","is_playing":true,"is_paused":false,"position_as_of_timestamp":"5000","timestamp":"2000","duration":"200000","track":{"uri":"spotify:track:two","metadata":{"title":"Two"}}}}`)})
 	if got := a.activeSourceID(); got != "spotify:playlist:ctx1" {
 		t.Fatalf("activeSourceID = %q, want spotify:playlist:ctx1", got)
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"3000","player_state":{"context_uri":"spotify:user:listener:collection","is_playing":true,"is_paused":false,"position_as_of_timestamp":"6000","timestamp":"3000","duration":"200000","track":{"uri":"spotify:track:three","metadata":{"title":"Three"}}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"3000","player_state":{"context_uri":"spotify:user:listener:collection","is_playing":true,"is_paused":false,"position_as_of_timestamp":"6000","timestamp":"3000","duration":"200000","track":{"uri":"spotify:track:three","metadata":{"title":"Three"}}}}`)})
 	if got := a.activeSourceID(); got != spotify.LikedURI {
 		t.Fatalf("activeSourceID = %q, want %q", got, spotify.LikedURI)
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"4000","player_state":{"is_playing":true,"is_paused":false,"position_as_of_timestamp":"7000","timestamp":"4000","duration":"200000","track":{"uri":"spotify:track:four","metadata":{"title":"Four"}}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"4000","player_state":{"is_playing":true,"is_paused":false,"position_as_of_timestamp":"7000","timestamp":"4000","duration":"200000","track":{"uri":"spotify:track:four","metadata":{"title":"Four"}}}}`)})
 	if got := a.activeSourceID(); got != "" {
 		t.Fatalf("activeSourceID = %q, want empty when context cleared", got)
 	}
@@ -327,16 +327,16 @@ func TestConnectSourceWaitsForMatchingCluster(t *testing.T) {
 	for _, order := range []string{"command first", "snapshot first"} {
 		t.Run(order, func(t *testing.T) {
 			a := testConnectApp(t)
-			a.connectEvent(remote)
+			a.controller().Event(remote)
 			if order == "snapshot first" {
-				a.connectEvent(local)
+				a.controller().Event(local)
 			}
-			a.connectEvent(command)
+			a.controller().Event(command)
 			if ours, _ := a.sourcePlayback("spotify:playlist:old"); ours {
 				t.Error("the old playlist's Play button still controls the new track")
 			}
 			if order == "command first" {
-				a.connectEvent(local)
+				a.controller().Event(local)
 			}
 			if ours, _ := a.sourcePlayback("spotify:playlist:new"); !ours {
 				t.Error("the new playlist's Play button did not pick up the current track")

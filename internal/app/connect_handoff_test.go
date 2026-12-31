@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,7 +16,7 @@ import (
 )
 
 func deviceSnapshot(a *app, active string, playing bool) {
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(fmt.Sprintf(`{
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(fmt.Sprintf(`{
 		"active_device_id":%q,"player_state":{"is_playing":%t,"is_paused":%t,"duration":200000,
 		"options":{"shuffling_context":false,"repeating_context":false,"repeating_track":false},
 		"track":{"uri":"spotify:track:one","uid":"1","metadata":{"title":"One","artist_name":"Artist"}},
@@ -24,13 +25,13 @@ func deviceSnapshot(a *app, active string, playing bool) {
 
 func recordConnectControls(t *testing.T, sent *[]string) {
 	t.Helper()
-	oldCommand, oldVolume := connectCommand, connectVolume
-	t.Cleanup(func() { connectCommand, connectVolume = oldCommand, oldVolume })
-	connectCommand = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
+	oldCommand, oldVolume := connect.Command, connect.VolumeRequest
+	t.Cleanup(func() { connect.Command, connect.VolumeRequest = oldCommand, oldVolume })
+	connect.Command = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
 		*sent = append(*sent, target+"/"+action)
 		return nil
 	}
-	connectVolume = func(_ *spotify.Connect, target string, v float64) error {
+	connect.VolumeRequest = func(_ *spotify.Connect, target string, v float64) error {
 		*sent = append(*sent, fmt.Sprintf("%s/%.1f", target, v))
 		return nil
 	}
@@ -38,8 +39,8 @@ func recordConnectControls(t *testing.T, sent *[]string) {
 
 func runConnectJobs(t *testing.T, a *app) {
 	t.Helper()
-	for len(a.connect.jobs) > 0 {
-		if err := (<-a.connect.jobs)(); err != nil {
+	for len(a.connect.Jobs) > 0 {
+		if err := (<-a.connect.Jobs)(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,9 +50,9 @@ func runConnectJobs(t *testing.T, a *app) {
 // start the saved local queue.
 func TestConnectOfflineRemoteWithoutTrack(t *testing.T) {
 	a := connectQueueApp(t)
-	a.connectEvent(spotify.ConnectEvent{Kind: "receiver_offline"})
+	a.controller().Event(spotify.ConnectEvent{Kind: "receiver_offline"})
 	a.pl.TogglePlay()
-	if a.pl.Playing() || a.pl.Loading() || len(a.connect.jobs) != 0 || a.toast == "" {
+	if a.pl.Playing() || a.pl.Loading() || len(a.connect.Jobs) != 0 || a.toast == "" {
 		t.Fatal("a disconnected controller started playing locally")
 	}
 }
@@ -101,10 +102,10 @@ func TestConnectFirstLocalClusterKeepsControls(t *testing.T) {
 func TestConnectJumpDoesNotReclaimOldDevice(t *testing.T) {
 	a := testConnectApp(t)
 	deviceSnapshot(a, "phone", true)
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	var sent []string
-	connectCommand = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
 		sent = append(sent, target+"/"+action)
 		deviceSnapshot(a, "speaker", true)
 		return &spotify.ConnectError{Status: 410}
@@ -142,11 +143,11 @@ func TestConnectQuickPlaybackPresses(t *testing.T) {
 func TestConnectMediaCommandsInFlight(t *testing.T) {
 	a := testConnectApp(t)
 	deviceSnapshot(a, "phone", true)
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	started, release := make(chan struct{}), make(chan struct{})
 	var sent []string
-	connectCommand = func(_ *spotify.Connect, _, action string, _ map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, _, action string, _ map[string]any) error {
 		sent = append(sent, action)
 		if len(sent) == 1 {
 			close(started)
@@ -156,11 +157,11 @@ func TestConnectMediaCommandsInFlight(t *testing.T) {
 	}
 	a.pl.SetPlaying(false)
 	a.pl.SetPlaying(false)
-	if len(a.connect.jobs) != 1 {
-		t.Fatalf("queued %d pauses", len(a.connect.jobs))
+	if len(a.connect.Jobs) != 1 {
+		t.Fatalf("queued %d pauses", len(a.connect.Jobs))
 	}
 	done := make(chan error)
-	go func() { done <- (<-a.connect.jobs)() }()
+	go func() { done <- (<-a.connect.Jobs)() }()
 	select {
 	case <-started:
 	case err := <-done:
@@ -203,23 +204,23 @@ func TestConnectPauseAfterResumeOnPhone(t *testing.T) {
 func TestConnectPlaybackRetry(t *testing.T) {
 	a := testConnectApp(t)
 	deviceSnapshot(a, "phone", true)
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	var sent []string
-	connectCommand = func(_ *spotify.Connect, _, action string, _ map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, _, action string, _ map[string]any) error {
 		sent = append(sent, action)
 		if len(sent) == 1 {
 			return &spotify.ConnectError{Status: 403}
 		}
 		return nil
 	}
-	for len(a.connect.jobs) < cap(a.connect.jobs) {
-		a.connect.jobs <- func() error { return nil }
+	for len(a.connect.Jobs) < cap(a.connect.Jobs) {
+		a.connect.Jobs <- func() error { return nil }
 	}
 	a.pl.SetPlaying(false)
 	runConnectJobs(t, a)
 	a.pl.SetPlaying(false)
-	if len(a.connect.jobs) != 1 || (<-a.connect.jobs)() == nil {
+	if len(a.connect.Jobs) != 1 || (<-a.connect.Jobs)() == nil {
 		t.Fatal("the first pause was not sent or its error was lost")
 	}
 	a.pl.SetPlaying(false)
@@ -246,7 +247,7 @@ func TestConnectNewDeviceKeepsItsOwnControls(t *testing.T) {
 	a.pl.SetPlaying(false)
 	a.pl.SetVolume(0.7)
 	for range 2 {
-		if len(a.connect.jobs) == 0 || (<-a.connect.jobs)() != nil || len(sent) > 0 {
+		if len(a.connect.Jobs) == 0 || (<-a.connect.Jobs)() != nil || len(sent) > 0 {
 			t.Fatalf("the old device's jobs sent %v", sent)
 		}
 	}
@@ -267,7 +268,7 @@ func TestConnectRevocationOrder(t *testing.T) {
 	for _, early := range []bool{true, false} {
 		a := testConnectApp(t)
 		deviceSnapshot(a, "local", true)
-		a.connect.ref = &spotify.ConnectRef{}
+		a.connect.Ref = &spotify.ConnectRef{}
 		a.pl.Next()
 		var want []string
 		if !early {
@@ -275,14 +276,14 @@ func TestConnectRevocationOrder(t *testing.T) {
 			a.pl.SetPlaying(false)
 			want = []string{"phone/pause"}
 		}
-		a.connectEvent(revoke)
+		a.controller().Event(revoke)
 		// Leave the acknowledgement for Spotify in the queue.
-		for len(a.connect.jobs) > 1 {
-			if err := (<-a.connect.jobs)(); err != nil {
+		for len(a.connect.Jobs) > 1 {
+			if err := (<-a.connect.Jobs)(); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if len(a.connect.jobs) != 1 || !slices.Equal(sent, want) {
+		if len(a.connect.Jobs) != 1 || !slices.Equal(sent, want) {
 			t.Fatalf("revoked early=%v: sent %v", early, sent)
 		}
 		sent = nil

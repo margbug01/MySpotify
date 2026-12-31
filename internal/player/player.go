@@ -133,8 +133,9 @@ type Player struct {
 	awaiting   bool            // at the queue's end, for what the feed gives
 	autoFeed   bool            // an end, not a skip, began the wait
 
-	track *spotify.Track
-	out   Output
+	track         *spotify.Track
+	mirroredQueue bool // remains true when a remote output stops before the next cue
+	out           Output
 	// media is where the track's audio is, once resolved; video whether
 	// its music video plays rather than its audio, when it has one, and
 	// showsVideo whether out is the video.
@@ -1636,6 +1637,21 @@ func (p *Player) Release() {
 	p.sync()
 }
 
+// Clear stops what plays and empties the queue, as the listener signs out:
+// the next one starts with nothing of theirs.
+func (p *Player) Clear() {
+	p.endRadio()
+	p.mirroredQueue = false
+	p.queueAccount = ""
+	p.CloseWeb()
+	p.gen++
+	p.lyricsGen++
+	p.queue, p.order, p.at, p.track, p.media = nil, nil, -1, nil, nil
+	p.lyrics, p.lyricsLoaded, p.cover, p.err = nil, false, nil, ""
+	p.playing, p.waiting, p.pending = false, false, 0
+	p.sync()
+}
+
 func (p *Player) CloseWeb() {
 	p.idleNative = false
 	if p.idle != nil {
@@ -2106,6 +2122,7 @@ func (p *Player) cue(at int, play bool, from time.Duration) (int, spotify.Track)
 		p.flaky = 0
 	}
 	p.track = &t
+	p.mirroredQueue = false
 	p.loading, p.playing, p.err = false, play, ""
 	p.media = nil
 	p.awaiting, p.waiting = false, false

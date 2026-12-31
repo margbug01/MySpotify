@@ -51,7 +51,7 @@ import UIKit
     /// The listener asked for a song: the sound is the app's again, whoever took it.
     func willPlay() {
         interrupted = false
-        activate()
+        if !Vinyl.shared.playback.remote && !Vinyl.shared.playback.connecting { activate() }
     }
 
     private func activate() {
@@ -68,6 +68,21 @@ import UIKit
     // MARK: What plays
 
     func follow(_ p: Playback) {
+        if p.remote {
+            interrupted = false
+            letGo()
+            if active {
+                do {
+                    try session.setActive(false, options: .notifyOthersOnDeactivation)
+                    active = false
+                } catch { log("audio: cannot deactivate: \(error.localizedDescription)") }
+            }
+            if !told.isEmpty {
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                told = ""
+            }
+            return
+        }
         if p.playing, !active, !interrupted { activate() }
         // Between songs nothing sounds, and iOS would suspend the app before the next has its licence.
         if p.playing, UIApplication.shared.applicationState != .active, p.loading || !p.error.isEmpty || p.track?.id != shown { hold() }
@@ -104,7 +119,7 @@ import UIKit
             Covers.shared.load(t.album.picUrl, 600) { [weak self] image in
                 guard let self, let image, self.artworkOf == t.album.picUrl else { return }
                 self.artwork = Audio.artwork(image)
-                self.show(Vinyl.shared.playback)
+                if !Vinyl.shared.playback.remote { self.show(Vinyl.shared.playback) }
             }
         }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
@@ -120,6 +135,7 @@ import UIKit
 
     /// Keeps the app running for a while with nothing sounding.
     private func hold() {
+        guard !Vinyl.shared.playback.remote else { return }
         taskEnd?.cancel()
         if task == .invalid {
             log("background: holding on for the song, \(Int(min(UIApplication.shared.backgroundTimeRemaining, 999)))s left")
@@ -148,7 +164,7 @@ import UIKit
     @objc private func hidden() {
         outside = true
         log("background: entered, playing=\(Vinyl.shared.isPlaying)")
-        hold()
+        if !Vinyl.shared.playback.remote { hold() }
         Vinyl.shared.saveSession()
     }
 
@@ -168,12 +184,13 @@ import UIKit
         let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
         let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
         DispatchQueue.main.async {
+            guard !Vinyl.shared.playback.remote else { return }
             let playing = Vinyl.shared.isPlaying
             log("audio: interruption \(type == .began ? "began" : "ended"), playing=\(playing) resume=\(options.contains(.shouldResume))")
             if type == .began {
                 self.active = false
                 self.interrupted = playing
-                if playing { Vinyl.shared.setPlaying(false) }
+                if playing { Vinyl.shared.tell { MobilePauseLocal() } }
             } else if self.interrupted {
                 self.interrupted = false
                 guard options.contains(.shouldResume) else { return }
@@ -187,8 +204,9 @@ import UIKit
         let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
         guard reason == .oldDeviceUnavailable else { return }
         DispatchQueue.main.async {
+            guard !Vinyl.shared.playback.remote else { return }
             log("audio: headphones gone")
-            if Vinyl.shared.isPlaying { Vinyl.shared.setPlaying(false) }
+            Vinyl.shared.tell { MobilePauseLocal() }
         }
     }
 

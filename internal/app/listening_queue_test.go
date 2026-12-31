@@ -395,7 +395,7 @@ func TestListeningDayShuffle(t *testing.T) {
 // ordinary one played after it is anyone's. A phone's queue is never taken for the day's.
 func TestListeningDayConnectOwner(t *testing.T) {
 	a := listeningConnect(t)
-	a.pl.Control = a.connectControl
+	a.pl.Control = a.controller().Control
 	day := []spotify.Track{{ID: "a"}, {ID: "b"}}
 	deviceSnapshot(a, "local", true)
 	a.playDay(day, 0)

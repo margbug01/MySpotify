@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 	"vinyl/internal/l10n"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
@@ -17,13 +18,13 @@ func testConnectApp(t *testing.T) *app {
 	t.Helper()
 	a := newTestApp()
 	a.castRegistry = spotify.NewSpeakerRegistry(spotify.WithNoopDiscovery())
-	a.connect = &connectState{client: spotify.NewConnect("local", "Vinyl", nil), observer: true, receiver: true, jobs: make(chan func() error, 32), done: make(chan struct{})}
-	client := a.connect.client
+	a.connect = &connect.State{Client: spotify.NewConnect("local", "Vinyl", nil), Observer: true, Receiver: true, Jobs: make(chan func() error, 32), Done: make(chan struct{})}
+	client := a.connect.Client
 	t.Cleanup(func() {
 		a.closeCastResources()
 		client.Close()
 	})
-	a.pl.Control = a.connectControl
+	a.pl.Control = a.controller().Control
 	a.pl.Cue([]spotify.Track{{ID: "one", Name: "One", Duration: 200000}})
 	t.Cleanup(player.SetResolveForTest(func(string) (*spotify.Media, error) {
 		return &spotify.Media{Manifest: "#EXTM3U\n", Duration: time.Minute}, nil
@@ -35,28 +36,28 @@ func testConnectApp(t *testing.T) *app {
 func TestConnectRemoteOwnership(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.Hold(time.Second)
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"is_playing":true,"is_paused":false,"position_as_of_timestamp":"12000","timestamp":"2000","duration":"200000","track":{"uri":"spotify:track:two","metadata":{"title":"Two"}}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"2000","player_state":{"is_playing":true,"is_paused":false,"position_as_of_timestamp":"12000","timestamp":"2000","duration":"200000","track":{"uri":"spotify:track:two","metadata":{"title":"Two"}}}}`)})
 	if !a.pl.IsRemote() || a.pl.Current().ID != "two" || !a.pl.Playing() {
 		t.Fatal("remote playback was not mirrored")
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"old","server_timestamp_ms":"1000"}`)})
-	if a.connect.cluster.Active != "phone" {
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"old","server_timestamp_ms":"1000"}`)})
+	if a.connect.Cluster.Active != "phone" {
 		t.Fatal("stale cluster replaced current device")
 	}
 	a.pl.TogglePlay()
 	a.pl.Seek(3 * time.Second)
 	a.pl.Next()
-	if len(a.connect.jobs) != 3 || !a.pl.IsRemote() {
+	if len(a.connect.Jobs) != 3 || !a.pl.IsRemote() {
 		t.Fatal("remote controls did not route to Connect")
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":null}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":null}`)})
 	if !a.pl.IsRemote() || !a.pl.Playing() {
 		t.Fatal("late local revocation erased remote playback")
 	}
-	<-a.connect.jobs
-	a.connect.observer = false
+	<-a.connect.Jobs
+	a.connect.Observer = false
 	a.pl.TogglePlay()
-	if len(a.connect.jobs) != 3 || a.toast == "" {
+	if len(a.connect.Jobs) != 3 || a.toast == "" {
 		t.Fatal("offline remote controls should wait, not start locally")
 	}
 }
@@ -65,9 +66,9 @@ func TestConnectRemoteOwnership(t *testing.T) {
 func TestConnectRevokesOwnership(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.Hold(time.Second)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":null}`)})
-	if a.pl.Playing() || a.connect.ref != nil {
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
+	a.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(`{"type":"replace_state","state_ref":null}`)})
+	if a.pl.Playing() || a.connect.Ref != nil {
 		t.Fatal("a revoked state did not stop playback")
 	}
 }
@@ -78,14 +79,14 @@ func TestConnectRevokesOwnership(t *testing.T) {
 func TestConnectDealerDropPlaysOn(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.Hold(time.Second)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
-	a.connectEvent(spotify.ConnectEvent{Kind: "receiver_offline"})
-	if !a.pl.Playing() || a.connect.ref != nil {
-		t.Fatalf("dealer dropped: playing %v, ref %v; want playing on, the ref dropped", a.pl.Playing(), a.connect.ref)
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
+	a.controller().Event(spotify.ConnectEvent{Kind: "receiver_offline"})
+	if !a.pl.Playing() || a.connect.Ref != nil {
+		t.Fatalf("dealer dropped: playing %v, ref %v; want playing on, the ref dropped", a.pl.Playing(), a.connect.Ref)
 	}
 	a.pl.TogglePlay()
-	if len(a.connect.jobs) != 0 || a.toast != "" {
-		t.Fatalf("toggled offline: %d Connect jobs, toast %q; want it done here", len(a.connect.jobs), a.toast)
+	if len(a.connect.Jobs) != 0 || a.toast != "" {
+		t.Fatalf("toggled offline: %d Connect jobs, toast %q; want it done here", len(a.connect.Jobs), a.toast)
 	}
 }
 
@@ -93,17 +94,17 @@ func TestConnectDealerDropPlaysOn(t *testing.T) {
 func TestConnectResumeAndPlayRouting(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.TogglePlay()
-	if len(a.connect.jobs) != 1 || a.pl.Playing() {
+	if len(a.connect.Jobs) != 1 || a.pl.Playing() {
 		t.Fatal("saved session was played locally before the server accepted it")
 	}
 	request := player.QueueRequest{Tracks: []spotify.Track{{ID: "a"}, {ID: "b"}}, Start: 1}
-	body := connectPlayBody(request)
+	body := connect.PlayBody(request)
 	tracks := body["context"].(map[string]any)["pages"].([]any)[0].(map[string]any)["tracks"].([]map[string]string)
 	if len(tracks) != 2 || tracks[1]["uri"] != "spotify:track:b" || body["options"].(map[string]any)["skip_to"].(map[string]any)["track_index"] != 1 {
 		t.Fatal("play context lost tracks or starting index")
 	}
 	a.pl.PlayQueue(request.Tracks, 1)
-	if len(a.connect.jobs) != 2 {
+	if len(a.connect.Jobs) != 2 {
 		t.Fatal("new queue was not routed")
 	}
 }
@@ -112,16 +113,16 @@ func TestConnectResumeAndPlayRouting(t *testing.T) {
 func TestConnectCrossfadeWaitsForMatchingAdvance(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.Hold(time.Second)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 	machine := []byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0},{"state_id":"s2","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}`)
-	if err := json.Unmarshal(machine, &a.connect.machine); err != nil {
+	if err := json.Unmarshal(machine, &a.connect.Machine); err != nil {
 		t.Fatal(err)
 	}
 	for _, hasAdvance := range []bool{false, true} {
 		if hasAdvance {
-			a.connect.machine.States[0].Transitions.Advance = &spotify.ConnectRef{Index: 1}
+			a.connect.Machine.States[0].Transitions.Advance = &spotify.ConnectRef{Index: 1}
 		}
-		if !a.connectControl("advance", "spotify:track:three") || !a.pl.Playing() || a.pl.Current().ID != "one" {
+		if !a.controller().Control("advance", "spotify:track:three") || !a.pl.Playing() || a.pl.Current().ID != "one" {
 			t.Fatalf("early advance with transition %v interrupted the current song", hasAdvance)
 		}
 	}
@@ -130,10 +131,10 @@ func TestConnectCrossfadeWaitsForMatchingAdvance(t *testing.T) {
 // Extended state machines update the visible queue without restarting the current audio.
 func TestConnectAdoptsExtendedQueue(t *testing.T) {
 	a := testConnectApp(t)
-	json.Unmarshal([]byte(`{"state_machine_id":"old","states":[{"state_id":"old-state","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one"}}]}`), &a.connect.machine)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
-	a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":{"state_machine_id":"new","states":[{"state_id":"new-state","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"next","track":1,"transitions":{"advance":{"state_index":0}}}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}}`)})
-	if a.connect.machine.ID != "new" || len(a.pl.Queue()) != 2 || a.pl.Current().ID != "one" || a.pl.Loading() {
+	json.Unmarshal([]byte(`{"state_machine_id":"old","states":[{"state_id":"old-state","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one"}}]}`), &a.connect.Machine)
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
+	a.controller().Event(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":{"state_machine_id":"new","states":[{"state_id":"new-state","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"next","track":1,"transitions":{"advance":{"state_index":0}}}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}}`)})
+	if a.connect.Machine.ID != "new" || len(a.pl.Queue()) != 2 || a.pl.Current().ID != "one" || a.pl.Loading() {
 		t.Fatal("extended queue not adopted without a reload")
 	}
 }
@@ -145,7 +146,7 @@ func TestConnectDeviceMenu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.connect.cluster = cluster
+	a.connect.Cluster = cluster
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
 	if err := tt.Click(l10n.T("播放设备")); err != nil {
@@ -157,7 +158,7 @@ func TestConnectDeviceMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(a.connect.jobs) != 1 || a.connect.open {
+	if len(a.connect.Jobs) != 1 || a.connectOpen {
 		t.Fatal("device selection did not queue transfer and close menu")
 	}
 }
@@ -169,11 +170,11 @@ func TestConnectDeviceMenu(t *testing.T) {
 func TestConnectQueueIsTheClusters(t *testing.T) {
 	a := testConnectApp(t)
 	machine := `{"state_machine_id":"m","states":[{"state_id":"s1","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"s2","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One"}},{"metadata":{"uri":"spotify:track:two","name":"Two"}}]}`
-	json.Unmarshal([]byte(machine), &a.connect.machine)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
-	a.connect.known = map[string]spotify.Track{"spotify:track:three": {ID: "three", Name: "Three"}}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"duration":"200000","track":{"uri":"spotify:track:one","uid":"u1","metadata":{"title":"One","artist_name":"Singer"}},"next_tracks":[{"uri":"spotify:delimiter","uid":"delimiter0","metadata":{"hidden":"true"}},{"uri":"spotify:track:two","uid":"u2","metadata":{"title":"Two","artist_name":"Singer"}},{"uri":"spotify:track:three","uid":"u3"},{"uri":"spotify:track:one","uid":"u1","metadata":{"hidden":"true","title":"One"}}]}}`)})
-	a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":` + machine + `}`)})
+	json.Unmarshal([]byte(machine), &a.connect.Machine)
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Known = map[string]spotify.Track{"spotify:track:three": {ID: "three", Name: "Three"}}
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"duration":"200000","track":{"uri":"spotify:track:one","uid":"u1","metadata":{"title":"One","artist_name":"Singer"}},"next_tracks":[{"uri":"spotify:delimiter","uid":"delimiter0","metadata":{"hidden":"true"}},{"uri":"spotify:track:two","uid":"u2","metadata":{"title":"Two","artist_name":"Singer"}},{"uri":"spotify:track:three","uid":"u3"},{"uri":"spotify:track:one","uid":"u1","metadata":{"hidden":"true","title":"One"}}]}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":` + machine + `}`)})
 	var got []string
 	for _, tr := range a.pl.Queue() {
 		got = append(got, tr.Name+"/"+tr.UID)
@@ -183,11 +184,11 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 	}
 
 	// Swapping spotify.Client here raced the previous song's cover fetch.
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	var endpoint string
 	var track map[string]string
-	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
 		if target != "local" {
 			t.Errorf("jump targeted %q", target)
 		}
@@ -196,10 +197,10 @@ func TestConnectQueueIsTheClusters(t *testing.T) {
 		return nil
 	}
 	a.pl.Jump(2)
-	if len(a.connect.jobs) != 1 || a.pl.Current().ID != "one" {
+	if len(a.connect.Jobs) != 1 || a.pl.Current().ID != "one" {
 		t.Fatal("jump was not routed to Connect")
 	}
-	if err := (<-a.connect.jobs)(); err != nil {
+	if err := (<-a.connect.Jobs)(); err != nil {
 		t.Fatal(err)
 	}
 	if endpoint != "skip_next" || track["uid"] != "u3" || track["uri"] != "spotify:track:three" {
@@ -215,10 +216,10 @@ func TestConnectNamesTheArtist(t *testing.T) {
 		{"known", `"title":"One"`, "Known"},
 	} {
 		a := testConnectApp(t)
-		json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","authors":[{"uri":"spotify:artist:s"}]}}]}`), &a.connect.machine)
-		a.connect.ref = &spotify.ConnectRef{Index: 0}
-		a.connect.known = map[string]spotify.Track{"spotify:track:one": {ID: "one", Name: "One", Artists: []spotify.Artist{{Name: "Known"}}}}
-		a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"duration":"200000","track":{"uri":"spotify:track:one","uid":"u1","metadata":{` + c.meta + `}}}}`)})
+		json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","authors":[{"uri":"spotify:artist:s"}]}}]}`), &a.connect.Machine)
+		a.connect.Ref = &spotify.ConnectRef{Index: 0}
+		a.connect.Known = map[string]spotify.Track{"spotify:track:one": {ID: "one", Name: "One", Artists: []spotify.Artist{{Name: "Known"}}}}
+		a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"duration":"200000","track":{"uri":"spotify:track:one","uid":"u1","metadata":{` + c.meta + `}}}}`)})
 		if got := a.pl.Current().ArtistNames(); got != c.want {
 			t.Errorf("%s: artist %q, want %q", c.name, got, c.want)
 		}
@@ -230,23 +231,23 @@ func TestConnectNamesTheArtist(t *testing.T) {
 // a state Spotify had replaced, turned down with a 400 every five seconds.
 func TestConnectReportAnsweredAfterTheSongEnded(t *testing.T) {
 	a := testConnectApp(t)
-	json.Unmarshal([]byte(`{"state_machine_id":"old","states":[{"state_id":"old-one","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"old-two","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}`), &a.connect.machine)
-	a.connect.ref = &spotify.ConnectRef{Index: 1}
+	json.Unmarshal([]byte(`{"state_machine_id":"old","states":[{"state_id":"old-one","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"old-two","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}`), &a.connect.Machine)
+	a.connect.Ref = &spotify.ConnectRef{Index: 1}
 	a.pl.Cue([]spotify.Track{{ID: "two", Name: "Two", Duration: 200000}})
 
-	a.connectEvent(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":{"state_machine_id":"new","states":[{"state_id":"new-one","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"new-two","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}}`)})
-	if a.connect.machine.ID != "new" || a.connect.ref.Index != 1 {
-		t.Fatalf("on machine %q state %d, want new at 1", a.connect.machine.ID, a.connect.ref.Index)
+	a.controller().Event(spotify.ConnectEvent{Kind: "report", Data: json.RawMessage(`{"updated_state_ref":{"state_index":0},"state_machine":{"state_machine_id":"new","states":[{"state_id":"new-one","track":0,"transitions":{"advance":{"state_index":1}}},{"state_id":"new-two","track":1}],"tracks":[{"metadata":{"uri":"spotify:track:one"}},{"metadata":{"uri":"spotify:track:two"}}]}}`)})
+	if a.connect.Machine.ID != "new" || a.connect.Ref.Index != 1 {
+		t.Fatalf("on machine %q state %d, want new at 1", a.connect.Machine.ID, a.connect.Ref.Index)
 	}
 
 	var reported any
-	connectReport = func(_ *spotify.Connect, ref any, _, _ int64, _ float64) error {
+	connect.ReportState = func(_ *spotify.Connect, ref any, _, _ int64, _ float64) error {
 		reported = ref
 		return nil
 	}
-	defer func() { connectReport = (*spotify.Connect).Report }()
-	a.reportConnect()
-	if err := (<-a.connect.jobs)(); err != nil {
+	defer func() { connect.ReportState = (*spotify.Connect).Report }()
+	a.controller().Report()
+	if err := (<-a.connect.Jobs)(); err != nil {
 		t.Fatal(err)
 	}
 	if got := reported.(map[string]any)["state_id"]; got != "new-two" {
@@ -259,36 +260,36 @@ func TestConnectReportAnsweredAfterTheSongEnded(t *testing.T) {
 // again, but a refusal of a state since replaced changes nothing.
 func TestConnectReportTurnedDown(t *testing.T) {
 	a := testConnectApp(t)
-	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one"}}]}`), &a.connect.machine)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one"}}]}`), &a.connect.Machine)
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 
-	connectReport = func(*spotify.Connect, any, int64, int64, float64) error {
+	connect.ReportState = func(*spotify.Connect, any, int64, int64, float64) error {
 		return &spotify.ConnectError{Status: http.StatusBadRequest}
 	}
-	defer func() { connectReport = (*spotify.Connect).Report }()
-	a.reportConnect()
-	if err := (<-a.connect.jobs)(); err != nil {
+	defer func() { connect.ReportState = (*spotify.Connect).Report }()
+	a.controller().Report()
+	if err := (<-a.connect.Jobs)(); err != nil {
 		t.Errorf("the worker would toast: %v", err)
 	}
 
-	a.connectTurnedDown(a.connect, "replaced")
-	if a.connect.ref == nil {
+	a.controller().TurnedDown(a.connect, "replaced")
+	if a.connect.Ref == nil {
 		t.Fatal("a refusal of a state since replaced gave the device up")
 	}
 
-	a.connectTurnedDown(a.connect, "s1")
-	a.reportConnect()
-	if a.connect.ref != nil || len(a.connect.jobs) != 0 {
+	a.controller().TurnedDown(a.connect, "s1")
+	a.controller().Report()
+	if a.connect.Ref != nil || len(a.connect.Jobs) != 0 {
 		t.Fatal("went on reporting a state Spotify refuses")
 	}
 	a.pl.TogglePlay()
-	if len(a.connect.jobs) != 0 || !a.pl.Playing() {
+	if len(a.connect.Jobs) != 0 || !a.pl.Playing() {
 		t.Fatal("the play button asked Spotify, which turns it down, rather than playing here")
 	}
 
-	a.connectEvent(spotify.ConnectEvent{Kind: "receiver_ready"})
+	a.controller().Event(spotify.ConnectEvent{Kind: "receiver_ready"})
 	a.pl.TogglePlay()
-	if len(a.connect.jobs) != 1 {
+	if len(a.connect.Jobs) != 1 {
 		t.Fatal("registered again, the controls should go through Connect")
 	}
 }
@@ -299,12 +300,12 @@ func TestConnectReportTurnedDown(t *testing.T) {
 // in the one here, after the songs queued before.
 func TestConnectQueuesThroughSpotify(t *testing.T) {
 	a := testConnectApp(t)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	var sent []string
-	connectCommand = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, action string, extra map[string]any) error {
 		if target != "local" {
 			t.Errorf("queued on %q", target)
 		}
@@ -321,8 +322,8 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 		t.Fatal("a song further down the playlist was turned away as queued")
 	}
 	a.pl.PlayNext(spotify.Track{ID: "one"}) // the one playing: nothing to do
-	for len(a.connect.jobs) > 0 {
-		if err := (<-a.connect.jobs)(); err != nil {
+	for len(a.connect.Jobs) > 0 {
+		if err := (<-a.connect.Jobs)(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -334,9 +335,9 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 	}
 
 	// Not played through Connect, the songs are queued here.
-	a.connect.ref = nil
+	a.connect.Ref = nil
 	a.pl.PlayNext(spotify.Track{ID: "here"})
-	if len(a.connect.jobs) != 0 || len(a.pl.Queue()) != 5 {
+	if len(a.connect.Jobs) != 0 || len(a.pl.Queue()) != 5 {
 		t.Fatal("a song played here was sent to Spotify")
 	}
 }
@@ -347,8 +348,8 @@ func TestConnectQueuesThroughSpotify(t *testing.T) {
 func TestConnectQueueWhileReconnectingSaysSo(t *testing.T) {
 	a := testConnectApp(t)
 	a.settings = defaultSettings()
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
-	a.connect.observer = false
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Observer = false
 	a.playlists["42"] = &spotify.Playlist{ID: "42", Name: "List", Tracks: []spotify.Track{{ID: "2", Name: "Two", Duration: 200000}}}
 	a.route = route{page: pagePlaylist, playlist: "42"}
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -366,7 +367,7 @@ func TestConnectQueueWhileReconnectingSaysSo(t *testing.T) {
 		tt.Advance(10 * time.Second)
 		tt.Frame()
 	}
-	if len(a.connect.jobs) != 0 || len(a.pl.Queue()) != 1 {
+	if len(a.connect.Jobs) != 0 || len(a.pl.Queue()) != 1 {
 		t.Fatal("queued while Connect reconnects")
 
 	}
@@ -396,7 +397,7 @@ func TestConnectCastDevicesMenuOrderAndTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(a.connect.jobs) != 1 || a.connect.open {
+	if len(a.connect.Jobs) != 1 || a.connectOpen {
 		t.Fatal("clicking Cast speaker did not queue wakeAndTransferCast job and close menu")
 	}
 }
@@ -406,18 +407,18 @@ func TestConnectCastDevicesMenuOrderAndTransfer(t *testing.T) {
 // behind by seconds each time. Paused it moves at 0, a song at its own pace.
 func TestConnectReportsTheSpeed(t *testing.T) {
 	a := testConnectApp(t)
-	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:episode:ep"}}]}`), &a.connect.machine)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	json.Unmarshal([]byte(`{"state_machine_id":"m","states":[{"state_id":"s1","track":0}],"tracks":[{"metadata":{"uri":"spotify:episode:ep"}}]}`), &a.connect.Machine)
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 	var speed float64
-	connectReport = func(_ *spotify.Connect, _ any, _, _ int64, s float64) error {
+	connect.ReportState = func(_ *spotify.Connect, _ any, _, _ int64, s float64) error {
 		speed = s
 		return nil
 	}
-	defer func() { connectReport = (*spotify.Connect).Report }()
+	defer func() { connect.ReportState = (*spotify.Connect).Report }()
 	report := func() float64 {
 		t.Helper()
-		a.reportConnect()
-		if err := (<-a.connect.jobs)(); err != nil {
+		a.controller().Report()
+		if err := (<-a.connect.Jobs)(); err != nil {
 			t.Fatal(err)
 		}
 		return speed
@@ -432,7 +433,7 @@ func TestConnectReportsTheSpeed(t *testing.T) {
 		t.Fatalf("episode at 1.5×: reported %v", got)
 	}
 	a.pl.Cue([]spotify.Track{{ID: "song", Name: "Song", Duration: 200000}})
-	a.connect.machine.Tracks[0].Metadata.URI = "spotify:track:song"
+	a.connect.Machine.Tracks[0].Metadata.URI = "spotify:track:song"
 	if got := report(); got != 1 {
 		t.Fatalf("song: reported %v", got)
 	}
@@ -461,7 +462,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.connect.cluster = cluster
+	a.connect.Cluster = cluster
 
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.SetDark(false)
@@ -474,7 +475,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	if !a.connect.open {
+	if !a.connectOpen {
 		t.Fatal("main bar connect popover did not open")
 	}
 	saveTestFrame(t, tt, "bar-connect-light.png")
@@ -497,7 +498,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		if a.connect.open {
+		if a.connectOpen {
 			t.Fatalf("%s: entering Now Playing left connect popover open", pane.name)
 		}
 
@@ -530,7 +531,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 		tt.Frame()
 		tt.Advance(400 * time.Millisecond)
 		tt.Frame()
-		if !a.connect.open {
+		if !a.connectOpen {
 			t.Fatalf("%s: connect popover did not open", pane.name)
 		}
 		if !tt.HasText("iPhone") || !tt.HasText("Living Room") || !tt.HasText("Nest Audio") {
@@ -544,10 +545,10 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 			t.Fatalf("%s: click Cast speaker: %v", pane.name, err)
 		}
 		tt.Frame()
-		if len(a.connect.jobs) != 1 || a.connect.open {
-			t.Fatalf("%s: selecting Cast speaker did not queue transfer and close popover (jobs=%d open=%v)", pane.name, len(a.connect.jobs), a.connect.open)
+		if len(a.connect.Jobs) != 1 || a.connectOpen {
+			t.Fatalf("%s: selecting Cast speaker did not queue transfer and close popover (jobs=%d open=%v)", pane.name, len(a.connect.Jobs), a.connectOpen)
 		}
-		<-a.connect.jobs
+		<-a.connect.Jobs
 
 		// Reopen, then leave Now Playing to verify automatic close on exit.
 		if err := tt.Click(l10n.T("播放设备")); err != nil {
@@ -558,7 +559,7 @@ func TestNowPlayingConnectDeviceButton(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		if a.connect.open {
+		if a.connectOpen {
 			t.Fatalf("%s: leaving Now Playing left connect popover open", pane.name)
 		}
 	}

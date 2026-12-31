@@ -178,6 +178,9 @@ data class Profile(
 
 @Serializable
 data class Playback(
+    val remote: Boolean = false,
+    val device: String = "",
+    val connecting: Boolean = false,
     val track: Track? = null,
     val playing: Boolean = false,
     val loading: Boolean = false,

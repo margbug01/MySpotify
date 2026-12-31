@@ -98,13 +98,20 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         host.changed = { [weak self] in self?.took($0) }
         MobileSetLanguage(appLocale.identifier)
         MobileStart(home.path, files.urls(for: .cachesDirectory, in: .userDomainMask)[0].path, host)
+        let device = UIDevice.current
+        MobileConfigureConnect("MySpotify · \(device.model)", device.userInterfaceIdiom == .pad, 0)
         let chosen = Settings.shared
         MobileSetHighQuality(chosen.highQuality)
         MobileSetCDNDirect(chosen.cdnDirect)
         tell { MobileSetCache(chosen.cacheMB); MobileSetRate(chosen.rate) }
         Settings.shared.applyProxy()
         // Another network has another proxy.
-        paths.pathUpdateHandler = { _ in DispatchQueue.main.async { Settings.shared.applyProxy() } }
+        paths.pathUpdateHandler = { _ in
+            DispatchQueue.main.async {
+                Settings.shared.applyProxy()
+                Vinyl.shared.tell { MobileNetworkChanged() }
+            }
+        }
         paths.start(queue: .global())
         Task { await restore() }
     }
@@ -147,14 +154,14 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     func signOut() {
         profile = nil
         liked = []
-        tell { MobileSignOut(); MobileClear() }
+        tell { MobileSignOut() }
         entered()
     }
 
     /// The app is back: what other devices did meanwhile, and the player's server after a suspension.
     func resumed() {
-        tell { MobileWake() }
         Settings.shared.applyProxy()
+        tell { MobileWakeConnect(); MobileWake() }
         if profile != nil, CACurrentMediaTime() - likedAt > 60 { Task { await loadLiked() } }
     }
 
@@ -352,6 +359,13 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     /// Reads where playback is, which moves on without Go saying, as the lyrics coming in do.
     func refresh() { tell {} }
 
+    func readDevices(_ receive: @escaping @MainActor (String) -> Void) {
+        player.async {
+            let json = MobileDevices()
+            DispatchQueue.main.async { receive(json) }
+        }
+    }
+
     private func took(_ state: String) {
         guard !mocked, let p: Playback = try? decode(state) else { return }
         show(p)
@@ -417,4 +431,5 @@ private final class GoHost: NSObject, MobileHostProtocol {
     }
     // Android's: AVPlayer needs no page.
     func loadPage(_ url: String?) {}
+    func setDeviceVolume(_ fraction: Double) {}
 }

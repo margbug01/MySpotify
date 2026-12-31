@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 
 	"vinyl/internal/spotify"
 )
@@ -18,10 +19,10 @@ func localConnectApp(t *testing.T, ids ...string) (a *app, sent *[]capturedConne
 	sent = captureConnectCommands(t)
 	a = testConnectApp(t)
 	deviceSnapshot(a, "local", true)
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 	json.Unmarshal([]byte(replaceState(ids[:min(len(ids), 2)]...)), &struct {
 		Machine *spotify.ConnectMachine `json:"state_machine"`
-	}{&a.connect.machine})
+	}{&a.connect.Machine})
 	queue := make([]spotify.Track, len(ids))
 	for i, id := range ids {
 		queue[i] = spotify.Track{ID: id, Name: id, Duration: 200000}
@@ -48,7 +49,7 @@ func replaceState(ids ...string) string {
 }
 
 func command(a *app, data string) {
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(data)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(data)})
 }
 
 // clusterLists has Spotify's cluster list the queue ids, the first playing on the
@@ -58,7 +59,7 @@ func clusterLists(a *app, active string, shuffle bool, ids ...string) {
 	for _, id := range ids[1:] {
 		next = append(next, fmt.Sprintf(`{"uri":"spotify:track:%s","uid":"u-%s","metadata":{"title":%q,"artist_name":"A"}}`, id, id, id))
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(fmt.Sprintf(
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(fmt.Sprintf(
 		`{"active_device_id":%q,"player_state":{"is_playing":true,"options":{"shuffling_context":%t},"track":{"uri":"spotify:track:%s","metadata":{"title":%q,"artist_name":"A"}},"next_tracks":[%s]}}`,
 		active, shuffle, ids[0], ids[0], strings.Join(next, ",")))})
 }
@@ -91,14 +92,14 @@ func numbered(n int) []string {
 func TestConnectHandsOverASongItsMachineLacks(t *testing.T) {
 	a, sent := localConnectApp(t, "one", "two", "three")
 	var reported []any
-	old := connectReport
-	defer func() { connectReport = old }()
-	connectReport = func(_ *spotify.Connect, ref any, _, _ int64, _ float64) error {
+	old := connect.ReportState
+	defer func() { connect.ReportState = old }()
+	connect.ReportState = func(_ *spotify.Connect, ref any, _, _ int64, _ float64) error {
 		reported = append(reported, ref.(map[string]any)["state_id"])
 		return nil
 	}
 	a.pl.Cue([]spotify.Track{{ID: "two"}, {ID: "three"}})
-	a.reportConnect()
+	a.controller().Report()
 	runConnectJobs(t, a)
 	if !slices.Equal(reported, []any{"s-two"}) || len(*sent) != 0 {
 		t.Fatalf("on the machine's next song: reported %v, sent %v; want its state", reported, *sent)
@@ -106,8 +107,8 @@ func TestConnectHandsOverASongItsMachineLacks(t *testing.T) {
 
 	a.pl.Cue([]spotify.Track{{ID: "three"}, {ID: "four"}})
 	a.pl.Hold(5 * time.Second)
-	a.reportConnect()
-	a.reportConnect()
+	a.controller().Report()
+	a.controller().Report()
 	runConnectJobs(t, a)
 	if len(reported) != 1 || len(*sent) != 1 || (*sent)[0].endpoint != "play" {
 		t.Fatalf("on a song it lacks: reported %v, sent %v; want it handed over once", reported, *sent)
@@ -144,11 +145,11 @@ func TestConnectAnswerDoesNotUndoNext(t *testing.T) {
 // state comes back: loaded again, it cost a second licence.
 func TestConnectAnswerKnowsARelinkedSong(t *testing.T) {
 	a, _ := localConnectApp(t, "asked", "b")
-	a.connect.hand(a.pl.Current()) // as playing it does
+	a.connect.Hand(a.pl.Current()) // as playing it does
 	a.pl.Hold(3 * time.Second)
 	command(a, strings.Replace(replaceState("played", "b"), `"uri":"spotify:track:played"`, `"uri":"spotify:track:played","linked_from_uri":"spotify:track:asked"`, 1))
-	if a.pl.Loading() || a.pl.Position() < 3*time.Second || a.connect.ref == nil {
-		t.Fatalf("relinked song: loading %v at %v, ref %v", a.pl.Loading(), a.pl.Position(), a.connect.ref)
+	if a.pl.Loading() || a.pl.Position() < 3*time.Second || a.connect.Ref == nil {
+		t.Fatalf("relinked song: loading %v at %v, ref %v", a.pl.Loading(), a.pl.Position(), a.connect.Ref)
 	}
 }
 

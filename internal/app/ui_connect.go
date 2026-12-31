@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -129,7 +130,7 @@ func buildRemoteConnectEntries(cluster spotify.ConnectCluster, speakers []*spoti
 	}
 
 	for id, device := range cluster.Devices {
-		if matchedClusterIDs[id] || !isPlayableClusterDevice(id, selfID, device) {
+		if matchedClusterIDs[id] || !connect.Playable(id, selfID, device) {
 			continue
 		}
 		name := device.Name
@@ -214,25 +215,25 @@ func renderConnectRow(c *ui.Context, surf connectSurface, item connectRow) {
 	}
 }
 
-func renderLocalConnectRow(c *ui.Context, a *app, surf connectSurface, state *connectState, cluster spotify.ConnectCluster) {
+func renderLocalConnectRow(c *ui.Context, a *app, surf connectSurface, state *connect.State, cluster spotify.ConnectCluster) {
 	title := l10n.T("此电脑")
 	renderConnectRow(c, surf, connectRow{
-		key:       state.client.ID,
+		key:       state.Client.ID,
 		icon:      iconComputer,
 		title:     title,
 		subtitle:  appName,
 		label:     title + " · " + appName,
-		active:    cluster.Active == state.client.ID,
+		active:    cluster.Active == state.Client.ID,
 		autoFocus: true,
 		onClick: func() {
-			target := state.client.ID
-			a.connectJob(func() error { return a.transferToDevice(state, target) })
-			state.open = false
+			target := state.Client.ID
+			a.controller().Job(func() error { return a.controller().Transfer(state, target) })
+			a.connectOpen = false
 		},
 	})
 }
 
-func renderRemoteConnectRow(c *ui.Context, a *app, surf connectSurface, state *connectState, entry remoteConnectEntry) {
+func renderRemoteConnectRow(c *ui.Context, a *app, surf connectSurface, state *connect.State, entry remoteConnectEntry) {
 	renderConnectRow(c, surf, connectRow{
 		key:      entry.key,
 		icon:     connectDeviceIcon(entry.deviceType, entry.speaker != nil, entry.subtitle),
@@ -244,13 +245,13 @@ func renderRemoteConnectRow(c *ui.Context, a *app, surf connectSurface, state *c
 	})
 }
 
-func activateRemoteConnectEntry(a *app, state *connectState, entry remoteConnectEntry) {
+func activateRemoteConnectEntry(a *app, state *connect.State, entry remoteConnectEntry) {
 	if entry.speaker != nil {
 		speaker := entry.speaker
 		clusterID := entry.clusterID
-		a.connectJob(func() error {
+		a.controller().Job(func() error {
 			if clusterID != "" {
-				if err := a.transferToDevice(state, clusterID); err == nil {
+				if err := a.controller().Transfer(state, clusterID); err == nil {
 					return nil
 				}
 			}
@@ -258,9 +259,9 @@ func activateRemoteConnectEntry(a *app, state *connectState, entry remoteConnect
 		})
 	} else {
 		target := entry.clusterID
-		a.connectJob(func() error { return a.transferToDevice(state, target) })
+		a.controller().Job(func() error { return a.controller().Transfer(state, target) })
 	}
-	state.open = false
+	a.connectOpen = false
 }
 
 // connectButton is the monitor speaker standing for the device the music
@@ -285,18 +286,18 @@ func (a *app) renderConnectButton(c *ui.Context, scope string, surf connectSurfa
 	if state == nil {
 		return
 	}
-	state.mu.RLock()
-	cluster := state.cluster
-	state.mu.RUnlock()
+	state.Mu.RLock()
+	cluster := state.Cluster
+	state.Mu.RUnlock()
 
 	color := surf.iconColor
-	if state.isRemoteActive() {
+	if state.IsRemoteActive() {
 		color = surf.accent
 	}
 	button := iconButton(c.Key("connect-"+scope), iconDevice, 16, color, l10n.T("播放设备"))
 	if button.Clicked() {
-		state.open = !state.open
-		if state.open {
+		a.connectOpen = !a.connectOpen
+		if a.connectOpen {
 			a.speakersRegistry().Start()
 		}
 	}
@@ -312,7 +313,7 @@ func (a *app) renderConnectButton(c *ui.Context, scope string, surf connectSurfa
 	hasBtnCX := btnBounds.W > 0
 	winW, _ := c.Size()
 
-	ui.PopoverBase(c.Key("connect-menu-"+scope), button, &state.open, func(panel ui.Element) {
+	ui.PopoverBase(c.Key("connect-menu-"+scope), button, &a.connectOpen, func(panel ui.Element) {
 		panel.AttachTo(button, ui.AnchorTop, ui.AnchorBottom).
 			Width(panelW).Padding(10, 8, 8, 8).TextColor(surf.text).
 			Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label(l10n.T("选择播放设备")).
@@ -350,10 +351,10 @@ func (a *app) renderConnectButton(c *ui.Context, scope string, surf connectSurfa
 				})
 				ui.Divider(c).Background(surf.divider).Margin(0, 4, 6, 4)
 
-				if state.err != "" {
-					ui.Text(c, state.err).FontSize(12).TextColor(surf.accent).Padding(2, 8, 6, 8)
+				if state.Err != "" {
+					ui.Text(c, state.Err).FontSize(12).TextColor(surf.accent).Padding(2, 8, 6, 8)
 				}
-				if !state.receiver || !state.observer {
+				if !state.Receiver || !state.Observer {
 					ui.Row(c).Padding(8, 8).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, iconDevice).Size(15, 15).TextColor(surf.muted).Shrink(0)
 						ui.Text(c, l10n.T("正在连接 Spotify…")).FontSize(12.5).TextColor(surf.muted)
@@ -363,7 +364,7 @@ func (a *app) renderConnectButton(c *ui.Context, scope string, surf connectSurfa
 
 				ui.Column(c).Gap(2).Children(func() {
 					renderLocalConnectRow(c, a, surf, state, cluster)
-					entries := buildRemoteConnectEntries(cluster, a.speakersRegistry().Speakers(), state.client.ID)
+					entries := buildRemoteConnectEntries(cluster, a.speakersRegistry().Speakers(), state.Client.ID)
 					for _, entry := range entries {
 						renderRemoteConnectRow(c, a, surf, state, entry)
 					}

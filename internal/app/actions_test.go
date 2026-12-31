@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"vinyl/internal/connect"
 
 	"vinyl/internal/history"
 	"vinyl/internal/player"
@@ -162,14 +163,14 @@ func TestConnectRepeatHistory(t *testing.T) {
 	a := testConnectApp(t)
 	a.pl.RepeatCycled = a.repeatCycled
 	a.historyDir = t.TempDir()
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	var result error
-	connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return result }
+	connect.Command = func(*spotify.Connect, string, string, map[string]any) error { return result }
 	reply := func(err error) {
 		t.Helper()
 		result = err
-		if len(a.connect.jobs) != 1 || !errors.Is((<-a.connect.jobs)(), err) {
+		if len(a.connect.Jobs) != 1 || !errors.Is((<-a.connect.Jobs)(), err) {
 			t.Fatalf("expected one repeat command returning %v", err)
 		}
 	}
@@ -183,9 +184,9 @@ func TestConnectRepeatHistory(t *testing.T) {
 	cluster(a, false, true, false)
 	a.pl.ConnectOptions(spotify.ConnectOptions{RepeatContext: new(true), RepeatTrack: new(false)})
 	a.pl.CycleRepeat()
-	a.connect.mu.Lock()
-	a.connect.setActiveLocked("phone")
-	a.connect.mu.Unlock()
+	a.connect.Mu.Lock()
+	a.connect.SetActiveLocked("phone")
+	a.connect.Mu.Unlock()
 	reply(nil)
 	if n := wantActions(t, a, "repeat_one_on")[0]; n.TargetID != "one" {
 		t.Fatalf("wrong song: %+v", n)
@@ -194,14 +195,14 @@ func TestConnectRepeatHistory(t *testing.T) {
 
 // A rejected request to enter repeat-one used to produce a spurious off on the next press.
 func TestConnectRepeatHistoryBurst(t *testing.T) {
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	for _, refused := range []bool{true, false} {
 		a := testConnectApp(t)
 		a.historyDir = t.TempDir()
 		cluster(a, false, true, false)
 		var calls int
-		connectCommand = func(*spotify.Connect, string, string, map[string]any) error {
+		connect.Command = func(*spotify.Connect, string, string, map[string]any) error {
 			calls++
 			if calls == 1 && refused {
 				return errors.New("rejected")
@@ -210,11 +211,11 @@ func TestConnectRepeatHistoryBurst(t *testing.T) {
 		}
 		a.pl.CycleRepeat()
 		a.pl.CycleRepeat()
-		if len(a.connect.jobs) != 2 {
+		if len(a.connect.Jobs) != 2 {
 			t.Fatal("missing repeat commands")
 		}
-		(<-a.connect.jobs)()
-		(<-a.connect.jobs)()
+		(<-a.connect.Jobs)()
+		(<-a.connect.Jobs)()
 		if calls != 2 {
 			t.Fatalf("sent %d repeat commands", calls)
 		}
@@ -231,11 +232,11 @@ func TestConnectRepeatHistoryAfterRollback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := testConnectApp(t)
 		a.historyDir = t.TempDir()
-		old, post := connectCommand, connectPost
-		defer func() { connectCommand, connectPost = old, post }()
+		old, post := connect.Command, connectPost
+		defer func() { connect.Command, connectPost = old, post }()
 		connectPost = func(_ *app, fn func()) { fn() }
 		var calls int
-		connectCommand = func(*spotify.Connect, string, string, map[string]any) error {
+		connect.Command = func(*spotify.Connect, string, string, map[string]any) error {
 			calls++
 			if calls == 2 {
 				return errors.New("off rejected")
@@ -245,19 +246,19 @@ func TestConnectRepeatHistoryAfterRollback(t *testing.T) {
 		cluster(a, false, true, false)
 		a.pl.CycleRepeat()
 		a.pl.CycleRepeat()
-		if len(a.connect.jobs) != 2 {
+		if len(a.connect.Jobs) != 2 {
 			t.Fatal("missing repeat commands")
 		}
-		(<-a.connect.jobs)()
-		(<-a.connect.jobs)()
+		(<-a.connect.Jobs)()
+		(<-a.connect.Jobs)()
 		if a.pl.Repeat() != player.RepeatAll {
 			t.Fatal("did not reproduce optimistic rollback")
 		}
 		a.pl.CycleRepeat()
-		if len(a.connect.jobs) != 1 {
+		if len(a.connect.Jobs) != 1 {
 			t.Fatal("missing retry")
 		}
-		(<-a.connect.jobs)()
+		(<-a.connect.Jobs)()
 		if calls != 3 {
 			t.Fatalf("sent %d commands", calls)
 		}
@@ -266,10 +267,10 @@ func TestConnectRepeatHistoryAfterRollback(t *testing.T) {
 		cluster(a, false, false, true)
 		cluster(a, false, true, false)
 		a.pl.CycleRepeat()
-		if len(a.connect.jobs) != 1 {
+		if len(a.connect.Jobs) != 1 {
 			t.Fatal("missing request after fresh state")
 		}
-		(<-a.connect.jobs)()
+		(<-a.connect.Jobs)()
 		wantActions(t, a, "repeat_one_on", "repeat_one_on")
 	})
 }
@@ -280,17 +281,17 @@ func TestConnectRepeatHistoryAfterReconnect(t *testing.T) {
 		a := testConnectApp(t)
 		a.historyDir = t.TempDir()
 		a.pl.RepeatCycled = a.repeatCycled
-		old := connectCommand
-		defer func() { connectCommand = old }()
-		connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return nil }
+		old := connect.Command
+		defer func() { connect.Command = old }()
+		connect.Command = func(*spotify.Connect, string, string, map[string]any) error { return nil }
 		cluster(a, false, true, false)
-		a.connectEvent(spotify.ConnectEvent{Kind: "receiver_offline"})
+		a.controller().Event(spotify.ConnectEvent{Kind: "receiver_offline"})
 		a.pl.CycleRepeat()
 		a.playHistory().local.Wait()
 		wantActions(t, a, "repeat_one_on")
-		a.connectEvent(spotify.ConnectEvent{Kind: "receiver_ready"})
+		a.controller().Event(spotify.ConnectEvent{Kind: "receiver_ready"})
 		a.pl.CycleRepeat()
-		if len(a.connect.jobs) != 1 || (<-a.connect.jobs)() != nil {
+		if len(a.connect.Jobs) != 1 || (<-a.connect.Jobs)() != nil {
 			t.Fatal("missing accepted repeat command after reconnect")
 		}
 		wantActions(t, a, "repeat_one_on", "repeat_one_off")
@@ -639,7 +640,7 @@ func replaceSong(a *app, machine string, paused bool, seek ...int64) {
 	}
 	at, _ := json.Marshal(pos)
 	cmd := fmt.Sprintf(`{"type":"replace_state","seek_to":%s,"state_ref":{"state_index":0,"paused":%t},"state_machine":{"state_machine_id":%q,"states":[{"state_id":"s","track":0}],"tracks":[{"metadata":{"uri":"spotify:track:one","name":"One","duration":200000,"authors":[{"name":"Artist"}]}}]}}`, at, paused, machine)
-	a.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(cmd)})
 }
 
 // Choosing or skipping to the song already playing starts a new listen at once here, and
@@ -655,10 +656,10 @@ func TestConnectSameSongHistory(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := testConnectApp(t)
 			a.historyDir = t.TempDir()
-			a.connect.decorating = true // never fetch track metadata
-			a.connect.cluster.Active = "local"
-			a.connect.ref = &spotify.ConnectRef{}
-			a.connect.machine.ID = "m"
+			a.connect.Decorating = true // never fetch track metadata
+			a.connect.Cluster.Active = "local"
+			a.connect.Ref = &spotify.ConnectRef{}
+			a.connect.Machine.ID = "m"
 			a.pl.Cued, a.pl.Changed, a.pl.SoundChanged = a.trackCued, a.heardNow, a.soundChanged
 			a.soundChanged(time.Now().Add(-time.Minute), true)
 			first := a.hear.note.ID
@@ -690,11 +691,11 @@ func TestLocalPlayEndsOnTransfer(t *testing.T) {
 		a.pl.Changed = a.heardNow
 		a.pl.SoundChanged = a.soundChanged
 		a.pl.Finished = a.finishPlay
-		a.connect.decorating = true // no catalogue lookups on handoff
+		a.connect.Decorating = true // no catalogue lookups on handoff
 		a.pl.Current().Duration = 40000
 		a.listenAt(time.Now(), a.pl.Current(), true)
 		time.Sleep(21 * time.Second)
-		a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"is_playing":true,"track":{"uri":"spotify:track:one"}}}`)})
+		a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"is_playing":true,"track":{"uri":"spotify:track:one"}}}`)})
 		time.Sleep(time.Hour)
 		a.heardNow()
 		a.plays.local.Wait()

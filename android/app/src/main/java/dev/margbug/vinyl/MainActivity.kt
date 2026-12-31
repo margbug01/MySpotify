@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         Vinyl.start(this)
         Updates.start(applicationContext)
         setContent {
-            val playing = Vinyl.playback.playing
+            val playing = Vinyl.playback.playing && !Vinyl.playback.remote
             LaunchedEffect(playing, appVisible) {
                 if (playing && appVisible && Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (Vinyl.page.isNotEmpty() && !Vinyl.playback.remote) Vinyl.startLocalService()
+        Mobile.wakeConnect()
+        ConnectVolume.report()
         Vinyl.languageChanged()
         appVisible = true
     }

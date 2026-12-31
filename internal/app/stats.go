@@ -113,7 +113,7 @@ func (a *app) notePlay(n playNote) {
 // that output must not start a listen for the next account.
 func (a *app) leaveHistory() {
 	if a.profile != nil && a.pl != nil && a.pl.Playing() && !a.isRemote() {
-		a.here(func() { a.pl.SetPlaying(false) })
+		a.controller().Here(func() { a.pl.SetPlaying(false) })
 	}
 	a.finishPlay()
 	if a.pl != nil && a.pl.ForgetAccountQueue() {

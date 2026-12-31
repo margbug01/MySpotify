@@ -28,6 +28,7 @@ type Host interface {
 	// Changed hands over the state of playback (State) when what plays,
 	// whether it plays or where it is changed.
 	Changed(state string)
+	SetDeviceVolume(fraction float64)
 }
 
 var (
@@ -60,6 +61,8 @@ func Start(dataDir, cache string, h Host) {
 	// Browsing works signed out, as the desktop app's does.
 	spotify.RenewGuest = spotify.AnonymousIdentity
 	loop.do(func() {
+		phone.host = h
+		phone.local, phone.volume = 1, 1
 		pl = player.New(loop.post)
 		pl.NewWeb = func() (*player.Web, error) {
 			w, err := player.NewPageWeb(h.LoadPage, func() { h.LoadPage("") })
@@ -72,6 +75,9 @@ func Start(dataDir, cache string, h Host) {
 			nativeAudio(pl)
 		}
 		pl.Changed = func() {
+			if phone.current != nil {
+				phone.controller.Report()
+			}
 			keepSession()
 			h.Changed(state())
 		}
@@ -88,6 +94,12 @@ func SetProxy(proxy string) error {
 	}
 	spotify.SetProxy(u)
 	return nil
+}
+
+// NetworkChanged retires idle tunnels and reopens both dealer connections.
+func NetworkChanged() {
+	spotify.Client.CloseIdleConnections()
+	WakeConnect()
 }
 
 // SetHighQuality asks for the highest bitrate, Premium's, from the next
@@ -196,6 +208,7 @@ func setMe(user string) {
 	meMu.Lock()
 	me = user
 	meMu.Unlock()
+	loop.do(syncConnect)
 }
 
 func signedIn() string {
@@ -211,7 +224,7 @@ func SignOut() {
 	setMe("")
 	spotify.SignOut()
 	loop.do(func() {
-		pl.CloseWeb()
+		pl.Clear()
 		os.Remove(sessionFile())
 		sessionTrack = ""
 	})

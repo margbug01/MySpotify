@@ -207,4 +207,11 @@
     <string name="update_cancelled">已取消更新</string>
     <string name="update_failed">安装失败，请检查安装权限后重试。</string>
     <string name="update_permission">要安装刚下载的更新，请在系统设置中允许 MySpotify 安装未知应用。返回后将继续安装。</string>
+    <string name="connect_devices">选择播放设备</string>
+    <string name="connecting_device">正在连接…</string>
+    <string name="playing_on">正在 %1$s 上播放</string>
+    <string name="connect_failed">连接已断开</string>
+    <string name="this_device">本机</string>
+    <string name="active_device">当前播放设备</string>
+    <string name="device_volume">设备音量</string>
 </resources>

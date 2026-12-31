@@ -423,9 +423,9 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                         Column(Modifier.weight(1f, fill = false).padding(start = 12.dp).clickable { open(NowPlayingView.Cover) }) {
                             Text(t.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                p.error.ifEmpty { if (t.episode) t.album.name else t.artistNames },
+                                p.error.ifEmpty { p.outputLabel().ifEmpty { if (t.episode) t.album.name else t.artistNames } },
                                 fontSize = 12.sp,
-                                color = if (p.error.isNotEmpty()) vc.error else vc.textSecondary,
+                                color = if (p.error.isNotEmpty()) vc.error else if (p.remote) vc.accent else vc.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -442,7 +442,10 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                         }
                     }
                 }
-                if (t == null) return@Row
+                if (t == null) {
+                    DeviceButton(p)
+                    return@Row
+                }
                 Column(Modifier.weight(1.3f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BarButton(Icons.Rounded.Shuffle, resources.getString(R.string.shuffle), if (p.shuffle) vc.accent else vc.textSecondary, size = 18.dp) {
@@ -463,11 +466,12 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                     BarSeeker(p)
                 }
                 if (roomy) {
-                    Row(Modifier.weight(0.6f), horizontalArrangement = Arrangement.End) {
+                    Row(Modifier.weight(0.6f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        DeviceButton(p)
                         BarButton(Icons.Rounded.FormatQuote, if (t.episode) resources.getString(R.string.transcript) else resources.getString(R.string.lyrics), vc.textSecondary, size = 20.dp) { open(NowPlayingView.Lyrics) }
                         BarButton(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue), vc.textSecondary, size = 20.dp) { open(NowPlayingView.Queue) }
                     }
-                }
+                } else DeviceButton(p)
             }
         }
     }

@@ -434,9 +434,9 @@ fun SharedTransitionScope.MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        p.error.ifEmpty { if (t.episode) t.album.name else t.artistNames },
+                        p.error.ifEmpty { p.outputLabel().ifEmpty { if (t.episode) t.album.name else t.artistNames } },
                         fontSize = 12.sp,
-                        color = if (p.error.isNotEmpty()) vc.error else vc.textSecondary,
+                        color = if (p.error.isNotEmpty()) vc.error else if (p.remote) vc.accent else vc.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

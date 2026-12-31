@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -35,7 +36,7 @@ func playerBarTestApp(tc playerBarCase) *app {
 	a.settings.DeskBarButton = tc.deskButton
 	a.setVolume(0.5)
 	if tc.connected {
-		a.connect = &connectState{client: &spotify.Connect{ID: "local"}}
+		a.connect = &connect.State{Client: &spotify.Connect{ID: "local"}}
 	}
 	if !tc.empty {
 		a.pl.Cue([]spotify.Track{{ID: "7", Name: "那些你很冒险的梦 (Live)", Artists: []spotify.Artist{{Name: "林俊杰"}, {Name: "JJ Lin"}}, Duration: 200000, Episode: tc.episode}})

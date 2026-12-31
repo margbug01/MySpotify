@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -16,11 +17,11 @@ import (
 func connectQueueApp(t *testing.T) *app {
 	t.Helper()
 	a := filterApp()
-	a.connect = &connectState{client: spotify.NewConnect("local", "Vinyl", nil), observer: true, receiver: true, jobs: make(chan func() error, 32), done: make(chan struct{})}
-	t.Cleanup(a.connect.client.Close)
-	a.pl.Control = a.connectControl
+	a.connect = &connect.State{Client: spotify.NewConnect("local", "Vinyl", nil), Observer: true, Receiver: true, Jobs: make(chan func() error, 32), Done: make(chan struct{})}
+	t.Cleanup(a.connect.Client.Close)
+	a.pl.Control = a.controller().Control
 	a.pl.Cue([]spotify.Track{{ID: "one", Name: "One", Duration: 200000}})
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"1000"}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","server_timestamp_ms":"1000"}`)})
 	return a
 }
 
@@ -30,12 +31,12 @@ func connectQueueApp(t *testing.T) *app {
 // no context of their own, so the device plays the few and not the
 // playlist whole again.
 func TestConnectFilteredQueuePlaysInOrder(t *testing.T) {
-	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connect.Command = old }(connect.Command)
 	var sent []struct {
 		target, endpoint string
 		extra            map[string]any
 	}
-	connectCommand = func(_ *spotify.Connect, target, endpoint string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, endpoint string, extra map[string]any) error {
 		sent = append(sent, struct {
 			target, endpoint string
 			extra            map[string]any
@@ -46,8 +47,8 @@ func TestConnectFilteredQueuePlaysInOrder(t *testing.T) {
 	pl := a.playlists["42"]
 	matches := tracksAt(pl.Tracks, filterTracks(pl.Tracks, "叶"))
 	a.pl.PlayQueue(matches, firstPlayable(matches))
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	if len(sent) != 1 || sent[0].endpoint != "play" || sent[0].target != "phone" {
 		t.Fatalf("the filtered queue went as %v", sent)
@@ -79,10 +80,10 @@ func TestConnectFilteredQueuePlaysInOrder(t *testing.T) {
 // command starts where the shuffle picked: the device shuffles the matches
 // itself, from that one.
 func TestConnectFilteredQueuePlaysShuffled(t *testing.T) {
-	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connect.Command = old }(connect.Command)
 	var asked []string
 	var startIndex any
-	connectCommand = func(_ *spotify.Connect, _, endpoint string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, _, endpoint string, extra map[string]any) error {
 		asked = append(asked, endpoint)
 		if endpoint == "play" {
 			startIndex = extra["options"].(map[string]any)["skip_to"].(map[string]any)["track_index"]
@@ -96,8 +97,8 @@ func TestConnectFilteredQueuePlaysShuffled(t *testing.T) {
 	matches := tracksAt(pl.Tracks, filterTracks(pl.Tracks, "叶"))
 	a.pl.ToggleShuffle()
 	a.pl.PlayQueue(matches, randomPlayable(matches))
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	if len(asked) != 2 || asked[0] != "set_shuffling_context" || asked[1] != "play" {
 		t.Fatalf("asked %v, want the shuffle before the queue", asked)
@@ -114,10 +115,10 @@ type capturedConnectCmd struct {
 
 func captureConnectCommands(t *testing.T) *[]capturedConnectCmd {
 	t.Helper()
-	old := connectCommand
-	t.Cleanup(func() { connectCommand = old })
+	old := connect.Command
+	t.Cleanup(func() { connect.Command = old })
 	var sent []capturedConnectCmd
-	connectCommand = func(_ *spotify.Connect, target, endpoint string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, target, endpoint string, extra map[string]any) error {
 		sent = append(sent, capturedConnectCmd{target: target, endpoint: endpoint, extra: extra})
 		return nil
 	}
@@ -125,8 +126,8 @@ func captureConnectCommands(t *testing.T) *[]capturedConnectCmd {
 }
 
 func drainConnectJobs(a *app) {
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 }
 
@@ -284,7 +285,7 @@ func TestLocalPlaybackFallbackWithoutConnect(t *testing.T) {
 
 	b := testConnectApp(t)
 	b.profile = &spotify.Profile{UserID: "u1"}
-	b.connect.lost = true
+	b.connect.Lost = true
 	b.playFrom(spotify.HomeItem{Artist: artist}, tracks, 0)
 	if cur := b.pl.Current(); cur == nil || cur.ID != "l1" || len(b.pl.Queue()) != 2 {
 		t.Fatalf("lost-Connect artist fallback failed: cur=%v queue=%d", cur, len(b.pl.Queue()))
@@ -325,7 +326,7 @@ func TestConnectResumeKeepsQueuedSongs(t *testing.T) {
 	a.saveSession()
 	b := testConnectApp(t)
 	b.pl = player.New(func(func()) {})
-	b.pl.Control = b.connectControl
+	b.pl.Control = b.controller().Control
 	b.restoreSession()
 	for name, app := range map[string]*app{"paused": a, "restarted": b} {
 		ctx, _ := resumeBody(t, app, sent)

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
+	"vinyl/internal/connect"
 
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
@@ -14,24 +14,24 @@ import (
 // anything changes.
 func cluster(a *app, shuffle, all, one bool) {
 	o, _ := json.Marshal(map[string]bool{"shuffling_context": shuffle, "repeating_context": all, "repeating_track": one})
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"options":` + string(o) + `}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","player_state":{"options":` + string(o) + `}}`)})
 }
 
 // took has Spotify take the latest shuffle and repeat asked of it, as the
 // answers the jobs post would: posts go nowhere in tests.
 func took(a *app) {
-	a.connect.shuffle.answered(a.connect.shuffle.ask, true)
-	a.connect.repeat.answered(a.connect.repeat.ask, true)
-	a.connectOptions(spotify.ConnectOptions{})
+	a.connect.Shuffle.Answered(a.connect.Shuffle.Ask, true)
+	a.connect.Repeat.Answered(a.connect.Repeat.Ask, true)
+	a.controller().Options(spotify.ConnectOptions{})
 }
 
 // Shuffle and repeat pressed show at once, and what Spotify says from
 // before it took them doesn't undo them: the buttons went back, then
 // forward again, as it caught up.
 func TestConnectOptionsHoldTillSpotifySays(t *testing.T) {
-	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connect.Command = old }(connect.Command)
 	var asked []string
-	connectCommand = func(_ *spotify.Connect, _, endpoint string, _ map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, _, endpoint string, _ map[string]any) error {
 		asked = append(asked, endpoint)
 		return nil
 	}
@@ -39,11 +39,11 @@ func TestConnectOptionsHoldTillSpotifySays(t *testing.T) {
 	cluster(a, false, false, false)
 	a.pl.ToggleShuffle()
 	a.pl.CycleRepeat()
-	if !a.pl.Shuffle() || a.pl.Repeat() != player.RepeatAll || len(a.connect.jobs) != 2 {
-		t.Fatalf("pressed: shuffle %v, repeat %v, %d asked", a.pl.Shuffle(), a.pl.Repeat(), len(a.connect.jobs))
+	if !a.pl.Shuffle() || a.pl.Repeat() != player.RepeatAll || len(a.connect.Jobs) != 2 {
+		t.Fatalf("pressed: shuffle %v, repeat %v, %d asked", a.pl.Shuffle(), a.pl.Repeat(), len(a.connect.Jobs))
 	}
-	(<-a.connect.jobs)()
-	(<-a.connect.jobs)()
+	(<-a.connect.Jobs)()
+	(<-a.connect.Jobs)()
 	if len(asked) != 2 || asked[0] != "set_shuffling_context" || asked[1] != "set_options" {
 		t.Fatalf("asked %v", asked)
 	}
@@ -65,8 +65,8 @@ func TestConnectOptionsHoldTillSpotifySays(t *testing.T) {
 // take the presses out of order, for seconds saying what the first asked
 // after it took the second: that doesn't set it back either.
 func TestConnectOptionsPressedBack(t *testing.T) {
-	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
-	connectCommand = func(*spotify.Connect, string, string, map[string]any) error { return nil }
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connect.Command = old }(connect.Command)
+	connect.Command = func(*spotify.Connect, string, string, map[string]any) error { return nil }
 	a := connectTestApp()
 	cluster(a, true, true, false)
 	a.pl.ToggleShuffle()
@@ -75,8 +75,8 @@ func TestConnectOptionsPressedBack(t *testing.T) {
 	if !a.pl.Shuffle() {
 		t.Fatal("the first press's answer set it back")
 	}
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	took(a)
 	cluster(a, false, true, false) // the first's still, the second taken
@@ -92,8 +92,8 @@ func TestConnectOptionsPressedBack(t *testing.T) {
 	// Again, the second press taken before the first's answer comes.
 	a.pl.ToggleShuffle()
 	a.pl.ToggleShuffle()
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	took(a)
 	cluster(a, true, true, false) // the first press's answer
@@ -111,8 +111,8 @@ func TestConnectOptionsPressedBack(t *testing.T) {
 	a.pl.CycleRepeat()
 	a.pl.CycleRepeat()
 	a.pl.CycleRepeat()
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	took(a)
 	cluster(a, true, true, false) // the first press's answer
@@ -121,57 +121,12 @@ func TestConnectOptionsPressedBack(t *testing.T) {
 	}
 }
 
-// A change Spotify would not take shows what it says again; one it took is
-// let go once the latest it said is the same, or after a while.
-func TestHeldLetsGo(t *testing.T) {
-	var h held[bool]
-	ask := h.set(true)
-	h.set(false)
-	h.answered(ask, false) // an answer to the change before
-	if v, _ := h.show(true, true, true); v {
-		t.Fatal("an earlier change's answer let go of the latest")
-	}
-	h.answered(ask+1, false)
-	if v, _ := h.show(true, true, false); !v {
-		t.Fatal("refused, still held")
-	}
-
-	ask = h.set(false)
-	h.show(false, true, true) // said before it was taken
-	if !h.on {
-		t.Fatal("let go before Spotify took it")
-	}
-	h.answered(ask, true)
-	h.show(false, true, false)
-	if h.on {
-		t.Fatal("taken and said, still held")
-	}
-
-	ask = h.set(false)
-	h.show(false, true, true)
-	h.show(true, true, true) // and otherwise since
-	h.answered(ask, true)
-	if v, _ := h.show(true, true, false); v {
-		t.Fatal("let go, Spotify last saying otherwise")
-	}
-
-	ask = h.set(false)
-	h.answered(ask, true)
-	if v, ok := h.show(true, false, false); v || !ok || !h.until.After(time.Now()) {
-		t.Fatalf("taken: shown %v, %v, held till %v", v, ok, h.until)
-	}
-	h.until = time.Now().Add(-time.Second)
-	if v, _ := h.show(true, true, false); !v {
-		t.Fatal("held past its time")
-	}
-}
-
 // A press Spotify can't be asked of, its queue full, shows what it said.
 func TestConnectOptionsUnsentGoBack(t *testing.T) {
 	a := connectTestApp()
 	cluster(a, false, false, false)
-	for len(a.connect.jobs) < cap(a.connect.jobs) {
-		a.connect.jobs <- func() error { return errors.New("busy") }
+	for len(a.connect.Jobs) < cap(a.connect.Jobs) {
+		a.connect.Jobs <- func() error { return errors.New("busy") }
 	}
 	a.pl.ToggleShuffle()
 	if a.pl.Shuffle() {
@@ -181,8 +136,8 @@ func TestConnectOptionsUnsentGoBack(t *testing.T) {
 
 // Local resume sends the saved shuffle in the play command and ignores a stale local cluster.
 func TestConnectResumeKeepsSessionShuffle(t *testing.T) {
-	old := connectCommand
-	defer func() { connectCommand = old }()
+	old := connect.Command
+	defer func() { connect.Command = old }()
 	for _, shuffle := range []bool{true, false} {
 		a := connectTestApp()
 		a.pl.Restore(player.Session{
@@ -194,7 +149,7 @@ func TestConnectResumeKeepsSessionShuffle(t *testing.T) {
 			t.Fatalf("before resume: stale cluster changed saved shuffle %v", shuffle)
 		}
 		var called bool
-		connectCommand = func(_ *spotify.Connect, target, endpoint string, body map[string]any) error {
+		connect.Command = func(_ *spotify.Connect, target, endpoint string, body map[string]any) error {
 			called = true
 			options, _ := body["options"].(map[string]any)
 			override, _ := options["player_options_override"].(map[string]any)
@@ -205,10 +160,10 @@ func TestConnectResumeKeepsSessionShuffle(t *testing.T) {
 			return nil
 		}
 		a.pl.TogglePlay()
-		if len(a.connect.jobs) != 1 {
-			t.Fatalf("resume queued %d commands, want one", len(a.connect.jobs))
+		if len(a.connect.Jobs) != 1 {
+			t.Fatalf("resume queued %d commands, want one", len(a.connect.Jobs))
 		}
-		if err := (<-a.connect.jobs)(); err != nil || !called {
+		if err := (<-a.connect.Jobs)(); err != nil || !called {
 			t.Fatalf("resume command called %v, error %v", called, err)
 		}
 		cluster(a, !shuffle, false, false)
@@ -225,14 +180,14 @@ func TestConnectResumeKeepsSessionShuffle(t *testing.T) {
 func TestConnectOptionsHereFromTheState(t *testing.T) {
 	a := connectTestApp()
 	cluster(a, false, false, false)
-	a.connect.ref = &spotify.ConnectRef{}
+	a.connect.Ref = &spotify.ConnectRef{}
 	on, off := true, false
-	a.connectOptions(spotify.ConnectOptions{Shuffle: &on, RepeatContext: &off, RepeatTrack: &on}) // as applyConnect does
+	a.controller().Options(spotify.ConnectOptions{Shuffle: &on, RepeatContext: &off, RepeatTrack: &on}) // as applyConnect does
 	cluster(a, false, false, false)
 	if !a.pl.Shuffle() || a.pl.Repeat() != player.RepeatOne {
 		t.Fatalf("playing here, the cluster set shuffle %v, repeat %v", a.pl.Shuffle(), a.pl.Repeat())
 	}
-	a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"options":{"shuffling_context":false,"repeating_context":false,"repeating_track":false}}}`)})
+	a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"phone","player_state":{"options":{"shuffling_context":false,"repeating_context":false,"repeating_track":false}}}`)})
 	if a.pl.Shuffle() || a.pl.Repeat() != player.RepeatOff {
 		t.Fatalf("playing elsewhere, the cluster's were not shown: shuffle %v, repeat %v", a.pl.Shuffle(), a.pl.Repeat())
 	}

@@ -214,4 +214,11 @@
     <string name="update_cancelled">Aggiornamento annullato</string>
     <string name="update_failed">Installazione non riuscita. Controlla i permessi di installazione e riprova.</string>
     <string name="update_permission">Per installare questo aggiornamento, consenti a MySpotify di installare app sconosciute nelle impostazioni di Android. Al ritorno, l’installazione continuerà.</string>
+    <string name="connect_devices">Scegli dispositivo</string>
+    <string name="connecting_device">Connessione…</string>
+    <string name="playing_on">In riproduzione su %1$s</string>
+    <string name="connect_failed">Connessione interrotta</string>
+    <string name="this_device">Questo dispositivo</string>
+    <string name="active_device">Dispositivo attivo</string>
+    <string name="device_volume">Volume del dispositivo</string>
 </resources>

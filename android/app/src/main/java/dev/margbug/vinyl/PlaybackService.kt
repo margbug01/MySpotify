@@ -55,6 +55,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var wifi: WifiManager.WifiLock
     private var playing = false
     private var noisyOn = false
+    private var stopWatchingCalls: (() -> Unit)? = null
 
     private val listener = { followPlayback() }
 
@@ -97,7 +98,7 @@ class PlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiped away paused, nothing is left to keep; playing, it goes on.
         Mobile.saveSession()
-        if (!Vinyl.playback.playing) stopSelf()
+        if (Vinyl.playback.remote || !Vinyl.playback.playing) stopSelf()
     }
 
     override fun onDestroy() {
@@ -123,7 +124,7 @@ class PlaybackService : MediaSessionService() {
             // Go let go of its page (signed out, or paused a long while):
             // nothing plays, nor will without the app, and the service ends.
             // Before any page, as it starts, it waits for one.
-            if (!Vinyl.playback.playing) stopSelf()
+            if (Vinyl.playback.remote || !Vinyl.playback.playing) stopSelf()
             return
         }
         val view = web ?: WebView(this).also { web = it }.apply {
@@ -160,7 +161,7 @@ class PlaybackService : MediaSessionService() {
     // would only take the sound from the web view, which pauses then.
     private fun followPlayback() {
         player.update()
-        val now = Vinyl.playback.playing
+        val now = Vinyl.playback.playing && !Vinyl.playback.remote
         if (now == playing) return
         playing = now
         if (now) {
@@ -169,6 +170,15 @@ class PlaybackService : MediaSessionService() {
             if (!noisyOn) {
                 registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
                 noisyOn = true
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    val audio = getSystemService(AudioManager::class.java)
+                    val calls = AudioManager.OnModeChangedListener { mode ->
+                        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION ||
+                            mode == AudioManager.MODE_RINGTONE) Mobile.pauseLocal()
+                    }
+                    audio.addOnModeChangedListener(mainExecutor, calls)
+                    stopWatchingCalls = { audio.removeOnModeChangedListener(calls) }
+                }
             }
         } else {
             stopHolding()
@@ -179,6 +189,8 @@ class PlaybackService : MediaSessionService() {
         if (wake.isHeld) wake.release()
         if (wifi.isHeld) wifi.release()
         if (noisyOn) {
+            stopWatchingCalls?.invoke()
+            stopWatchingCalls = null
             unregisterReceiver(noisy)
             noisyOn = false
         }
@@ -187,7 +199,7 @@ class PlaybackService : MediaSessionService() {
     // Headphones pulled out: it pauses, rather than playing out loud.
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) Mobile.setPlaying(false)
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) Mobile.pauseLocal()
         }
     }
 }
@@ -209,7 +221,8 @@ class GoPlayer(looper: Looper) : SimpleBasePlayer(looper) {
             COMMAND_SET_REPEAT_MODE, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE,
             COMMAND_GET_METADATA, COMMAND_RELEASE,
         ).build()
-        val track = p.track ?: return State.Builder()
+        // A remote song must not keep a local foreground media service alive.
+        val track = p.track?.takeUnless { p.remote } ?: return State.Builder()
             .setAvailableCommands(commands)
             .setPlaybackState(STATE_IDLE)
             .build()
@@ -268,7 +281,7 @@ class GoPlayer(looper: Looper) : SimpleBasePlayer(looper) {
     override fun handlePrepare(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
     override fun handleStop(): ListenableFuture<*> {
-        Mobile.setPlaying(false)
+        Mobile.pauseLocal()
         return done()
     }
 

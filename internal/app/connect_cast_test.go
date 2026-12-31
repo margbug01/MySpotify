@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -20,12 +21,12 @@ import (
 
 // Concurrent cluster updates during Cast wakeup match the speaker without races and stopConnect cancels polling promptly.
 func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
-	oldTransfer := connectTransfer
+	oldTransfer := connect.TransferRequest
 	oldPost := connectPost
 	oldTimeout := castWakeTimeout
 	oldInterval := castPollInterval
 	defer func() {
-		connectTransfer = oldTransfer
+		connect.TransferRequest = oldTransfer
 		connectPost = oldPost
 		castWakeTimeout = oldTimeout
 		castPollInterval = oldInterval
@@ -41,7 +42,7 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 		castWakeTimeout = time.Second
 		castPollInterval = 2 * time.Millisecond
 		transferred := make(chan string, 1)
-		connectTransfer = func(_ *spotify.Connect, target string) error {
+		connect.TransferRequest = func(_ *spotify.Connect, target string) error {
 			transferred <- target
 			return nil
 		}
@@ -70,7 +71,7 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 					raw = fmt.Sprintf(`{"active_device_id":"local","server_timestamp_ms":"%d","devices":{"local":{"name":"Vinyl"},"cast-spotify-1":{"name":"Living Room"}}}`, 1000+i)
 				}
 				uiMu.Lock()
-				a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
+				a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
 				uiMu.Unlock()
 				time.Sleep(time.Millisecond)
 			}
@@ -91,10 +92,10 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 			t.Fatal("Transfer was not called")
 		}
 		uiMu.Lock()
-		gotErr := state.err
+		gotErr := state.Err
 		uiMu.Unlock()
 		if gotErr != "" {
-			t.Fatalf("state.err = %q, want empty after transfer", gotErr)
+			t.Fatalf("state.Err = %q, want empty after transfer", gotErr)
 		}
 	})
 
@@ -109,7 +110,7 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 		castPollInterval = 2 * time.Millisecond
 		waking := make(chan struct{})
 		transferCalled := false
-		connectTransfer = func(*spotify.Connect, string) error {
+		connect.TransferRequest = func(*spotify.Connect, string) error {
 			transferCalled = true
 			return nil
 		}
@@ -131,7 +132,7 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 		for i := 1; i <= 10; i++ {
 			raw := fmt.Sprintf(`{"active_device_id":"local","server_timestamp_ms":"%d","devices":{"local":{"name":"Vinyl"}}}`, 2000+i)
 			uiMu.Lock()
-			a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
+			a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
 			uiMu.Unlock()
 			time.Sleep(time.Millisecond)
 		}
@@ -157,17 +158,17 @@ func TestWakeAndTransferCastConcurrentClusterAndStop(t *testing.T) {
 // A speaker that wakes but never shows up among Spotify's devices ends in an
 // error rather than a transfer, and a failed wake keeps what made it fail.
 func TestWakeAndTransferCastFailures(t *testing.T) {
-	oldTransfer, oldPost := connectTransfer, connectPost
+	oldTransfer, oldPost := connect.TransferRequest, connectPost
 	oldTimeout, oldInterval := castWakeTimeout, castPollInterval
 	defer func() {
-		connectTransfer, connectPost = oldTransfer, oldPost
+		connect.TransferRequest, connectPost = oldTransfer, oldPost
 		castWakeTimeout, castPollInterval = oldTimeout, oldInterval
 	}()
 	connectPost = func(_ *app, fn func()) { fn() }
 	castWakeTimeout = 15 * time.Millisecond
 	castPollInterval = 3 * time.Millisecond
 	transferred := false
-	connectTransfer = func(*spotify.Connect, string) error {
+	connect.TransferRequest = func(*spotify.Connect, string) error {
 		transferred = true
 		return nil
 	}
@@ -199,8 +200,8 @@ func TestConnectCastIsRemoteLockingAndStopConnectOrder(t *testing.T) {
 	a.localVolume = 0.35
 	a.hasLocalVolume = true
 	a.volume = 0.8
-	a.connect.volLocal = time.Now()
-	a.connect.cluster.Active = "speaker-1"
+	a.connect.VolLocal = time.Now()
+	a.connect.Cluster.Active = "speaker-1"
 
 	stopUpdates := make(chan struct{})
 	var wg sync.WaitGroup
@@ -209,7 +210,7 @@ func TestConnectCastIsRemoteLockingAndStopConnectOrder(t *testing.T) {
 		defer wg.Done()
 		for i := 0; i < 100; i++ {
 			raw := fmt.Sprintf(`{"active_device_id":"speaker-%d","server_timestamp_ms":"%d","devices":{"local":{"name":"Vinyl"}}}`, i%2, 3000+i)
-			a.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
+			a.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(raw)})
 		}
 		close(stopUpdates)
 	}()
@@ -227,18 +228,18 @@ func TestConnectCastIsRemoteLockingAndStopConnectOrder(t *testing.T) {
 	wg.Wait()
 
 	state := a.connect
-	state.mu.Lock()
-	state.cluster.Active = "speaker-1"
-	state.mu.Unlock()
-	state.volLocal = time.Now()
+	state.Mu.Lock()
+	state.Cluster.Active = "speaker-1"
+	state.Mu.Unlock()
+	state.VolLocal = time.Now()
 	a.volume = 0.8
 
 	a.stopConnect()
 	if a.connect != nil {
 		t.Fatal("stopConnect did not clear a.connect")
 	}
-	if !state.volLocal.IsZero() {
-		t.Fatal("restoreLocalVolume ran after a.connect was cleared, leaving state.volLocal non-zero")
+	if !state.VolLocal.IsZero() {
+		t.Fatal("restoreLocalVolume ran after a.connect was cleared, leaving state.VolLocal non-zero")
 	}
 	if a.volume != 0.35 || a.pl.IsRemote() {
 		t.Fatalf("stopConnect did not restore local volume and local mode: volume=%v remote=%v", a.volume, a.pl.IsRemote())
@@ -246,27 +247,27 @@ func TestConnectCastIsRemoteLockingAndStopConnectOrder(t *testing.T) {
 
 	// Double-stop and nil timer must not panic.
 	a.stopConnect()
-	a.connect = &connectState{done: make(chan struct{})}
+	a.connect = &connect.State{Done: make(chan struct{})}
 	a.stopConnect()
 }
 
 // Switching devices successfully clears stale state.err across local, clustered Cast, non-Cast, applyConnect, and cluster active transitions.
 func TestConnectCastClearsStaleErrorOnSwitch(t *testing.T) {
-	oldTransfer := connectTransfer
+	oldTransfer := connect.TransferRequest
 	oldPost := connectPost
 	defer func() {
-		connectTransfer = oldTransfer
+		connect.TransferRequest = oldTransfer
 		connectPost = oldPost
 	}()
 	connectPost = func(_ *app, fn func()) { fn() }
-	connectTransfer = func(*spotify.Connect, string) error { return nil }
+	connect.TransferRequest = func(*spotify.Connect, string) error { return nil }
 
 	// 1. UI transfer paths: local playback, already-clustered Cast speaker, and non-Cast device.
 	a := testConnectApp(t)
 	a.speakersRegistry().Seed(
 		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "cast-spotify-1", Name: "Living Room", Model: "Nest Audio", IP: "127.0.0.1", Port: 8009, ExpiresAt: time.Now().Add(time.Minute)},
 	)
-	a.connect.cluster = spotify.ConnectCluster{
+	a.connect.Cluster = spotify.ConnectCluster{
 		Active: "phone-1",
 		Devices: map[string]spotify.ConnectDevice{
 			"local":          {Name: "Vinyl"},
@@ -282,44 +283,44 @@ func TestConnectCastClearsStaleErrorOnSwitch(t *testing.T) {
 	tt.Frame()
 
 	for _, label := range []string{l10n.T("此电脑") + " · " + appName, "Living Room · Nest Audio", "Phone"} {
-		a.connect.err = "stale error"
-		a.connect.open = true
+		a.connect.Err = "stale error"
+		a.connectOpen = true
 		tt.Frame()
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("clicking %q: %v", label, err)
 		}
 		tt.Frame()
-		if len(a.connect.jobs) != 1 {
-			t.Fatalf("%q queued %d jobs, want 1", label, len(a.connect.jobs))
+		if len(a.connect.Jobs) != 1 {
+			t.Fatalf("%q queued %d jobs, want 1", label, len(a.connect.Jobs))
 		}
-		if err := (<-a.connect.jobs)(); err != nil {
+		if err := (<-a.connect.Jobs)(); err != nil {
 			t.Fatalf("%q job failed: %v", label, err)
 		}
-		if a.connect.err != "" {
-			t.Fatalf("%q left stale state.err = %q", label, a.connect.err)
+		if a.connect.Err != "" {
+			t.Fatalf("%q left stale state.Err = %q", label, a.connect.Err)
 		}
 	}
 
 	// 2. applyConnect clears stale state.err on success.
 	b := testConnectApp(t)
-	b.connect.err = "stale error"
+	b.connect.Err = "stale error"
 	replaceCmd := `{"type":"replace_state","state_ref":{"state_index":0,"paused":false},"state_machine":{"state_machine_id":"m1","tracks":[{"metadata":{"uri":"spotify:track:abc","name":"Song","duration":200000,"authors":[{"name":"Artist"}]}}],"states":[{"state_id":"s1","track":0,"transitions":{}}]}}`
-	b.connectEvent(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(replaceCmd)})
-	if b.connect.err != "" {
-		t.Fatalf("applyConnect left stale state.err = %q", b.connect.err)
+	b.controller().Event(spotify.ConnectEvent{Kind: "command", Data: json.RawMessage(replaceCmd)})
+	if b.connect.Err != "" {
+		t.Fatalf("applyConnect left stale state.Err = %q", b.connect.Err)
 	}
 
 	// 3. Cluster event clears stale state.err when active device changes, but preserves it when active device is unchanged.
 	c := testConnectApp(t)
-	c.connect.err = "stale error"
-	c.connect.cluster.Active = "local"
-	c.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"100","devices":{"local":{"name":"Vinyl"}}}`)})
-	if c.connect.err != "stale error" {
-		t.Fatalf("unchanged active device cleared state.err = %q", c.connect.err)
+	c.connect.Err = "stale error"
+	c.connect.Cluster.Active = "local"
+	c.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"local","server_timestamp_ms":"100","devices":{"local":{"name":"Vinyl"}}}`)})
+	if c.connect.Err != "stale error" {
+		t.Fatalf("unchanged active device cleared state.Err = %q", c.connect.Err)
 	}
-	c.connectEvent(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"speaker-2","server_timestamp_ms":"200","devices":{"local":{"name":"Vinyl"},"speaker-2":{"name":"Speaker"}}}`)})
-	if c.connect.err != "" {
-		t.Fatalf("active device switch left stale state.err = %q", c.connect.err)
+	c.controller().Event(spotify.ConnectEvent{Kind: "cluster", Data: json.RawMessage(`{"active_device_id":"speaker-2","server_timestamp_ms":"200","devices":{"local":{"name":"Vinyl"},"speaker-2":{"name":"Speaker"}}}`)})
+	if c.connect.Err != "" {
+		t.Fatalf("active device switch left stale state.Err = %q", c.connect.Err)
 	}
 }
 
@@ -327,21 +328,18 @@ func TestConnectCastClearsStaleErrorOnSwitch(t *testing.T) {
 func TestConnectCastClusterDeviceMatching(t *testing.T) {
 	falseVal := false
 	trueVal := true
+	duplicate := spotify.ConnectDevice{Name: "living room"}
+	duplicate.Capabilities.CanPlay = &trueVal
+	hidden := spotify.ConnectDevice{Name: "Kitchen"}
+	hidden.Capabilities.Hidden = true
+	nonPlayer := spotify.ConnectDevice{Name: "Bedroom"}
+	nonPlayer.Capabilities.CanPlay = &falseVal
 	devices := map[string]spotify.ConnectDevice{
-		"local": {Name: "Living Room"},
-		"name-dup": {Name: "living room", Capabilities: struct {
-			Hidden  bool  `json:"hidden"`
-			CanPlay *bool `json:"can_be_player"`
-		}{CanPlay: &trueVal}},
-		"id-match": {Name: "Renamed Speaker"},
-		"hidden-dev": {Name: "Kitchen", Capabilities: struct {
-			Hidden  bool  `json:"hidden"`
-			CanPlay *bool `json:"can_be_player"`
-		}{Hidden: true}},
-		"no-play-dev": {Name: "Bedroom", Capabilities: struct {
-			Hidden  bool  `json:"hidden"`
-			CanPlay *bool `json:"can_be_player"`
-		}{CanPlay: &falseVal}},
+		"local":       {Name: "Living Room"},
+		"name-dup":    duplicate,
+		"id-match":    {Name: "Renamed Speaker"},
+		"hidden-dev":  hidden,
+		"no-play-dev": nonPlayer,
 	}
 
 	if got := matchCastClusterDevice(devices, "id-match", "local", "Living Room", true); got != "id-match" {
@@ -362,7 +360,7 @@ func TestConnectCastClusterDeviceMatching(t *testing.T) {
 	a.speakersRegistry().Seed(
 		&spotify.CastSpeaker{ID: "cast-1", SpotifyDeviceID: "id-match", Name: "Living Room", Model: "Nest Audio", IP: "127.0.0.1", Port: 8009, ExpiresAt: time.Now().Add(time.Minute)},
 	)
-	a.connect.cluster = spotify.ConnectCluster{
+	a.connect.Cluster = spotify.ConnectCluster{
 		Active:  "id-match",
 		Devices: devices,
 	}
@@ -448,7 +446,7 @@ func TestConnectStopUnsubscribesCastAndClosesResources(t *testing.T) {
 	}))
 
 	var subCalls atomic.Int32
-	a.connect.castUnsub = a.speakersRegistry().Subscribe(func() {
+	a.castUnsub = a.speakersRegistry().Subscribe(func() {
 		subCalls.Add(1)
 	})
 	a.speakersRegistry().Upsert(&spotify.CastSpeaker{ID: "spk-1", Name: "Living Room"})

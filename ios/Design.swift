@@ -131,7 +131,8 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         skipButton?.isHidden = bounds.width < 290
     }
-    init() {
+    private let remoteProgress = UIProgressView(progressViewStyle: .bar)
+    init(wide: Bool = false) {
         super.init(frame: .zero)
         let play = Press(state) { Vinyl.shared.togglePlay() }
         let forward = Press(symbol("forward.fill", 17)) { Vinyl.shared.next() }
@@ -148,11 +149,19 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         let names = stack(.vertical, 0, [title, artist])
         for l in [title, artist] { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
         let row = stack(.horizontal, 10, [art, names, play, forward], align: .center)
+        if wide { row.insertArrangedSubview(deviceButton(), at: 2) }
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
+        remoteProgress.isUserInteractionEnabled = false
+        remoteProgress.progressTintColor = accent
+        remoteProgress.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(remoteProgress)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14), row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            remoteProgress.leadingAnchor.constraint(equalTo: names.leadingAnchor),
+            remoteProgress.trailingAnchor.constraint(equalTo: names.trailingAnchor),
+            remoteProgress.topAnchor.constraint(equalTo: names.bottomAnchor, constant: 2),
         ])
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.delegate = self
@@ -161,7 +170,7 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
         sync()
     }
     private weak var play: Press?
-    // Taps on the two buttons are theirs, not a request to open the player.
+    // Taps on the buttons are theirs, not a request to open the player.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view is Press) }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func tapped() { if Vinyl.shared.track != nil { open?() } }
@@ -169,7 +178,9 @@ final class MiniPlayer: UIView, UIGestureRecognizerDelegate {
     @objc private func sync() {
         let p = Vinyl.shared.playback
         title.text = p.track?.name ?? String(localized: "未在播放")
-        artist.text = p.error.isEmpty ? p.track?.by : p.error
+        artist.text = p.subtitle
+        remoteProgress.isHidden = !p.remote || Vinyl.shared.duration <= 0
+        if !remoteProgress.isHidden { remoteProgress.progress = Float(Vinyl.shared.position / Vinyl.shared.duration) }
         artist.isHidden = p.track == nil
         art.show(p.track?.album.picUrl ?? "", points: 32)
         let name = p.playing ? "pause.fill" : "play.fill"

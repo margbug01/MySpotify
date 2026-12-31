@@ -207,4 +207,11 @@
     <string name="update_cancelled">アップデートをキャンセルしました</string>
     <string name="update_failed">インストールできません。インストール権限を確認してください。</string>
     <string name="update_permission">更新するには、Android の設定で MySpotify に不明なアプリのインストールを許可してください。戻るとインストールを続行します。</string>
+    <string name="connect_devices">再生デバイスを選択</string>
+    <string name="connecting_device">接続中…</string>
+    <string name="playing_on">%1$s で再生中</string>
+    <string name="connect_failed">接続が切れました</string>
+    <string name="this_device">このデバイス</string>
+    <string name="active_device">再生中のデバイス</string>
+    <string name="device_volume">デバイスの音量</string>
 </resources>

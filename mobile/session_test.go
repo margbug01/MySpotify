@@ -1,11 +1,14 @@
 package mobile
 
 import (
+	"bytes"
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/i18n"
 
 	"vinyl/internal/l10n"
+	"vinyl/internal/lyrics"
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
 )
@@ -21,6 +24,42 @@ func TestLanguage(t *testing.T) {
 		if got := l10n.Language(); got != want {
 			t.Errorf("%s: got %s, want %s", tag, got, want)
 		}
+	}
+}
+
+// A stopped mirror still holds the other device's queue until the next local cue.
+func TestSessionIgnoresRemoteQueue(t *testing.T) {
+	dir = t.TempDir()
+	setMe("listener")
+	defer SignOut()
+	fetched := make(chan struct{})
+	defer player.SetLyricsFetcherForTest(func(spotify.Track) []lyrics.Line { close(fetched); return nil })()
+	loop.do(func() {
+		pl = player.New(loop.post)
+		pl.Cue([]spotify.Track{{ID: "own"}})
+		saveSession()
+	})
+	original, err := os.ReadFile(sessionFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop.do(func() {
+		pl.MirrorConnect(spotify.Track{ID: "elsewhere", Duration: 180000}, 0, true)
+	})
+	<-fetched
+	PauseLocal()
+	Release()
+	SaveSession()
+	loop.do(func() {
+		if !pl.Playing() {
+			t.Error("a local interruption stopped remote playback")
+		}
+		pl.StopConnect()
+		saveSession()
+	})
+	got, err := os.ReadFile(sessionFile())
+	if err != nil || !bytes.Equal(got, original) {
+		t.Errorf("remote playback replaced the saved queue: %q, %v", got, err)
 	}
 }
 

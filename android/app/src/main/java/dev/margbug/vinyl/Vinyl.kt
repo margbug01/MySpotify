@@ -71,6 +71,7 @@ object Vinyl : Host {
             override fun onLowMemory() {}
         })
         Mobile.start(app.filesDir.path, app.cacheDir.path, this)
+        ConnectVolume.start(app, main)
         installArtwork(app)
         Mobile.setCDNDirect(Settings.cdnDirect)
         Mobile.setHighQuality(Settings.highQuality)
@@ -289,6 +290,10 @@ object Vinyl : Host {
     }
 
     private fun ensureService() {
+        if (!playback.remote) startLocalService()
+    }
+
+    internal fun startLocalService() {
         app.startService(Intent(app, PlaybackService::class.java))
     }
 
@@ -313,14 +318,24 @@ object Vinyl : Host {
     // Called by Go on its goroutines.
     override fun loadPage(url: String) {
         main.post {
+            if (url.isNotEmpty() && pageListener == null && appVisible) startLocalService()
             page = url
             pageListener?.invoke(url)
         }
     }
 
+    override fun setDeviceVolume(fraction: Double) {
+        main.post { ConnectVolume.set(fraction) }
+    }
+
+    var devicesChanged: (() -> Unit)? = null
+
     override fun changed(state: String) {
         val p = json.decodeFromString<Playback>(state)
-        main.post { took(p) }
+        main.post {
+            took(p)
+            devicesChanged?.invoke()
+        }
     }
 
     // refresh reads where playback is, which moves on without Changed, as

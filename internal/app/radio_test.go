@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"vinyl/internal/connect"
 
 	"github.com/egoist/mygo/ui"
 
@@ -56,9 +57,9 @@ func TestRadioFromPlayingSong(t *testing.T) {
 // radio's songs after it, then with none: the queue is Spotify's, and made
 // here only it was put back a moment later (#76).
 func TestRadioThroughConnect(t *testing.T) {
-	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connectCommand = old }(connectCommand)
+	defer func(old func(*spotify.Connect, string, string, map[string]any) error) { connect.Command = old }(connect.Command)
 	var plays [][]string
-	connectCommand = func(_ *spotify.Connect, _, endpoint string, extra map[string]any) error {
+	connect.Command = func(_ *spotify.Connect, _, endpoint string, extra map[string]any) error {
 		options := extra["options"].(map[string]any)
 		if endpoint != "play" || options["seek_to"] != int64(5000) || options["initially_paused"] != false {
 			t.Errorf("asked Spotify %s with options %v", endpoint, options)
@@ -72,13 +73,13 @@ func TestRadioThroughConnect(t *testing.T) {
 	}
 	a := testConnectApp(t)
 	a.settings = defaultSettings()
-	a.connect.ref = &spotify.ConnectRef{Index: 0}
+	a.connect.Ref = &spotify.ConnectRef{Index: 0}
 	a.pl.Hold(5 * time.Second)
 	name := radioName("spotify:track:one", "One")
 	a.radioStarting = name
 	a.radioLoaded(name, "spotify:track:one", []spotify.Track{{ID: "one"}, {ID: "seven"}}, nil)
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	// Screen shows the same radio queue immediately rather than only once
 	// paused; Spotify is still asked with the exact same tracks.
@@ -95,8 +96,8 @@ func TestRadioThroughConnect(t *testing.T) {
 	if err := tt.Click("退出电台"); err != nil {
 		t.Fatal(err)
 	}
-	for len(a.connect.jobs) > 0 {
-		(<-a.connect.jobs)()
+	for len(a.connect.Jobs) > 0 {
+		(<-a.connect.Jobs)()
 	}
 	if len(plays) != 2 || strings.Join(plays[1], " ") != "spotify:track:one" || a.pl.Radio() != "" {
 		t.Fatalf("on leaving, Spotify asked to play %v, radio %q", plays, a.pl.Radio())

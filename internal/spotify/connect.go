@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -38,19 +40,23 @@ type SubStateMedia struct {
 }
 
 type Connect struct {
-	ID               string
-	Name             string
-	ctx              context.Context
-	cancel           context.CancelFunc
-	emit             func(ConnectEvent)
-	mu               sync.Mutex
-	wg               sync.WaitGroup
-	seq              int64
-	host             string
-	initialVolume    int
-	hasInitialVolume bool
-	mediaInfo        SubStateMedia
-	lastPos          int64
+	ID            string
+	Name          string
+	DeviceType    string
+	FixedVolume   atomic.Bool
+	linkMu        sync.Mutex
+	link          context.Context
+	interrupt     context.CancelFunc
+	ctx           context.Context
+	cancel        context.CancelFunc
+	emit          func(ConnectEvent)
+	mu            sync.Mutex
+	wg            sync.WaitGroup
+	seq           int64
+	host          string
+	initialVolume atomic.Int32 // volume + 1, zero means unspecified
+	mediaInfo     SubStateMedia
+	lastPos       int64
 }
 
 // SetMediaInfo sets the track format, bitrate and quality sub_state reports.
@@ -86,15 +92,13 @@ func (c *Connect) subStateLocked(position, duration int64, speed float64) map[st
 }
 
 func (c *Connect) SetInitialVolume(v int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.initialVolume = min(max(v, 0), 65535)
-	c.hasInitialVolume = true
+	c.initialVolume.Store(int32(min(max(v, 0), 65535)) + 1)
 }
 
 func NewConnect(id, name string, emit func(ConnectEvent)) *Connect {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Connect{ID: id, Name: name, ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com"}
+	link, interrupt := context.WithCancel(ctx)
+	return &Connect{ID: id, Name: name, DeviceType: "computer", link: link, interrupt: interrupt, ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com"}
 }
 
 func (c *Connect) Start() {
@@ -172,10 +176,25 @@ func (c *Connect) requestOnce(ctx context.Context, method, path, connection stri
 	return data, nil
 }
 
+// Reconnect interrupts both dealer reads and backoff timers without stopping playback.
+func (c *Connect) Reconnect() {
+	c.linkMu.Lock()
+	defer c.linkMu.Unlock()
+	c.interrupt()
+	c.link, c.interrupt = context.WithCancel(c.ctx)
+}
+
 func (c *Connect) loop(receiver bool) {
 	delay := time.Second
 	for c.ctx.Err() == nil {
-		err := c.session(receiver)
+		c.linkMu.Lock()
+		link := c.link
+		c.linkMu.Unlock()
+		err := c.session(link, receiver)
+		if link.Err() != nil {
+			delay = time.Second
+			continue
+		}
 		kind := "observer_offline"
 		if receiver {
 			kind = "receiver_offline"
@@ -183,21 +202,22 @@ func (c *Connect) loop(receiver bool) {
 		c.notify(kind, nil, err)
 		timer := time.NewTimer(delay)
 		select {
-		case <-c.ctx.Done():
+		case <-link.Done():
 			timer.Stop()
-			return
+			delay = time.Second
+			continue
 		case <-timer.C:
 		}
 		delay = min(delay*2, 30*time.Second)
 	}
 }
 
-func (c *Connect) session(receiver bool) error {
+func (c *Connect) session(link context.Context, receiver bool) error {
 	id, err := CurrentIdentity()
 	if err != nil {
 		return errors.New(l10n.T("Connect: 登录身份不可用"))
 	}
-	ctx, cancel := context.WithCancel(c.ctx)
+	ctx, cancel := context.WithCancel(link)
 	defer cancel()
 	address := "wss://dealer.spotify.com/?access_token=" + url.QueryEscape(id.Token)
 	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPClient: Client, HTTPHeader: http.Header{"User-Agent": {BrowserUserAgent()}}})
@@ -227,10 +247,13 @@ func (c *Connect) session(receiver bool) error {
 	registered := false
 	connection := ""
 	defer func() {
-		if !registered {
+		if !registered || link.Err() != nil && c.ctx.Err() == nil {
 			return
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		if c.ctx.Err() == nil {
+			defer context.AfterFunc(link, stop)()
+		}
 		defer stop()
 		if receiver {
 			_, _ = c.request(cleanup, http.MethodDelete, "/track-playback/v1/devices/"+c.ID, "", map[string]any{"debug_source": "deregister"})
@@ -335,16 +358,18 @@ func (c *Connect) registerReceiver(ctx context.Context, connection string) error
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	vol := 52428
-	if c.hasInitialVolume {
-		vol = c.initialVolume
+	if initial := c.initialVolume.Load(); initial != 0 {
+		vol = int(initial) - 1
 	}
+	adjustable := !c.FixedVolume.Load()
 	body := map[string]any{
-		"device": map[string]any{"brand": "spotify", "device_id": c.ID, "device_type": "computer", "model": "web_player", "name": c.Name, "metadata": map[string]any{}, "is_group": false, "platform_identifier": platformIdentifierForUA(BrowserUserAgent()),
-			"capabilities": map[string]any{"change_volume": true, "enable_play_token": true, "supports_file_media_type": true, "play_token_lost_behavior": "pause", "disable_connect": false, "audio_podcasts": true, "video_playback": false, "manifest_formats": manifestFormatsForOS(runtime.GOOS)}},
+		"device": map[string]any{"brand": "spotify", "device_id": c.ID, "device_type": c.DeviceType, "model": "web_player", "name": c.Name, "metadata": map[string]any{}, "is_group": false, "platform_identifier": platformIdentifierForUA(BrowserUserAgent()),
+			"capabilities": map[string]any{"change_volume": adjustable, "enable_play_token": true, "supports_file_media_type": true, "play_token_lost_behavior": "pause", "disable_connect": false, "audio_podcasts": true, "video_playback": false, "manifest_formats": manifestFormatsForOS(runtime.GOOS)}},
 		"outro_endcontent_snooping": false, "connection_id": connection, "client_version": CurrentHarmonySDKID(), "volume": vol,
 	}
 	raw, err := c.request(ctx, http.MethodPost, "/track-playback/v1/devices", "", body)
 	if err != nil {
+		log.Printf("connect: register receiver device_type=%s change_volume=%t: %v", c.DeviceType, adjustable, err)
 		return err
 	}
 	var result struct {
@@ -354,6 +379,7 @@ func (c *Connect) registerReceiver(ctx context.Context, connection string) error
 		return err
 	}
 	c.seq = result.Seq
+	log.Printf("connect: receiver registered device_type=%s change_volume=%t initial_seq_num=%d", c.DeviceType, adjustable, result.Seq)
 	return nil
 }
 

@@ -108,6 +108,7 @@ fun pageOf(uri: String): Page = if (uriKind(uri) == "artist") Page.Artist(uri) e
 class AppState {
     var tab by mutableStateOf(Tab.Home)
     val stacks = Tab.entries.associateWith { mutableStateListOf<Page>() }
+    var devicesOpen by mutableStateOf(false)
     var signingIn by mutableStateOf(false)
     var nowPlaying by mutableStateOf(false)
     var settings by mutableStateOf(false)
@@ -357,6 +358,7 @@ fun App(onSystemBarLightIcons: (Boolean) -> Unit = {}) {
                     SettingsPage()
                 }
                 if (shell == Shell.Drawer) SideDrawer(app.drawer && !app.nowPlaying)
+                if (app.devicesOpen) DeviceSheet()
                 if (app.signingIn) SignIn()
                 app.menu?.let { TrackMenu(it) }
                 app.addTo?.let { AddToPlaylist(it) }

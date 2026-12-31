@@ -230,6 +230,7 @@ func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, play
 		p.cue(0, false, 0)
 		output = &remoteOutput{duration: track.Length()}
 		p.out = output
+		p.mirroredQueue = true
 	}
 	output.position, output.at, output.playing = position, time.Now(), playing
 	p.playing, p.loading = playing, false
@@ -242,6 +243,9 @@ func (p *Player) StopConnect() {
 	p.finishPlay()
 	p.sync()
 }
+
+// MirroredQueue also covers the interval between losing a device and receiving a local state.
+func (p *Player) MirroredQueue() bool { return p.mirroredQueue }
 
 func (p *Player) IsRemote() bool { _, ok := p.out.(*remoteOutput); return ok }
 

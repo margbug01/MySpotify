@@ -14,8 +14,11 @@ type ConnectDevice struct {
 	Type         string   `json:"device_type"`
 	Volume       looseInt `json:"volume"`
 	Capabilities struct {
-		Hidden  bool  `json:"hidden"`
-		CanPlay *bool `json:"can_be_player"`
+		Hidden        bool     `json:"hidden"`
+		CanPlay       *bool    `json:"can_be_player"`
+		VolumeSteps   looseInt `json:"volume_steps"`
+		ChangeVolume  *bool    `json:"change_volume"`
+		DisableVolume bool     `json:"disable_volume"`
 	} `json:"capabilities"`
 }
 
