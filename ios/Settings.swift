@@ -123,6 +123,7 @@ final class SettingsPage: UITableViewController {
             (String(localized: "播放设置"), String(localized: "高音质需要 Premium，免费账号会自动用普通音质，从下一首歌开始生效。听过的歌存在本机，再听时不用重新下载。"), [
                 Row(title: String(localized: "高音质"), view: toggle(set.highQuality, String(localized: "高音质")) { set.highQuality = $0 }),
                 Row(title: String(localized: "缓存上限"), view: size),
+                Row(title: String(localized: "清除听歌统计"), color: .systemRed, tap: { [weak self] _ in self?.confirmClearListening() }),
             ]),
             (String(localized: "网络"), String(localized: "代理留空则跟随系统；可填 http、https 或 socks5 代理，如 127.0.0.1:7890。\n歌曲、视频和图片直接从 Spotify 的 CDN 下载，省代理流量；登录和其他请求仍走代理。放不出来就关掉。"), [
                 Row(title: String(localized: "代理"), detail: set.proxy.isEmpty ? String(localized: "跟随系统") : set.proxy, tap: { [weak self] _ in self?.askProxy() }),

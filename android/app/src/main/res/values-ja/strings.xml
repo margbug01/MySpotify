@@ -214,4 +214,24 @@
     <string name="this_device">このデバイス</string>
     <string name="active_device">再生中のデバイス</string>
     <string name="device_volume">デバイスの音量</string>
+    <string name="listening">再生の統計</string>
+    <string name="listening_weeks">過去 4 週間</string>
+    <string name="listening_months">過去 6 か月</string>
+    <string name="listening_time">再生時間</string>
+    <string name="listening_plays">再生回数</string>
+    <string name="listening_calendar">再生カレンダー</string>
+    <string name="listening_empty">データなし</string>
+    <string name="listening_day">その日に聴いた曲</string>
+    <string name="listening_artists">よく聴くアーティスト</string>
+    <string name="listening_albums">よく聴くアルバム</string>
+    <string name="listening_songs">よく聴く曲</string>
+    <string name="listening_hint">%1$s で 30 秒以上再生した曲、または 1 分未満で半分以上再生した曲を集計します。数日聴くと、よく聴く曲、アーティスト、アルバムがここに表示されます</string>
+    <string name="listening_clear">再生の統計を消去</string>
+    <string name="listening_cleared">再生の統計を消去しました</string>
+    <string name="listening_confirm">再生の統計を消去しますか？</string>
+    <string name="listening_warning">この端末に保存された現在のアカウントの再生履歴はすべて削除され、元に戻せません。</string>
+    <string name="listening_hours">%1$d 時間 %2$d 分</string>
+    <string name="listening_minutes">%1$d 分</string>
+    <string name="listening_short">1 分未満</string>
+    <string name="listening_failed">消去できませんでした。しばらくしてからもう一度お試しください</string>
 </resources>

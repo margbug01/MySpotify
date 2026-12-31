@@ -45,6 +45,7 @@ enum Shelved {
 /// A page.
 enum Route: Equatable {
     case home, library, search, recent, charts
+    case listening(ListeningScreen)
     case shelf(Shelved)
     case item(Item)
     case section(String, String)  // its URI and title
@@ -57,6 +58,7 @@ enum Route: Equatable {
     case .library: LibraryPage(route, wide)
     case .search: SearchPage(route, wide)
     case .item(let item): Album(item, wide)
+    case .listening: ListeningPage(route, wide)
     default: ListPage(route, wide)
     }
 }
@@ -382,9 +384,10 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         case .categories(_, let all): open(all[at.item].uri == chartsURI ? .charts : .category(all[at.item].uri, all[at.item].name))
         case .songs(_, let tracks, let style):
             guard !tracks[at.item].unplayable else { return toast(String(localized: "这首歌在你的地区听不了")) }
-            Vinyl.shared.play(style.whole ?? tracks, at: style.first + at.item, from: style.from)
+            play(style.whole ?? tracks, style.first + at.item, style.from)
         }
     }
+    func play(_ tracks: [Track], _ at: Int, _ from: String) { Vinyl.shared.play(tracks, at: at, from: from) }
 
     func collectionView(_ list: UICollectionView, contextMenuConfigurationForItemsAt at: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         // Held down, a song opens the menu its three dots do.

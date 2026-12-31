@@ -27,13 +27,18 @@ func TestLanguage(t *testing.T) {
 	}
 }
 
+// Songs cued here have no lyrics to look for: the search would go on past its
+// test, over the network, as the next one starts the app anew.
+func TestMain(m *testing.M) {
+	player.SetLyricsFetcherForTest(func(spotify.Track) []lyrics.Line { return nil })
+	os.Exit(m.Run())
+}
+
 // A stopped mirror still holds the other device's queue until the next local cue.
 func TestSessionIgnoresRemoteQueue(t *testing.T) {
 	dir = t.TempDir()
 	setMe("listener")
 	defer SignOut()
-	fetched := make(chan struct{})
-	defer player.SetLyricsFetcherForTest(func(spotify.Track) []lyrics.Line { close(fetched); return nil })()
 	loop.do(func() {
 		pl = player.New(loop.post)
 		pl.Cue([]spotify.Track{{ID: "own"}})
@@ -46,7 +51,6 @@ func TestSessionIgnoresRemoteQueue(t *testing.T) {
 	loop.do(func() {
 		pl.MirrorConnect(spotify.Track{ID: "elsewhere", Duration: 180000}, 0, true)
 	})
-	<-fetched
 	PauseLocal()
 	Release()
 	SaveSession()

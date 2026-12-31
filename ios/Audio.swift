@@ -163,6 +163,7 @@ import UIKit
 
     @objc private func hidden() {
         outside = true
+        flushListeningInBackground()
         log("background: entered, playing=\(Vinyl.shared.isPlaying)")
         if !Vinyl.shared.playback.remote { hold() }
         Vinyl.shared.saveSession()

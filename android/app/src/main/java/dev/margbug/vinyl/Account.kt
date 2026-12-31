@@ -388,6 +388,11 @@ fun SettingsPage() {
                 }
             }
 
+            if (Vinyl.profile != null) {
+                SettingsHeading(resources.getString(R.string.listening))
+                SettingsCard { ClearListeningRow() }
+            }
+
             SettingsHeading(resources.getString(R.string.network))
             SettingsCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {

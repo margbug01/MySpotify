@@ -214,4 +214,24 @@
     <string name="this_device">本機</string>
     <string name="active_device">目前播放裝置</string>
     <string name="device_volume">裝置音量</string>
+    <string name="listening">聆聽統計</string>
+    <string name="listening_weeks">最近 4 週</string>
+    <string name="listening_months">最近 6 個月</string>
+    <string name="listening_time">聆聽時間</string>
+    <string name="listening_plays">播放次數</string>
+    <string name="listening_calendar">聆聽足跡</string>
+    <string name="listening_empty">尚無資料</string>
+    <string name="listening_day">當天聽過的歌曲</string>
+    <string name="listening_artists">最常聽的藝人</string>
+    <string name="listening_albums">最常聽的專輯</string>
+    <string name="listening_songs">最常聽的歌曲</string>
+    <string name="listening_hint">在 %1$s 裡聽滿 30 秒的歌曲會計入統計。短於一分鐘的歌曲聽滿一半也算。聽幾天後，你最常聽的歌曲、藝人和專輯會出現在這裡</string>
+    <string name="listening_clear">清除聆聽統計</string>
+    <string name="listening_cleared">已清除聆聽統計</string>
+    <string name="listening_confirm">清除聆聽統計？</string>
+    <string name="listening_warning">目前帳號在本機的聆聽紀錄會全部刪除，無法復原。</string>
+    <string name="listening_hours">%1$d 小時 %2$d 分鐘</string>
+    <string name="listening_minutes">%1$d 分鐘</string>
+    <string name="listening_short">不到 1 分鐘</string>
+    <string name="listening_failed">清除失敗，請稍後再試</string>
 </resources>

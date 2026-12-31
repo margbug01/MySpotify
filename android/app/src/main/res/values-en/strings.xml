@@ -221,4 +221,24 @@
     <string name="this_device">This device</string>
     <string name="active_device">Active device</string>
     <string name="device_volume">Device volume</string>
+    <string name="listening">Listening stats</string>
+    <string name="listening_weeks">Last 4 weeks</string>
+    <string name="listening_months">Last 6 months</string>
+    <string name="listening_time">Time listened</string>
+    <string name="listening_plays">Plays</string>
+    <string name="listening_calendar">Listening calendar</string>
+    <string name="listening_empty">No data</string>
+    <string name="listening_day">Songs you heard that day</string>
+    <string name="listening_artists">Top artists</string>
+    <string name="listening_albums">Top albums</string>
+    <string name="listening_songs">Top songs</string>
+    <string name="listening_hint">Songs count when you listen for 30 seconds in %1$s, or halfway through a song shorter than a minute. After a few days, your top songs, artists and albums will appear here</string>
+    <string name="listening_clear">Clear listening stats</string>
+    <string name="listening_cleared">Listening stats cleared</string>
+    <string name="listening_confirm">Clear listening stats?</string>
+    <string name="listening_warning">All plays saved on this device for the current account will be deleted. This cannot be undone.</string>
+    <string name="listening_hours">%1$d hr %2$d min</string>
+    <string name="listening_minutes">%1$d min</string>
+    <string name="listening_short">Under 1 min</string>
+    <string name="listening_failed">Could not clear them. Please try again later.</string>
 </resources>

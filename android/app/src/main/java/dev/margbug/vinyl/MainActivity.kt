@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        Vinyl.runAction { io { Mobile.flushListening() } }
         Mobile.saveSession()
         super.onStop()
     }
