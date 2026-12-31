@@ -361,6 +361,7 @@ fun TrackRow(
                 }
             }
             if (by.isEmpty() && liked) LikedMark()
+            if (t.video) VideoMark(t.episode)
             if (!t.episode && t.duration > 0) {
                 Text(
                     clock(t.duration),

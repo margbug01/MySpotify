@@ -374,6 +374,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
 
     func show(_ p: Playback) {
         let before = playback
+        if p.videoFailed && !before.videoFailed { toast(String(localized: "MV 暂时无法播放")) }
         playback = p
         readAt = CACurrentMediaTime()
         if p.track?.id != before.track?.id || p.playing != before.playing || p.loading != before.loading || p.error != before.error {
@@ -433,5 +434,8 @@ private final class GoHost: NSObject, MobileHostProtocol {
     }
     // Android's: AVPlayer needs no page.
     func loadPage(_ url: String?) {}
+    func loadVideo(_ url: String?) {
+        DispatchQueue.main.async { Root.current?.player.video.load(url ?? "") }
+    }
     func setDeviceVolume(_ fraction: Double) {}
 }

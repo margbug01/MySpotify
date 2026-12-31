@@ -252,4 +252,8 @@
     <string name="no_public_playlists">公開プレイリストはありません</string>
     <string name="more_public_playlists">Spotify にほかのプレイリストが %1$s 件あります</string>
     <string name="song_copied">コピーしました</string>
+    <string name="video">動画</string>
+    <string name="video_unavailable">このビデオは現在再生できません</string>
+    <string name="fullscreen">全画面表示</string>
+    <string name="exit_fullscreen">全画面表示を終了</string>
 </resources>

@@ -51,6 +51,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: GoPlayer
     private lateinit var session: MediaSession
     private var web: WebView? = null
+    private val video = VideoPage(this, ::stopIfIdle)
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
     private var playing = false
@@ -89,6 +90,7 @@ class PlaybackService : MediaSessionService() {
         // service's from the first, for its notification.
         addSession(session)
         Vinyl.onChange(listener)
+        Vinyl.onVideo(video)
         Vinyl.onPage(::loadPage)
     }
 
@@ -103,6 +105,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         Mobile.saveSession()
         Vinyl.onPage(null)
+        Vinyl.onVideo(null)
+        video.release()
         Vinyl.offChange(listener)
         Mobile.release()
         stopHolding()
@@ -113,6 +117,11 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    // Either page can be the last to expire after a long pause.
+    private fun stopIfIdle() {
+        if (web == null && video.view == null && (Vinyl.playback.remote || !Vinyl.playback.playing)) stopSelf()
+    }
+
     // loadPage has the web view load the page Go serves, or leave it.
     @SuppressLint("SetJavaScriptEnabled")
     private fun loadPage(url: String) {
@@ -120,10 +129,7 @@ class PlaybackService : MediaSessionService() {
             val had = web ?: return
             had.destroy()
             web = null
-            // Go let go of its page (signed out, or paused a long while):
-            // nothing plays, nor will without the app, and the service ends.
-            // Before any page, as it starts, it waits for one.
-            if (Vinyl.playback.remote || !Vinyl.playback.playing) stopSelf()
+            stopIfIdle()
             return
         }
         val view = web ?: WebView(this).also { web = it }.apply {

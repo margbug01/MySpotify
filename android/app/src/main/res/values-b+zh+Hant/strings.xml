@@ -252,4 +252,8 @@
     <string name="no_public_playlists">沒有公開播放清單</string>
     <string name="more_public_playlists">還有 %1$s 個播放清單在 Spotify 上</string>
     <string name="song_copied">已複製</string>
+    <string name="video">影片</string>
+    <string name="video_unavailable">MV 目前無法播放</string>
+    <string name="fullscreen">全螢幕</string>
+    <string name="exit_fullscreen">退出全螢幕</string>
 </resources>

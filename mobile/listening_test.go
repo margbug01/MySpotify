@@ -14,6 +14,7 @@ type silentHost struct{}
 func (silentHost) Changed(string)          {}
 func (silentHost) SetDeviceVolume(float64) {}
 func (silentHost) LoadPage(string)         {}
+func (silentHost) LoadVideo(string)        {}
 
 func totals(t *testing.T, zone string) (listeningSpan, map[string]int64) {
 	t.Helper()

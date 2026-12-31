@@ -58,6 +58,23 @@ object Vinyl : Host {
     private val listeners = mutableListOf<() -> Unit>()
     private var pageListener: ((String) -> Unit)? = null
     private var lyricsOf = ""
+    internal var videoUrl = ""
+        private set
+    internal var videoPage by mutableStateOf<VideoPage?>(null)
+        private set
+
+    internal fun onVideo(page: VideoPage?) {
+        videoPage = page
+        page?.load(videoUrl)
+    }
+
+    override fun loadVideo(url: String) {
+        main.post {
+            videoUrl = url
+            if (url.isNotEmpty() && videoPage == null && appVisible) startLocalService()
+            videoPage?.load(url)
+        }
+    }
 
     fun start(context: Context) {
         if (started) return
@@ -366,6 +383,9 @@ object Vinyl : Host {
     private fun took(p: Playback) {
         if (profile == null && !restoring) return
         val before = playback
+        if (p.videoFailed && !before.videoFailed) {
+            Toast.makeText(app, Settings.resources.getString(R.string.video_unavailable), Toast.LENGTH_SHORT).show()
+        }
         playback = when {
             p.error.isEmpty() -> p
             p.error == lastError -> p.copy(error = before.error)

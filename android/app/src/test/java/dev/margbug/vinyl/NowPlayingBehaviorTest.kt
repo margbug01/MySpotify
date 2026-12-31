@@ -6,6 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NowPlayingBehaviorTest {
+    // The MV intro delays synced lyrics, and tapping a line seeks past the same intro.
+    @Test
+    fun lyricsAndSeekingFollowVideoLead() {
+        val p = json.decodeFromString<Playback>("""{"positionMs":3000,"videoLeadMs":5000,"showsVideo":true}""")
+        val lines = listOf(LyricLine(at = 0), LyricLine(at = 9000))
+        assertEquals(-1, activeLyricIndex(lines, p.lyricPositionMs, true))
+        val target = p.lyricSeekMs(lines[1])
+        assertEquals(14000L, target)
+        assertEquals(1, activeLyricIndex(lines, p.copy(positionMs = target).lyricPositionMs, true))
+        assertEquals(9000L, Playback().lyricSeekMs(lines[1]))
+    }
+
     // Dropping below the last song appends it, and dragging across the playing song never rewrites history.
     @Test
     fun droppingUpcomingSongsUsesTheOriginalQueueSlots() {

@@ -425,7 +425,7 @@ fun PlayButton(
 ) {
     val vc = LocalVinylColors.current
     IconButton(
-        onClick = { Vinyl.togglePlay() },
+        onClick = LocalPlayerActions.current.toggle,
         modifier = if (filled) modifier.background(vc.accent, CircleShape) else modifier,
     ) {
         val tint = tintOverride ?: if (filled) vc.onAccent else vc.textPrimary

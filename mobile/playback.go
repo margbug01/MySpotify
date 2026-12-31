@@ -126,19 +126,24 @@ type playback struct {
 	Remote bool   `json:"remote"`
 	Device string `json:"device"`
 	// Connecting is only for playback elsewhere: what plays here needs no link.
-	Connecting bool           `json:"connecting"`
-	Track      *spotify.Track `json:"track"`
-	Playing    bool           `json:"playing"`
-	Loading    bool           `json:"loading"`
-	Position   int64          `json:"positionMs"`
-	Duration   int64          `json:"durationMs"`
-	Err        string         `json:"error"`
-	Shuffle    bool           `json:"shuffle"`
-	Repeat     int            `json:"repeat"` // 0 off, 1 the queue, 2 the track
-	Rate       float64        `json:"rate"`   // the speed a podcast plays at
-	Radio      string         `json:"radio"`  // the name of the radio playing, "" for none
-	At         int            `json:"at"`     // where in the play order the track is
-	Count      int            `json:"count"`
+	Connecting  bool           `json:"connecting"`
+	Track       *spotify.Track `json:"track"`
+	HasVideo    bool           `json:"hasVideo"`
+	VideoOn     bool           `json:"videoOn"`
+	ShowsVideo  bool           `json:"showsVideo"`
+	VideoLead   int64          `json:"videoLeadMs"`
+	VideoFailed bool           `json:"videoFailed"`
+	Playing     bool           `json:"playing"`
+	Loading     bool           `json:"loading"`
+	Position    int64          `json:"positionMs"`
+	Duration    int64          `json:"durationMs"`
+	Err         string         `json:"error"`
+	Shuffle     bool           `json:"shuffle"`
+	Repeat      int            `json:"repeat"` // 0 off, 1 the queue, 2 the track
+	Rate        float64        `json:"rate"`   // the speed a podcast plays at
+	Radio       string         `json:"radio"`  // the name of the radio playing, "" for none
+	At          int            `json:"at"`     // where in the play order the track is
+	Count       int            `json:"count"`
 	// QueueKey changes as the queue or its order does: Queue has it then.
 	QueueKey string `json:"queueKey"`
 	// Lyrics says the track's lyrics are in, or that it has none: Lyrics
@@ -154,22 +159,33 @@ func state() string {
 	if name := pl.Radio(); name != "" {
 		_, radio, _ = strings.Cut(name, "#")
 	}
+	away := remote()
+	message := pl.Err()
+	if pl.VideoUnavailable() {
+		// A one-time notice on the phones. The song itself is playing.
+		message = ""
+	}
 	b, _ := json.Marshal(playback{
-		Remote: remote(), Device: activeDevice(), Connecting: remote() && connecting(),
-		Track:    pl.Current(),
-		Playing:  pl.Playing(),
-		Loading:  pl.Loading(),
-		Position: pl.Position().Milliseconds(),
-		Duration: pl.Duration().Milliseconds(),
-		Err:      pl.Err(),
-		Shuffle:  pl.Shuffle(),
-		Repeat:   int(pl.Repeat()),
-		Rate:     pl.Rate(),
-		Radio:    radio,
-		At:       at,
-		Count:    len(order),
-		QueueKey: queueKey(order),
-		Lyrics:   lyricsIn,
+		Remote: away, Device: activeDevice(), Connecting: away && connecting(),
+		HasVideo:    !away && pl.HasVideo(),
+		VideoOn:     !away && pl.VideoOn(),
+		ShowsVideo:  !away && pl.ShowsVideo(),
+		VideoLead:   pl.VideoLead().Milliseconds(),
+		Track:       pl.Current(),
+		Playing:     pl.Playing(),
+		Loading:     pl.Loading(),
+		Position:    pl.Position().Milliseconds(),
+		Duration:    pl.Duration().Milliseconds(),
+		Err:         message,
+		VideoFailed: !away && pl.VideoUnavailable(),
+		Shuffle:     pl.Shuffle(),
+		Repeat:      int(pl.Repeat()),
+		Rate:        pl.Rate(),
+		Radio:       radio,
+		At:          at,
+		Count:       len(order),
+		QueueKey:    queueKey(order),
+		Lyrics:      lyricsIn,
 	})
 	return string(b)
 }

@@ -3,6 +3,7 @@ package player
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -131,6 +132,84 @@ func TestVideoThatFailsGivesWayToTheSong(t *testing.T) {
 	}
 	if p.Err() != "MV 暂时无法播放" || p.Position() != 42*time.Second {
 		t.Fatalf("err %q, at %v", p.Err(), p.Position())
+	}
+}
+
+// Locking during a video lookup used to let its late answer replace the background audio.
+func TestVideoBackgroundDuringSwitch(t *testing.T) {
+	ch, p, _ := videoPlayer(t, func(http.ResponseWriter, *http.Request) {}, spotify.Track{ID: "1", Duration: 236000})
+	song := p.out
+	p.SetVideo(true)
+	p.SetVideoBackground(true)
+	next(t, ch)
+	if p.out != song || !p.Playing() || !p.VideoOn() || p.Video != nil {
+		t.Fatal("an outstanding video request interrupted the song")
+	}
+	p.SetVideoBackground(false)
+	p.out.Seek(30 * time.Second)
+	until(t, ch, p.ShowsVideo)
+	if p.Position() != 32*time.Second || p.SongPosition() != 30*time.Second {
+		t.Fatalf("foreground at %v, song at %v", p.Position(), p.SongPosition())
+	}
+	p.out.Seek(52 * time.Second)
+	p.SetVideoBackground(true)
+	if p.ShowsVideo() || !p.Playing() || p.Position() != 50*time.Second {
+		t.Fatalf("background playing %v at %v", p.Playing(), p.Position())
+	}
+	p.SetPlaying(false)
+	p.SetVideoBackground(false)
+	until(t, ch, p.ShowsVideo)
+	if p.Playing() || p.Position() != 52*time.Second {
+		t.Fatalf("unlocked playing %v at %v", p.Playing(), p.Position())
+	}
+}
+
+// A missing video key system used to stop playback even when the audio worked.
+func TestVideoNoEMEPlaysAudio(t *testing.T) {
+	ch, p, _ := videoPlayer(t, func(http.ResponseWriter, *http.Request) {})
+	p.NewVideo = func() (*Web, error) { return NewVideoPage(func(string) {}) }
+	defer p.closeVideo()
+	p.SetVideo(true)
+	until(t, ch, p.ShowsVideo)
+	ask(p.Video, http.MethodPost, "/event", `{"gen":1,"type":"error","msg":"keySystemError keySystemNoEME"}`)
+	next(t, ch)
+	if p.VideoOn() || !p.Playing() || p.out != Output(p.Web.out(2)) || p.Current().ID != "1" {
+		t.Fatal("the audio did not take over after DRM was denied")
+	}
+	ask(p.Web, http.MethodPost, "/event", `{"gen":2,"type":"error","msg":"keySystemError keySystemNoEME"}`)
+	next(t, ch)
+	if p.Playing() || p.Current().ID != "1" || p.VideoUnavailable() {
+		t.Fatal("the audio also lacked EME but playback did not stop on this track")
+	}
+}
+
+// The phone page must receive its video commands, and a crashed renderer must be replaced on retry.
+func TestVideoPageOnPhone(t *testing.T) {
+	ch, p, _ := videoPlayer(t, func(http.ResponseWriter, *http.Request) {})
+	var page string
+	p.NewVideo = func() (*Web, error) { return NewVideoPage(func(address string) { page = address }) }
+	defer p.closeVideo()
+	p.SetVideo(true)
+	until(t, ch, p.ShowsVideo)
+	u, err := url.Parse(page)
+	if err != nil || u.Query().Get("video") != "1" || u.Query().Get("ks") != keySystem {
+		t.Fatal("the phone did not open a video page")
+	}
+	r := httptest.NewRequest(http.MethodGet, "http://"+u.Host+"/commands", nil)
+	r.Header.Set("X-Vinyl-Key", strings.TrimPrefix(u.Fragment, "control="))
+	response := httptest.NewRecorder()
+	p.Video.ServeHTTP(response, r)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "vinyl.") {
+		t.Fatal("the video page could not receive playback commands")
+	}
+	p.VideoPageFailed()
+	if page != "" || p.Video != nil || p.ShowsVideo() || !p.Playing() {
+		t.Fatal("the broken page was kept or the song stopped")
+	}
+	p.SetVideo(true)
+	until(t, ch, p.ShowsVideo)
+	if page == "" || page == u.String() {
+		t.Fatal("retry did not get a fresh page")
 	}
 }
 

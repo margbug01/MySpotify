@@ -139,16 +139,18 @@ type Player struct {
 	// media is where the track's audio is, once resolved; video whether
 	// its music video plays rather than its audio, when it has one, and
 	// showsVideo whether out is the video.
-	media      *spotify.Media
-	video      bool
-	showsVideo bool
-	lead       time.Duration // how far the video shown likely runs ahead of the song
-	fade       fader
-	loading    bool
-	playing    bool // what the listener wants: false while paused
-	err        string
-	gen        int // counts loads, to drop the results of stale ones
-	skipped    int // the tracks skipped, as they could not play, before this one
+	media           *spotify.Media
+	video           bool
+	videoBackground bool // keep the preference while the screen is away
+	videoRequest    int  // invalidates a manifest still loading across a switch
+	showsVideo      bool
+	lead            time.Duration // how far the video shown likely runs ahead of the song
+	fade            fader
+	loading         bool
+	playing         bool // what the listener wants: false while paused
+	err             string
+	gen             int // counts loads, to drop the results of stale ones
+	skipped         int // the tracks skipped, as they could not play, before this one
 	// loadCancel cancels the current load's media lookup once a newer load
 	// or CloseWeb supersedes it; coalesceGen identifies the last scheduled
 	// coalesced skip so earlier settle timers do nothing; lastSkipAt is when
@@ -376,7 +378,10 @@ func (p *Player) ended() {
 				p.sync()
 				return
 			}
-			if strings.HasPrefix(msg, "keySystemError keySystemNoAccess") || strings.HasPrefix(msg, "keySystemError keySystemNoEME") {
+			// A phone's controlled video page can lack EME while its separate
+			// audio player works. If audio also lacks it, stop on this track.
+			phoneVideo := p.showsVideo && p.Video != nil && p.Video.browserKey != ""
+			if !phoneVideo && (strings.HasPrefix(msg, "keySystemError keySystemNoAccess") || strings.HasPrefix(msg, "keySystemError keySystemNoEME")) {
 				p.err = "当前播放器不支持所需 DRM（Widevine / EME），无法播放加密媒体"
 				p.playing = false
 				p.sync()
@@ -1448,19 +1453,10 @@ func (p *Player) VideoLead() time.Duration {
 	if !p.showsVideo {
 		return 0
 	}
-	return p.leadFor(nil)
-}
-
-// leadFor is VideoLead for the current track with its video v, or the one
-// shown when v is nil.
-func (p *Player) leadFor(v *spotify.Video) time.Duration {
 	if p.track != nil && p.Leads != nil {
 		if d, ok := p.Leads(p.track.ID); ok {
 			return d
 		}
-	}
-	if v != nil {
-		return leadGuess(p.track, v)
 	}
 	return p.lead
 }
@@ -1556,7 +1552,7 @@ func (p *Player) releaseVideo(gen int) {
 		return
 	}
 	if p.showsVideo {
-		p.pending = p.Position()
+		p.pending = p.SongPosition()
 		p.stop()
 		p.idleNative = true
 	}
@@ -1618,7 +1614,7 @@ func (p *Player) releaseIdle(gen int) {
 		log.Print("player: released idle page, keeping remote playback")
 		return
 	}
-	p.pending = p.Position()
+	p.pending = p.SongPosition()
 	p.CloseWeb()
 	p.idleNative = true
 	p.sync()
@@ -1632,7 +1628,7 @@ func (p *Player) Release() {
 		return
 	}
 	p.playing = false
-	p.pending = p.Position()
+	p.pending = p.SongPosition()
 	p.CloseWeb()
 	p.sync()
 }
@@ -1840,7 +1836,7 @@ func (p *Player) loadSkippingNow(gen, at, skipped int, t spotify.Track) {
 		// abandon the answer. Tests swapping resolve keep their fake.
 		ctxResolve = spotify.ResolveMediaContext
 	}
-	video, findVideo := p.video, resolveVideo
+	video, findVideo := p.wantsVideo(), resolveVideo
 	go func() {
 		var m *spotify.Media
 		var err error
@@ -1899,7 +1895,15 @@ func (p *Player) loadSkippingNow(gen, at, skipped int, t spotify.Track) {
 			}
 			p.offline = 0
 			p.media = m
+			if !p.wantsVideo() {
+				v = nil
+			} else if video && m.Video != "" && v == nil {
+				p.video, p.err = false, videoUnavailable
+			}
 			p.open(gen, m, v)
+			if !video && p.wantsVideo() && p.HasVideo() {
+				p.reopen()
+			}
 			p.mediaAhead()
 		})
 	}()
@@ -1914,12 +1918,16 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		var err error
 		if p.Video, err = p.NewVideo(); err != nil {
 			log.Printf("player: video: %v", err)
+			p.video, p.err = false, videoUnavailable
 		}
 	}
 	p.lead = 0
 	if v != nil && p.Video != nil {
 		p.out, p.showsVideo = p.Video.OpenVideo(v), true
 		p.lead = leadGuess(p.track, v)
+		if p.pending > 0 {
+			p.pending = max(p.pending+p.VideoLead(), 0)
+		}
 	} else {
 		if err := p.ensureAudioBackend(); err != nil {
 			log.Printf("player: %v", err)
@@ -2060,39 +2068,70 @@ func (p *Player) SetVideo(on bool) {
 		return
 	}
 	p.video = on
+	if on && p.err == videoUnavailable {
+		p.err = ""
+	}
 	p.reopen()
 }
+
+func (p *Player) wantsVideo() bool { return p.video && !p.videoBackground }
+
+// SetVideoBackground leaves the song playing when the screen goes away.
+func (p *Player) SetVideoBackground(background bool) {
+	if background == p.videoBackground {
+		return
+	}
+	p.videoBackground = background
+	if p.video && !p.IsRemote() {
+		p.reopen()
+	}
+}
+
+// VideoPageFailed discards a dead web view so retrying creates a new one.
+func (p *Player) VideoPageFailed() {
+	if p.ShowsVideo() {
+		p.videoFailed("video page exited")
+	}
+	p.closeVideo()
+}
+
+const videoUnavailable = "MV 暂时无法播放"
+
+// VideoUnavailable distinguishes a return to audio from a playback failure.
+func (p *Player) VideoUnavailable() bool { return p.err == videoUnavailable }
 
 // reopen plays the current track again from where it is: its music video
 // or its audio, as p.video says. Not playing or loading yet, it loads as
 // that says once it plays.
 func (p *Player) reopen() {
-	if p.out == nil || p.media == nil || p.showsVideo == (p.video && p.media.Video != "") {
+	p.videoRequest++
+	if p.out == nil || p.media == nil || p.showsVideo == (p.wantsVideo() && p.HasVideo()) {
 		p.sync()
 		return
 	}
-	// Where the song is, which the song or its video goes on from.
-	m, gen, from := p.media, p.gen, p.SongPosition()
-	p.stop()
-	p.pending = from
-	if !p.video {
+	m, gen := p.media, p.gen
+	if !p.wantsVideo() {
+		p.pending = p.SongPosition()
+		p.stop()
 		p.open(gen, m, nil)
 		return
 	}
-	p.loading = true
-	find := resolveVideo
+	// Keep playing audio until the manifest arrives. The listener can
+	// seek, pause or lock the phone while the request is in flight.
+	find, request, out := resolveVideo, p.videoRequest, p.out
 	go func() {
 		v := videoOf(m, find)
 		p.post(func() {
-			if gen != p.gen || p.out != nil {
+			if gen != p.gen || request != p.videoRequest || p.out != out {
 				return
 			}
-			p.loading = false
 			if v == nil {
-				p.video, p.err = false, "MV 暂时无法播放"
-			} else if from > 0 {
-				p.pending = max(from+p.leadFor(v), 0)
+				p.video, p.err = false, videoUnavailable
+				p.sync()
+				return
 			}
+			p.pending = p.SongPosition()
+			p.stop()
 			p.open(gen, m, v)
 		})
 	}()
@@ -2103,7 +2142,7 @@ func (p *Player) reopen() {
 // play, from where the video was.
 func (p *Player) videoFailed(msg string) {
 	log.Printf("player: video failed, the song plays: %s", msg)
-	p.video, p.err = false, "MV 暂时无法播放"
+	p.video, p.err = false, videoUnavailable
 	p.reopen()
 }
 

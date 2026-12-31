@@ -259,4 +259,8 @@
     <string name="no_public_playlists">No public playlists</string>
     <string name="more_public_playlists">%1$s more playlists on Spotify</string>
     <string name="song_copied">Copied</string>
+    <string name="video">Video</string>
+    <string name="video_unavailable">This video is currently unavailable</string>
+    <string name="fullscreen">Full screen</string>
+    <string name="exit_fullscreen">Exit full screen</string>
 </resources>

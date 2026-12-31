@@ -163,6 +163,7 @@ import UIKit
 
     @objc private func hidden() {
         outside = true
+        Vinyl.shared.tell { MobileSetVideoBackground(true) }
         flushListeningInBackground()
         log("background: entered, playing=\(Vinyl.shared.isPlaying)")
         if !Vinyl.shared.playback.remote { hold() }
@@ -173,6 +174,7 @@ import UIKit
         // As the app starts, too.
         guard outside else { return }
         outside = false
+        Vinyl.shared.tell { MobileSetVideoBackground(false) }
         log("background: left")
         letGo()
         Vinyl.shared.resumed()

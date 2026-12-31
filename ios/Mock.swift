@@ -19,7 +19,18 @@ import UIKit
         guard args.bool(forKey: "mock") else { return }
         let vinyl = Vinyl.shared
         vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(), liked: [])
-        if ["track", "credits", "profile", "songmenu", "songmore", "trackmenu"].contains(args.string(forKey: "screen") ?? "") {
+        let screen = args.string(forKey: "screen") ?? ""
+        if ["video", "videoepisode", "videoqueue"].contains(screen) {
+            let episode = screen == "videoepisode"
+            let album = AlbumRef(id: "spotify:album:night", name: "City Lights", picUrl: likedURI)
+            let song = Track(id: "night", name: "Midnight Walk", artists: [Artist(id: "alex", name: "Alex Rivera"), Artist(id: "mia", name: "Mia Chen")], album: album, duration: 40000, episode: episode, video: true)
+            let page = args.string(forKey: "videoURL") ?? ""
+            vinyl.show(Playback(track: song, playing: true, durationMs: song.duration, lyrics: true, hasVideo: true, videoOn: !page.isEmpty, showsVideo: !page.isEmpty, videoLeadMs: page.isEmpty ? 0 : 1000))
+            vinyl.show(SongLyrics(synced: true, lines: words.enumerated().map { LyricLine(at: $0 * 4000, text: $1.0) }))
+            vinyl.show(Queue(tracks: [song, Track(id: "dawn", name: "Dawn", album: album, video: true), Track(id: "sun", name: "Sunrise", album: album)]))
+            return
+        }
+        if ["track", "credits", "profile", "songmenu", "songmore", "trackmenu"].contains(screen) {
             let artist = Artist(id: "alex", name: "Alex Rivera")
             let album = AlbumRef(id: "spotify:album:night", name: "City Lights", picUrl: likedURI)
             let song = Track(id: "night", name: "Midnight Walk", artists: [artist, Artist(id: "mia", name: "Mia Chen")], album: album, duration: 245000)
@@ -127,6 +138,23 @@ import UIKit
                 after(0.6) { Vinyl.shared.track.map { TrackMenu.show($0, more: true) } }
             case "menu": Vinyl.shared.track.map { TrackMenu.show($0) }
             case "add": Vinyl.shared.track.map { AddToPlaylist.show($0) }
+            case "video", "videoepisode", "videoqueue":
+                guard args.bool(forKey: "mock") else { return }
+                root.player.show(as: screen == "videoqueue" ? .queue : .cover)
+                let video = root.player.video
+                guard let page = args.string(forKey: "videoURL"), !page.isEmpty else { return }
+                video.load(page)
+                video.toggle.addAction(UIAction { [weak video] _ in
+                    let vinyl = Vinyl.shared
+                    var p = vinyl.playback
+                    p.positionMs = Int(vinyl.lyricTime)
+                    p.videoOn.toggle()
+                    p.showsVideo = p.videoOn
+                    p.videoLeadMs = p.videoOn ? 1000 : 0
+                    p.positionMs = max(0, p.positionMs + p.videoLeadMs)
+                    vinyl.show(p)
+                    video?.load(p.videoOn ? page : "")
+                }, for: .touchUpInside)
             case "playing", "episode": root.player.show()
             case "lyrics": root.player.show(as: .lyrics)
             case "queue": root.player.show(as: .queue)

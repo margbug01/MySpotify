@@ -259,4 +259,8 @@
     <string name="no_public_playlists">No hay listas públicas</string>
     <string name="more_public_playlists">%1$s listas más en Spotify</string>
     <string name="song_copied">Copiado</string>
+    <string name="video">Video</string>
+    <string name="video_unavailable">Este video no está disponible en este momento</string>
+    <string name="fullscreen">Pantalla completa</string>
+    <string name="exit_fullscreen">Salir de pantalla completa</string>
 </resources>

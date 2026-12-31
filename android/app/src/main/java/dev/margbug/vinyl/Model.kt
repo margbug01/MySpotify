@@ -197,7 +197,15 @@ data class Playback(
     val count: Int = 0,
     val queueKey: String = "",
     val lyrics: Boolean = false,
-)
+    val hasVideo: Boolean = false,
+    val videoOn: Boolean = false,
+    val showsVideo: Boolean = false,
+    val videoFailed: Boolean = false,
+    val videoLeadMs: Long = 0,
+) {
+    val lyricPositionMs get() = positionMs - videoLeadMs
+    fun lyricSeekMs(line: LyricLine) = (line.at + videoLeadMs).coerceAtLeast(0)
+}
 
 @Serializable
 data class Queue(val at: Int = -1, val tracks: List<Track> = emptyList())
