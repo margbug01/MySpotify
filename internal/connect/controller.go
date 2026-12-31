@@ -81,7 +81,11 @@ type State struct {
 	Observer, Receiver, applying bool
 	// lost tells that Spotify turned down the state this device reported and
 	// gave no other: it plays on here, on its own, until Spotify gives one.
-	Lost       bool
+	Lost bool
+	// missed tells that Spotify has this device playing, but its word of
+	// what to play came while the link was down (pickUp).
+	missed     bool
+	registered bool // since it started: an app just opened never plays by itself
 	Err        string
 	Known      map[string]spotify.Track // what Decorate named, by URI
 	Decorating bool
@@ -478,6 +482,36 @@ func (a Controller) Report() {
 	})
 }
 
+// pickUp has Spotify and a phone agree on what plays here once both links
+// are back: a suspension or another network takes them, and the state with
+// them. What plays on here Spotify is told of, or its other devices show the
+// phone as paused; what it handed over meanwhile is asked for again.
+func (a Controller) pickUp() {
+	state := *a.Current
+	if a.Desktop != nil || !state.Observer || !state.Receiver || state.Ref != nil || a.isRemote() {
+		return
+	}
+	missed := state.missed
+	state.missed = false
+	state.Mu.RLock()
+	gen := state.activeGen
+	state.Mu.RUnlock()
+	switch cur := a.Player.Current(); {
+	case cur != nil && a.Player.Playing():
+		state.asked = cur.URI()
+		state.Hand(cur)
+		body := a.resumeBody(state, false)
+		a.Job(func() error { return state.command(gen, state.Client.ID, "play", body) })
+	case missed:
+		a.Job(func() error {
+			if !state.currentDevice(gen) {
+				return nil
+			}
+			return a.Transfer(state, state.Client.ID)
+		})
+	}
+}
+
 // hereRef points state.Ref at the state of the song playing here, which
 // Next, Prev and a song's end change without asking Spotify, and reports
 // whether there is one. Where the machine has none, as it holds only the song
@@ -562,13 +596,15 @@ func (a Controller) Event(event spotify.ConnectEvent) {
 		if state.Receiver {
 			state.Err = ""
 		}
+		a.pickUp()
 	case "receiver_ready":
 		log.Printf("connect: ready, as %q", state.Client.Name)
-		state.Receiver = true
+		state.Receiver, state.registered = true, true
 		state.Lost = false
 		if state.Observer {
 			state.Err = ""
 		}
+		a.pickUp()
 	case "observer_offline":
 		state.Observer = false
 	case "receiver_offline":
@@ -600,6 +636,7 @@ func (a Controller) Event(event spotify.ConnectEvent) {
 			state.pendingPlay = nil
 		}
 		state.Cluster = cluster
+		state.missed = state.registered && cluster.Active == state.Client.ID && state.Ref == nil && !state.Receiver || state.missed && cluster.Active == ""
 		gen := state.activeGen
 		state.Mu.Unlock()
 		if cluster.Active != oldActive || wasPlaying != playing {

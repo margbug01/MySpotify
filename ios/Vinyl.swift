@@ -71,6 +71,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
     private let player = DispatchQueue(label: "dev.margbug.vinyl.player", qos: .userInitiated)
     private let host = GoHost()
     private let paths = NWPathMonitor()
+    private var network = ""
     private var likedAt = 0.0
     /// Pages loaded, so that going back to one shows it at once.
     private var pages: [String: Any] = [:]
@@ -106,11 +107,15 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         MobileSetCDNDirect(chosen.cdnDirect)
         tell { MobileSetCache(chosen.cacheMB); MobileSetRate(chosen.rate) }
         Settings.shared.applyProxy()
-        // Another network has another proxy.
-        paths.pathUpdateHandler = { _ in
+        // Another network has another proxy. iOS also reports the path as it was, on starting and on coming
+        // back: reconnecting then had Spotify forget this phone plays.
+        paths.pathUpdateHandler = { path in
+            let now = "\(path.status) \(path.availableInterfaces.map(\.name)) \(path.gateways)"
             DispatchQueue.main.async {
                 Settings.shared.applyProxy()
-                Vinyl.shared.tell { MobileNetworkChanged() }
+                let before = Vinyl.shared.network
+                Vinyl.shared.network = now
+                if !before.isEmpty, before != now { Vinyl.shared.tell { MobileNetworkChanged() } }
             }
         }
         paths.start(queue: .global())

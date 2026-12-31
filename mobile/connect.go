@@ -103,7 +103,13 @@ func activeDevice() string {
 func WakeConnect() {
 	loop.do(func() {
 		if s := phone.current; s != nil && s.Client.Stale() {
-			reconnect()
+			s.Client.Revive(func() {
+				loop.post(func() {
+					if phone.current == s {
+						reconnect()
+					}
+				})
+			})
 		}
 	})
 }

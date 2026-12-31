@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -226,5 +227,77 @@ func TestConnectRegistersAsComputerOnceTurnedDown(t *testing.T) {
 	}
 	if err := c.registerReceiver(context.Background(), "conn"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A link silent through a suspension but alive is kept, and one that no
+// longer answers is not: cut at once, playback handed over meanwhile was lost.
+func TestConnectRevive(t *testing.T) {
+	oldClient, oldWait := Client, reviveWait
+	idMu.Lock()
+	oldID := current
+	idMu.Unlock()
+	defer func() { Client, reviveWait = oldClient, oldWait; SetIdentity(oldID) }()
+	SetIdentity(Identity{Token: "test-token", ClientToken: "test-client", Expires: time.Now().Add(time.Hour)})
+	reviveWait = 500 * time.Millisecond
+	var mute atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"message","uri":"hm://pusher/v1/connections/test","headers":{"Spotify-Connection-Id":"connection"}}`))
+		for {
+			if _, _, err := conn.Read(r.Context()); err != nil {
+				return
+			}
+			if !mute.Load() {
+				conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"pong"}`))
+			}
+		}
+	}))
+	defer server.Close()
+	address, _ := url.Parse(server.URL)
+	Client = &http.Client{Transport: lyricsTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "dealer.spotify.com" {
+			clone := req.Clone(req.Context())
+			clone.URL.Scheme, clone.URL.Host = address.Scheme, address.Host
+			return http.DefaultTransport.RoundTrip(clone)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"initial_seq_num":4}`)), Header: http.Header{}}, nil
+	})}
+	ready := make(chan string, 16)
+	c := NewConnect("phone", "", func(e ConnectEvent) {
+		if strings.HasSuffix(e.Kind, "_ready") {
+			ready <- e.Kind
+		}
+	})
+	c.Start()
+	defer c.Close()
+	<-ready
+	<-ready
+	dead := make(chan struct{}, 2)
+	revive := func() bool {
+		for i := range c.heard {
+			c.heard[i].Store(1) // long ago
+		}
+		if !c.Stale() {
+			t.Fatal("not taken for stale")
+		}
+		c.Revive(func() { dead <- struct{}{} })
+		select {
+		case <-dead:
+			return false
+		case <-time.After(3 * reviveWait):
+			return true
+		}
+	}
+	if !revive() {
+		t.Error("cut a link that answers")
+	}
+	mute.Store(true)
+	if revive() {
+		t.Error("kept a link that does not answer")
 	}
 }

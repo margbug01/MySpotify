@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -66,5 +67,54 @@ func TestPlaysHereWithoutALink(t *testing.T) {
 	state.Cluster.Active = "speaker"
 	if !c.Control("toggle", nil) {
 		t.Error("playing elsewhere started here instead")
+	}
+}
+
+// A phone whose links were down has Spotify know what plays here once they
+// are back, and asks for what was handed to it meanwhile: it stayed silent, as
+// the phone the others showed as paused. Just opened, it plays nothing.
+func TestPhonePicksUpAfterReconnecting(t *testing.T) {
+	command, transfer := Command, TransferRequest
+	defer func() { Command, TransferRequest = command, transfer }()
+	var sent []string
+	Command = func(_ *spotify.Connect, target, action string, _ map[string]any) error {
+		sent = append(sent, action+" "+target)
+		return nil
+	}
+	TransferRequest = func(_ *spotify.Connect, target string) error {
+		sent = append(sent, "transfer "+target)
+		return nil
+	}
+	for _, tc := range []struct {
+		name            string
+		opened, playing bool
+		want            string
+	}{
+		{"playing here", false, true, "play phone"},
+		{"handed over while away", false, false, "transfer phone"},
+		{"just opened", true, false, ""},
+	} {
+		sent = nil
+		state := &State{Client: spotify.NewConnect("phone", "", nil), Jobs: make(chan func() error, 4), registered: !tc.opened}
+		p := player.New(func(fn func()) { fn() })
+		c := Controller{Current: &state, Player: p, Volume: new(float64), LocalVolume: new(float64), Post: func(fn func()) { fn() }, Notify: func(string) {}, RestoreVolume: func() {}}
+		if tc.playing {
+			p.Cue([]spotify.Track{{ID: "one", Duration: 200000}})
+			p.TogglePlay()
+		}
+		c.Event(spotify.ConnectEvent{Kind: "cluster", Data: []byte(`{"active_device_id":"phone"}`)})
+		c.Event(spotify.ConnectEvent{Kind: "observer_ready"})
+		c.Event(spotify.ConnectEvent{Kind: "cluster", Data: []byte(`{"active_device_id":""}`)})
+		c.Event(spotify.ConnectEvent{Kind: "receiver_ready"})
+		for len(state.Jobs) > 0 {
+			if err := (<-state.Jobs)(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := strings.Join(sent, ","); got != tc.want {
+			t.Errorf("%s: sent %q, want %q", tc.name, got, tc.want)
+		}
+		p.Clear()
+		state.Client.Close()
 	}
 }

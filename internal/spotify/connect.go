@@ -44,7 +44,8 @@ type Connect struct {
 	Name          string
 	DeviceType    string
 	FixedVolume   atomic.Bool
-	heard         [2]atomic.Int64 // when each link last heard from the dealer, by the wall clock, 0 while down
+	heard         [2]atomic.Int64  // when each link last heard from the dealer, by the wall clock, 0 while down
+	poke          [2]chan struct{} // asks each link for a ping now (Revive)
 	linkMu        sync.Mutex
 	link          context.Context
 	interrupt     context.CancelFunc
@@ -99,7 +100,7 @@ func (c *Connect) SetInitialVolume(v int) {
 func NewConnect(id, name string, emit func(ConnectEvent)) *Connect {
 	ctx, cancel := context.WithCancel(context.Background())
 	link, interrupt := context.WithCancel(ctx)
-	return &Connect{ID: id, Name: name, DeviceType: "computer", link: link, interrupt: interrupt, ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com"}
+	return &Connect{ID: id, Name: name, DeviceType: "computer", poke: [2]chan struct{}{make(chan struct{}, 1), make(chan struct{}, 1)}, link: link, interrupt: interrupt, ctx: ctx, cancel: cancel, emit: emit, host: "spclient.wg.spotify.com"}
 }
 
 func (c *Connect) Start() {
@@ -197,6 +198,34 @@ func (c *Connect) Stale() bool {
 	return false
 }
 
+// reviveWait is how long a link silent through a suspension has to answer.
+var reviveWait = 3 * time.Second
+
+// Revive pings links that have been silent and calls dead if one does not
+// answer. A link can outlive a suspension with what came meanwhile unread,
+// such as playback handed to this device: cut at once, that was lost.
+func (c *Connect) Revive(dead func()) {
+	asked := time.Now().UnixNano()
+	for i := range c.heard {
+		if c.heard[i].Load() == 0 {
+			dead()
+			return
+		}
+		select {
+		case c.poke[i] <- struct{}{}:
+		default:
+		}
+	}
+	time.AfterFunc(reviveWait, func() {
+		for i := range c.heard {
+			if c.ctx.Err() == nil && c.heard[i].Load() < asked {
+				dead()
+				return
+			}
+		}
+	})
+}
+
 func (c *Connect) loop(receiver bool) {
 	delay := time.Second
 	for c.ctx.Err() == nil {
@@ -239,6 +268,10 @@ func (c *Connect) session(link context.Context, receiver bool) error {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(4 << 20)
+	heard, poke := &c.heard[0], c.poke[0]
+	if receiver {
+		heard, poke = &c.heard[1], c.poke[1]
+	}
 	go func() {
 		timer := time.NewTicker(25 * time.Second)
 		defer timer.Stop()
@@ -247,20 +280,17 @@ func (c *Connect) session(link context.Context, receiver bool) error {
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-				err := conn.Write(writeCtx, websocket.MessageText, []byte(`{"type":"ping"}`))
-				stop()
-				if err != nil {
-					cancel()
-					return
-				}
+			case <-poke:
+			}
+			writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+			err := conn.Write(writeCtx, websocket.MessageText, []byte(`{"type":"ping"}`))
+			stop()
+			if err != nil {
+				cancel()
+				return
 			}
 		}
 	}()
-	heard := &c.heard[0]
-	if receiver {
-		heard = &c.heard[1]
-	}
 	defer heard.Store(0)
 	registered := false
 	connection := ""
