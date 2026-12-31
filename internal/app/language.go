@@ -19,6 +19,7 @@ var languageOptions = []struct {
 	{"zh-Hans", "简体中文"},
 	{"zh-Hant", "繁體中文"},
 	{"en", "English"},
+	{"es", "Español"},
 	{"it", "Italiano"},
 	{"ja", "日本語"},
 }
@@ -99,37 +100,60 @@ func (a *app) reloadLocalizedPages() {
 	}
 }
 
+// spanishMonths are the abbreviated month names used in short Spanish dates.
+var spanishMonths = [...]string{"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"}
+
 func shortDate(day time.Time, year bool) string {
-	if l10n.Language() == l10n.LangIT {
+	if l10n.Language() == l10n.LangES {
 		if year {
-			return fmt.Sprintf("%d/%d/%d", day.Day(), day.Month(), day.Year())
+			return fmt.Sprintf("%d %s %d", day.Day(), spanishMonths[day.Month()-1], day.Year())
 		}
-		return fmt.Sprintf("%d/%d", day.Day(), day.Month())
+		return fmt.Sprintf("%d %s", day.Day(), spanishMonths[day.Month()-1])
 	}
-	if l10n.English() {
+	return day.Format(shortDateLayout(year))
+}
+
+func shortDateLayout(year bool) string {
+	switch l10n.Language() {
+	case l10n.LangIT:
 		if year {
-			return day.Format("Jan 2, 2006")
+			return "2/1/2006"
 		}
-		return day.Format("Jan 2")
+		return "2/1"
+	case l10n.LangEN:
+		if year {
+			return "Jan 2, 2006"
+		}
+		return "Jan 2"
 	}
 	if year {
-		return fmt.Sprintf("%d年%d月%d日", day.Year(), day.Month(), day.Day())
+		return "2006年1月2日"
 	}
-	return fmt.Sprintf("%d月%d日", day.Month(), day.Day())
+	return "1月2日"
+}
+
+func shortMonth(day time.Time) string {
+	if l10n.Language() == l10n.LangES {
+		return spanishMonths[day.Month()-1]
+	}
+	if l10n.Language() == l10n.LangIT {
+		return [...]string{"gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"}[day.Month()-1]
+	}
+	if l10n.English() {
+		return day.Format("Jan")
+	}
+	return fmt.Sprintf("%d月", day.Month())
 }
 
 func dailyMonth(day time.Time) string {
-	if l10n.Language() == l10n.LangIT {
-		return fmt.Sprintf("%s · %s", [...]string{"gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"}[day.Month()-1], weekday(day))
-	}
 	if l10n.English() {
 		return day.Format("Jan · Mon")
 	}
-	return fmt.Sprintf("%d月 · %s", day.Month(), weekday(day))
+	return shortMonth(day) + " · " + weekday(day)
 }
 
 func dailyDate(day time.Time) string {
-	if l10n.Language() == l10n.LangIT {
+	if l10n.Language() == l10n.LangES || l10n.Language() == l10n.LangIT {
 		return fmt.Sprintf("%s %d/%d", weekday(day), day.Day(), day.Month())
 	}
 	if l10n.English() {

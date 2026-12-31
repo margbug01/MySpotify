@@ -29,6 +29,7 @@ func TestRequestLanguage(t *testing.T) {
 	})}
 	for _, tc := range []struct{ locale, header, liked string }{
 		{"en", "en", "Liked Songs"},
+		{"es", "es", "Canciones que te gustan"},
 		{"zh-Hans", "zh-CN", likedName},
 		{"zh-Hant", "zh-TW", "已按讚的歌曲"},
 		{"zh-TW", "zh-TW", "已按讚的歌曲"},

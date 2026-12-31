@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
-import coil3.ImageLoader
+import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -53,7 +53,7 @@ fun rememberArtworkColors(url: String): ArtworkColors {
     var colors by remember(url) {
         mutableStateOf(paletteCache.get(url) ?: ArtworkColors.FallbackDark)
     }
-    LaunchedEffect(url) {
+    LaunchedEffect(url, Pages.network) {
         if (url.isEmpty()) {
             colors = ArtworkColors.FallbackDark
             return@LaunchedEffect
@@ -64,7 +64,7 @@ fun rememberArtworkColors(url: String): ArtworkColors {
         }
         val extracted = withContext(Dispatchers.IO) {
             try {
-                val loader = ImageLoader(context)
+                val loader = context.imageLoader
                 val req = ImageRequest.Builder(context)
                     .data(url)
                     .size(160)
@@ -72,11 +72,11 @@ fun rememberArtworkColors(url: String): ArtworkColors {
                     .build()
                 val result = loader.execute(req)
                 val bmp = (result as? SuccessResult)?.image?.toBitmap()
-                if (bmp != null) extractArtworkColors(bmp) else ArtworkColors.FallbackDark
+                bmp?.let { extractArtworkColors(it) }
             } catch (_: Exception) {
-                ArtworkColors.FallbackDark
+                null
             }
-        }
+        } ?: return@LaunchedEffect
         paletteCache.put(url, extracted)
         colors = extracted
     }

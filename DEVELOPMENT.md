@@ -22,7 +22,7 @@ MySpotify 的实现细节、构建、发版和调试。普通使用看 [README](
 
 ## 界面语言
 
-文案在 `internal/l10n/zh-Hans.json`、`zh-Hant.json`、`en.json`、`it.json` 和 `ja.json`，通过 MyGo 的 `i18n.Catalog` 读取；应用自己写的文案用 `l10n.T`，带数量的消息用 `l10n.Count` 的 ICU 单复数。歌曲名、用户歌单名等内容不要送进翻译。语言选择保存在设置中，交给 `mygo.App.SetLocale` 应用；`MYGO_LOCALE=en` 可临时预览英文，不改保存的语言。
+文案在 `internal/l10n/zh-Hans.json`、`zh-Hant.json`、`en.json`、`es.json`、`it.json` 和 `ja.json`，通过 MyGo 的 `i18n.Catalog` 读取；应用自己写的文案用 `l10n.T`，带数量的消息用 `l10n.Count` 的 ICU 单复数。歌曲名、用户歌单名等内容不要送进翻译。语言选择保存在设置中，交给 `mygo.App.SetLocale` 应用；`MYGO_LOCALE=en` 可临时预览英文，不改保存的语言。
 
 新增或修改文案时同步所有目录并保留格式参数；加新语言时还要加进设置里的语言选项、`settings.go` 的校验和 `mygo.json` 的 `CFBundleLocalizations`。`go test ./internal/l10n` 检查参数、数量格式，并对照 `zh-Hans.json` 校验 `zh-Hant.json` 的用语与标点（术语黑名单在 `internal/l10n/testdata/zh_hant_blacklist.json`）；`go test ./internal/app -run TestLanguageSelection -count=5` 验证语言选择；`NM_FRAMES=<目录> go test ./internal/app -run TestEnglishFrames` 保存普通与最窄窗口的实际渲染。
 
@@ -33,18 +33,21 @@ MySpotify 的实现细节、构建、发版和调试。普通使用看 [README](
 ```
 go test ./...
 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o outputs/MySpotify.exe .
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o outputs/myspotify-cli.exe ./cmd/myspotify-cli
 ```
 
-macOS 的 app 和 dmg 用 MyGo 自带的打包命令（在 Mac 上跑，产物在 `build.noindex/darwin-arm64/`，加 `-skip-dmg` 只出 app）：
+在仓库根目录运行打包脚本。脚本按目标平台编译 `myspotify-cli`，再把参数传给 `go tool mygo build`，让 CLI 随播放器打包和更新。Windows 和 Linux 把 CLI 放在主程序旁，macOS 放在 `.app/Contents/Resources/`。
+
+Windows 包可用 Git Bash 构建。Linux 包请在 Linux 或 Mac 上构建，以保留可执行权限。macOS 的 app 和 dmg 在 Mac 上构建（例如 `build.noindex/darwin-arm64/`，加 `-skip-dmg` 只出 app）。
 
 ```
-go tool mygo build
+sh scripts/build.sh
 ```
 
 图标都由 `tools/icons.py` 画（Windows，要 Pillow，用 Edge 无头模式渲染 SVG）：`resources/icon.svg`/`icon.png` 是程序图标，`icon-small.svg` 是 16–24 像素用的简化版（两道纹、更粗），`icon.ico` 把两者按尺寸合在一起；`internal/app/tray.png` 是托盘和 Mac 菜单栏的模板图标（只有黑色和透明，Windows 深色任务栏上自动画成白色，macOS 自己染色）；`AppIcon.icon` 是 Mac Dock 用的 Icon Composer 文档（浅色/深色两种底，`mygo.json` 的 `macos.icon`，要在装了 Xcode 26 的 Mac 上 `mygo build` 才会编进去，否则退回 `icon.png` 生成的 `.icns`）。改了图标或版本号，先跑 `python tools/icons.py`，再重新生成图标、版本信息和 manifest 所在的 `rsrc_windows_amd64.syso`（版本号同时改 `mygo.json`）：
 
 ```
-go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.54 --file-version 0.4.54 --original-filename MySpotify.exe --arch amd64 --out rsrc
+go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.55 --file-version 0.4.55 --original-filename MySpotify.exe --arch amd64 --out rsrc
 ```
 
 ### 发版
@@ -58,13 +61,19 @@ macOS arm64 / amd64、Windows amd64 和 Linux amd64 在 Mac 上一次打出来�
 
    ```sh
    MYGO_UPDATER_PRIVATE_KEY="$(cat "$HOME/Library/Application Support/mygo/update-keys/MySpotify/mygo-update.key")" \
-     go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
+     sh scripts/build.sh -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
    ```
 
 5. 在 GitHub 上建 `v<版本>` 的 Release，先存成草稿，把附件都传上去，确认后再发布并设为 Latest。应用读的是最新 Release 里的清单，草稿对它不可见，不会出现清单已经能读到、压缩包还没传完的情况。
    - `build.noindex/darwin-arm64/`：dmg（改名为 `MySpotify-<版本>-macos-arm64.dmg`）、`vinyl-<版本>-darwin-arm64.tar.gz`、`*.delta`、`update-darwin-arm64.json`
    - `build.noindex/darwin-amd64/`：dmg（改名为 `MySpotify-<版本>-macos-amd64.dmg`）、`vinyl-<版本>-darwin-amd64.tar.gz`、`*.delta`（有旧版时）、`update-darwin-amd64.json`
    - `build.noindex/windows-amd64/`：把这个文件夹里的程序文件和一份 `README.txt` 放进 `MySpotify-<版本>-windows-amd64/` 打成同名 zip；再加上 `vinyl-<版本>-windows-amd64.tar.gz`、`*.delta`、`update-windows-amd64.json`
+
+安卓包另外打，要 JDK、Android SDK（带 NDK）和 `gomobile`。`android/keystore.properties` 指向签名密钥，和密钥一样不进仓库；密钥丢了，已经装上的安卓版就不能覆盖升级。版本号跟着 `mygo.json` 走。打好后改名为 `MySpotify-<版本>-android-arm64.apk` 一起传：
+
+```sh
+ANDROID_HOME=<SDK 目录> sh android/build.sh release
+```
 
 Linux 附件包括 `.deb`、`.tar.gz`、`update-linux-amd64.json` 及 `install-linux-webview.sh`；安装脚本也随程序资源附带。依赖组件需普通桌面用户单独安装，不在安装 deb 时自动下载。
 

@@ -525,3 +525,26 @@ func TestAVFailureOfTheItemIsAFault(t *testing.T) {
 		t.Fatalf("paused by the listener: said to have stopped %d times", n)
 	}
 }
+
+// Only the time a song is heard counts in the listening history: not that before it starts,
+// nor while it waits for more of the song.
+func TestAVSoundChanges(t *testing.T) {
+	now := time.Now()
+	told := 0
+	o := &avOut{playing: true, rate: 1, volume: 1, fadeLevel: 1, dur: time.Minute, playAt: now}
+	o.onSound(func() { told++ })
+	for i, tcs := range []uintptr{avTimeControlWaiting, avTimeControlPlaying, avTimeControlPlaying, avTimeControlWaiting} {
+		acts := o.observeLocked(now.Add(time.Duration(i)*time.Second), avCMTimeFromDuration(time.Duration(i)*time.Second), true, 0, false, tcs, 0)
+		if acts.soundFn != nil {
+			acts.soundFn()
+		}
+		if o.sounding() != (tcs == avTimeControlPlaying) {
+			t.Errorf("poll %d: sounding %v", i, o.sounding())
+		}
+	}
+	changes := o.takeSound()
+	if told != 1 || len(changes) != 2 || !changes[0].running || !changes[0].at.Equal(now.Add(time.Second)) ||
+		changes[1].running || !changes[1].at.Equal(now.Add(3*time.Second)) {
+		t.Fatalf("told %d times of %+v", told, changes)
+	}
+}

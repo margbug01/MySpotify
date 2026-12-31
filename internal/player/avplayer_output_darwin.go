@@ -108,7 +108,9 @@ type avOut struct {
 	wait    time.Duration
 	onEnd   func()
 	onNear  func()
-	wentTo  string // cached final redirect URL for podcast file ranges
+	onHeard func()        // hears that changes has some
+	changes []soundChange // when it began and ceased to be heard
+	wentTo  string        // cached final redirect URL for podcast file ranges
 
 	// ctx is what the track asks of Spotify's licence service with, cancelled
 	// with done as the track closes.
@@ -216,7 +218,51 @@ func (o *avOut) effectiveVolumeLocked() float32 {
 type avOutActions struct {
 	endFn   func()
 	nearFn  func()
+	soundFn func()
 	stopped bool // AVPlayer has paused itself short of the end
+}
+
+// noteSoundLocked keeps that the song began or ceased to be heard at at,
+// and returns whom to tell once o.mu is released, or nil.
+func (o *avOut) noteSoundLocked(at time.Time, faded bool) func() {
+	if o.onHeard == nil {
+		return nil
+	}
+	o.changes = append(o.changes, soundChange{at, o.running && o.playing, faded})
+	if len(o.changes) > 1 {
+		return nil // told already
+	}
+	return o.onHeard
+}
+
+func (o *avOut) onSound(fn func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.onHeard = fn
+}
+
+func (o *avOut) takeSound() []soundChange {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	changes := o.changes
+	o.changes = nil
+	return changes
+}
+
+func (o *avOut) sounding() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.running && o.playing
+}
+
+func (o *avOut) faded() {
+	o.mu.Lock()
+	o.running, o.playing = false, false
+	fn := o.noteSoundLocked(time.Now(), true)
+	o.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // observeLocked folds one tick of AVPlayer state into o and returns callbacks
@@ -253,6 +299,7 @@ func (o *avOut) observeLocked(now time.Time, cur avCMTime, curOK bool, itemDur t
 		o.heard = pDur
 	}
 
+	wasRunning := o.running
 	o.running = tcs == avTimeControlPlaying
 
 	// Lead fade-in starts once AVPlayer actually begins playing.
@@ -309,6 +356,10 @@ func (o *avOut) observeLocked(now time.Time, cur avCMTime, curOK bool, itemDur t
 		o.idleTicks = 0
 	}
 
+	if o.running != wasRunning {
+		acts.soundFn = o.noteSoundLocked(now, false)
+	}
+
 	if avNearDue(fadeSecs, o.dur, pos, o.playing && !o.ended, o.file, o.nearSent || o.fadingAway) {
 		o.nearSent = true
 		acts.nearFn = o.onNear
@@ -349,6 +400,10 @@ func (o *avOut) pollOnce(now time.Time) {
 	}
 	endFn, nearFn := acts.endFn, acts.nearFn
 	o.mu.Unlock()
+
+	if acts.soundFn != nil {
+		acts.soundFn()
+	}
 
 	if fault != "" {
 		o.failPlayback(fault)

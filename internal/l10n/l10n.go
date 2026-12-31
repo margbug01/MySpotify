@@ -41,6 +41,7 @@ const (
 	LangZHCN = "zh-CN"
 	LangZHTW = "zh-TW"
 	LangEN   = "en"
+	LangES   = "es"
 	LangIT   = "it"
 	LangJA   = "ja"
 )
@@ -51,6 +52,8 @@ func Language() string {
 	switch i18n.Base(loc) {
 	case "en":
 		return LangEN
+	case "es":
+		return LangES
 	case "it":
 		return LangIT
 	case "ja":

@@ -12,6 +12,14 @@ import (
 // replace it. Albums and podcasts go through saveToLibrary.
 var followPlaylist = spotify.FollowPlaylist
 
+// libraryEvent names the change requested by a heart, save or follow button.
+func libraryEvent(adding bool, added, removed string) string {
+	if adding {
+		return added
+	}
+	return removed
+}
+
 // isSaved reports whether the listener keeps the album, playlist or
 // podcast id in their library, as the sidebar lists it.
 func (a *app) isSaved(id string) bool {
@@ -35,13 +43,23 @@ func (a *app) toggleSaved(pl *spotify.Playlist) {
 	} else {
 		a.saved = slices.DeleteFunc(slices.Clone(a.saved), func(p spotify.Playlist) bool { return p.ID == uri })
 	}
+	playlist := strings.HasPrefix(uri, "spotify:playlist:")
+	var note actionNote
+	switch {
+	case playlist:
+		note = a.newAction(libraryEvent(save, "playlist_saved", "playlist_unsaved"), uri, kept.Name)
+	case strings.HasPrefix(uri, "spotify:album:"):
+		note = a.newAction(libraryEvent(save, "album_saved", "album_unsaved"), uri, kept.Name)
+	}
+	follow, send := followPlaylist, saveToLibrary
 	go func() {
 		var err error
-		if strings.HasPrefix(uri, "spotify:playlist:") {
-			err = followPlaylist(user, uri, save)
+		if playlist {
+			err = follow(user, uri, save)
 		} else {
-			err = saveToLibrary(uri, save)
+			err = send(uri, save)
 		}
+		note.record(err)
 		a.post(func() {
 			if err != nil {
 				if save {

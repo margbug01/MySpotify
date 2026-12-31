@@ -6,12 +6,15 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+
+	"vinyl/internal/history"
 )
 
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	// Language is empty to follow the system, or zh-Hans / zh-Hant / en / it / ja.
+	history.CLISettings
+	// Language is empty to follow the system, or zh-Hans / zh-Hant / en / es / it / ja.
 	Language string `json:"language,omitempty"`
 	// Notch shows the quick player around the notch: the listener turns
 	// it on.
@@ -148,7 +151,17 @@ func loadSettings() settings {
 	s := defaultSettings()
 	if path, err := settingsPath(); err == nil {
 		if b, err := os.ReadFile(path); err == nil {
-			json.Unmarshal(b, &s)
+			if json.Unmarshal(b, &s) != nil {
+				// An unrelated malformed setting mustn't hide a grant
+				// the CLI can still read, or sign-out wouldn't revoke it.
+				var access history.CLISettings
+				if json.Unmarshal(b, &access) != nil {
+					s.CLIAccount = ""
+				}
+			}
+		}
+		if s.CLIAccount != "" && history.CLIRevoked(filepath.Dir(path)) {
+			s.CLIAccount = ""
 		}
 		s.path = path
 	}

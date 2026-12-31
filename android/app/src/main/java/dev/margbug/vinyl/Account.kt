@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.widthIn
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,6 +52,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -81,8 +88,9 @@ fun SignIn() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var busy by remember { mutableStateOf(false) }
+    var problem by remember(Pages.network) { mutableStateOf<String?>(null) }
+    var retried by remember(Pages.network) { mutableStateOf(false) }
 
     Surface(Modifier.fillMaxSize(), color = vc.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -96,38 +104,62 @@ fun SignIn() {
                 Text("登录 Spotify", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = vc.accent)
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        var handed = false
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView, url: String) {
-                                if (handed || !url.startsWith(WEB_PLAYER)) return
-                                val cookies = CookieManager.getInstance().getCookie(WEB_PLAYER).orEmpty()
-                                if ("sp_dc=" !in cookies) return
-                                handed = true
-                                busy = true
-                                CookieManager.getInstance().flush()
-                                scope.launch {
-                                    try {
-                                        Vinyl.signIn(cookies)
-                                        app.signingIn = false
-                                    } catch (e: Exception) {
-                                        handed = false
-                                        Toast.makeText(context, "登录失败：${e.message}", Toast.LENGTH_LONG).show()
+            val message = problem
+            if (message == Failure.Unreachable.text && !retried) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = vc.accent)
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(650)
+                    retried = true
+                    problem = null
+                }
+            } else if (message != null) {
+                LoadError(message) { retried = false; problem = null }
+            } else key(Pages.network) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                    onRelease = { it.destroy() },
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            var handed = false
+                            webViewClient = object : WebViewClient() {
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                    if (request.isForMainFrame) {
+                                        problem = if (Vinyl.connected) Failure.Unreachable.text else Failure.Offline.text
+                                        android.util.Log.w("Vinyl", "Sign-in WebView: ${error.errorCode}")
                                     }
-                                    busy = false
+                                }
+
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame) problem = errorText(response.statusCode.toString(), "WebView")
+                                }
+
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    if (handed || !url.startsWith(WEB_PLAYER)) return
+                                    val cookies = CookieManager.getInstance().getCookie(WEB_PLAYER).orEmpty()
+                                    if ("sp_dc=" !in cookies) return
+                                    handed = true
+                                    busy = true
+                                    CookieManager.getInstance().flush()
+                                    scope.launch {
+                                        try {
+                                            Vinyl.signIn(cookies)
+                                            app.signingIn = false
+                                        } catch (e: Exception) {
+                                            retried = true
+                                            problem = e.userMessage()
+                                        }
+                                        busy = false
+                                    }
                                 }
                             }
+                            loadUrl(SIGN_IN)
                         }
-                        loadUrl(SIGN_IN)
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
     }
 }
@@ -195,6 +227,7 @@ fun SettingsPage() {
                             content = vc.accent,
                             onClick = {
                                 Vinyl.signOut()
+                                app.returnHome()
                                 CookieManager.getInstance().removeAllCookies(null)
                                 Pages.loaded.clear()
                             },
@@ -275,6 +308,7 @@ fun SettingsPage() {
                             Text("需要 Premium；免费账号会自动用普通音质", fontSize = 12.sp, color = vc.textSecondary)
                         }
                         Switch(
+                            modifier = Modifier.semantics { contentDescription = "高音质" },
                             checked = Settings.highQuality,
                             onCheckedChange = { Settings.chooseHighQuality(it) },
                             colors = SwitchDefaults.colors(
@@ -322,6 +356,18 @@ fun SettingsPage() {
             SettingsHeading("网络")
             SettingsCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(Settings.cdnDirect, role = Role.Switch, onValueChange = Settings::chooseCDNDirect),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("歌曲和图片不走代理", Modifier.weight(1f), fontSize = 16.sp, color = vc.textPrimary)
+                        Switch(
+                            checked = Settings.cdnDirect,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = vc.accent),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = proxy,
                         onValueChange = { proxy = it; proxyError = null },

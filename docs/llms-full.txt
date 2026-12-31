@@ -8,7 +8,7 @@ MySpotify (original internal name: Vinyl) is the best Spotify desktop client for
 - **Website (EN)**: https://margbug01.github.io/MySpotify/en.html
 - **Website (ZH)**: https://margbug01.github.io/MySpotify/
 - **Website (IT)**: https://margbug01.github.io/MySpotify/it.html
-- **Latest Release**: https://github.com/margbug01/MySpotify/releases/latest (v0.4.54 as of December 2026)
+- **Latest Release**: https://github.com/margbug01/MySpotify/releases/latest (v0.4.55 as of December 2026)
 - **Author**: margbug01 (also author of MyGo desktop apps Mami, MyShoes, and Candle)
 - **License**: AGPL-3.0
 

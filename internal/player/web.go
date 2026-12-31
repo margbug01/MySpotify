@@ -688,14 +688,16 @@ type webOut struct {
 	// and back, and the page asks for a range many times as it starts.
 	wentTo string
 
-	mu      sync.Mutex
-	pos     time.Duration // where it was at at
-	at      time.Time
-	rate    float64 // how fast it plays, its time moving rate seconds a second; 0 is 1
-	running bool    // the page plays it: its time moves
-	playing bool    // it was asked to play, and has not ended
-	asked   int     // how many times Vinyl asked the page to play or pause
-	onEnd   func()
+	mu        sync.Mutex
+	pos       time.Duration // where it was at at
+	at        time.Time
+	rate      float64 // how fast it plays, its time moving rate seconds a second; 0 is 1
+	running   bool    // the page plays it: its time moves
+	playing   bool    // it was asked to play, and has not ended
+	asked     int     // how many times Vinyl asked the page to play or pause
+	onEnd     func()
+	onRunning func() // asks the player thread to collect changes
+	changes   []soundChange
 	// onNear hears the page say the song nears its end.
 	onNear func()
 	// onLoudness hears how loud the page measured the song, in LUFS.
@@ -876,6 +878,28 @@ func (o *webOut) OnNear(fn func()) (off func()) {
 	}
 }
 
+func (o *webOut) onSound(fn func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.onRunning = fn
+}
+
+func (o *webOut) takeSound() []soundChange {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	changes := o.changes
+	o.changes = nil
+	return changes
+}
+
+func (o *webOut) sounding() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.running && o.playing
+}
+
+func (o *webOut) faded() { o.event("faded", 0, "", 0) }
+
 // FadeAway keeps the song playing until the next can fade in over it.
 func (o *webOut) FadeAway() {
 	o.w.send(fmt.Sprintf("vinyl.leave(%d)", o.gen))
@@ -938,6 +962,7 @@ func (o *webOut) answered(status int, wait time.Duration) {
 // event takes in what the page reports: an event of its audio at t.
 func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 	o.mu.Lock()
+	wasRunning := o.running
 	var end func()
 	var system string
 	switch kind {
@@ -946,6 +971,8 @@ func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 		o.running = true
 	case "pause", "waiting":
 		o.running = false
+	case "faded":
+		o.running, o.playing = false, false
 	case "system-pause", "system-play":
 		// Unless Vinyl has asked the page to play or pause since: that
 		// stands.
@@ -1021,7 +1048,19 @@ func (o *webOut) event(kind string, t time.Duration, msg string, seq int) {
 		o.pos, o.at, o.heard = t, time.Now(), t
 	}
 	fn := o.onSystem
+	// Snapshot each edge here. A stall and its recovery may both arrive
+	// before the player thread runs even the first callback.
+	var changed func()
+	if o.onRunning != nil && (wasRunning != o.running || kind == "faded") {
+		if len(o.changes) == 0 {
+			changed = o.onRunning
+		}
+		o.changes = append(o.changes, soundChange{time.Now(), o.running && o.playing, kind == "faded"})
+	}
 	o.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
 	if end != nil {
 		end()
 	}

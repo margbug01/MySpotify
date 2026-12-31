@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"vinyl/internal/history"
 	"vinyl/internal/player"
 	"vinyl/internal/qtweb"
 	"vinyl/internal/spotify"
@@ -48,6 +49,9 @@ type route struct {
 	category string // its page's URI
 	user     string // their username
 	section  string // a home section's key (sectionKey)
+
+	day        time.Time // local listening date encoded at UTC midnight, zero for the overview
+	unassigned bool      // this day belongs to the separate local history
 }
 
 // app is the state both windows show. Everything in it is read and changed
@@ -227,10 +231,33 @@ type app struct {
 	lyricsToast    string    // how far the lyrics over a video were moved, to show
 	undo           undoToast // a toast with an Undo button, to show
 
-	hear      hearing // the song playing, and how long it was heard, for the stats
-	playsFile string  // plays.jsonl, where the stats are kept; "" to keep none
-	statsSpan int     // the span the stats page shows, of statsSpans
-	statsOf   []stats // the stats of each span, nil till added up
+	pendingPlay      *playRequest // the choice awaiting local playback
+	plays            *historyLog
+	exporting        *history.Export
+	importing        *importJob
+	batches          []history.Batch
+	cliPath          string // installed alongside the player or inside the Mac app
+	cliRevokePending bool
+
+	hear            hearing   // the song playing, and how long it was heard, for the stats
+	fading          hearing   // the preceding song until its output falls silent
+	historyDir      string    // user data directory, "" to keep no history
+	statsGen        int       // only the latest stats read may update the page
+	statsDate       time.Time // date of the most recent request, including an in-flight read
+	statsIncomplete bool      // a local log or import could not be read
+	statsScope      int       // current account or unassigned local plays
+	unassignedStats []stats
+	statsSpan       int     // the span the stats page shows, of statsSpans
+	statsOf         []stats // the stats of each span, nil till added up
+
+	statsYear int // the year of the all-time calendar, zero for this year
+
+	// Keep the visible weeks when returning from a day's songs.
+	weekYear               int
+	weekX                  float32 // last position set by the layout, before scrolling
+	weekBrowsing           bool    // the listener has scrolled away from the latest week
+	weekScroll, halfScroll ui.ScrollState
+	weekPitch, halfPitch   float32
 
 	settings    settings
 	proxyText   string          // the proxy as typed in the settings, till it is set
@@ -460,6 +487,12 @@ func Run() error {
 		}
 		configureNativeAudio(a.pl)
 		a.pl.Changed = a.playbackChanged
+		a.pl.Cued = a.trackCued
+		a.pl.Finished = a.finishPlay
+		a.pl.SoundChanged = a.soundChanged
+		a.pl.Fading = a.beginFade
+		a.pl.FadeChanged = a.fadeChanged
+		a.pl.RepeatCycled = a.repeatCycled
 		a.serveScripts()
 		a.applyHotkeys()
 		a.played, a.playedFrom = loadPlayed()
@@ -513,7 +546,8 @@ func Run() error {
 		// scenes show what loads.
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && shotHook == nil {
 			a.homeFile = filepath.Join(dir, "home.json")
-			a.playsFile = filepath.Join(dir, "plays.jsonl")
+			a.historyDir = dir
+			a.cliPath = bundledCLI()
 			a.restoreHome()
 			a.redraw()
 		}
@@ -560,6 +594,11 @@ func Run() error {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		a.cancelExport()
+		a.cancelImports()
+		if a.cliRevokePending {
+			a.setCLIAccount("")
+		}
 		a.closeSignin()
 		a.stopConnect()
 		if a.mineTimer != nil {
@@ -568,11 +607,10 @@ func Run() error {
 		a.syncVolumeBeforeQuit()
 		a.settings.save()
 		a.saveSession()
-		// The song playing counts as far as it was heard.
-		if n, ok := a.hear.hear(time.Now(), nil, false); ok && a.playsFile != "" {
-			if err := writePlay(a.playsFile, n); err != nil {
-				log.Printf("plays: %v", err)
-			}
+		a.finishPlay()
+		if a.plays != nil {
+			a.plays.StopExports()
+			a.plays.local.Wait()
 		}
 		if a.pl != nil {
 			a.pl.CloseWeb()

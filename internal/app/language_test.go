@@ -80,12 +80,22 @@ func TestLanguageSelection(t *testing.T) {
 	if saved := readSaved(); saved.Language != "en" || saved.Volume != 0.37 {
 		t.Fatalf("saved language %q, volume %v", saved.Language, saved.Volume)
 	}
-	selectLanguage("Interface language", "")
-	if a.settings.Language != "" || len(tags) != 2 || tags[1] != "" {
+	selectLanguage("Interface language", "Español")
+	if a.settings.Language != "es" || len(tags) != 2 || tags[1] != "es" {
+		t.Fatalf("Spanish choice %q, applied %v", a.settings.Language, tags)
+	}
+	if saved := readSaved(); saved.Language != "es" || saved.Volume != 0.37 {
+		t.Fatalf("saved language %q, volume %v", saved.Language, saved.Volume)
+	}
+	selectLanguage("Idioma de la interfaz", "")
+	if a.settings.Language != "" || len(tags) != 3 || tags[2] != "" {
 		t.Fatalf("system choice %q, applied %v", a.settings.Language, tags)
 	}
+	if saved := readSaved(); saved.Language != "" {
+		t.Fatalf("saved system language %q, want empty", saved.Language)
+	}
 	selectLanguage("界面语言", "繁體中文")
-	if a.settings.Language != "zh-Hant" || len(tags) != 3 || tags[2] != "zh-Hant" {
+	if a.settings.Language != "zh-Hant" || len(tags) != 4 || tags[3] != "zh-Hant" {
 		t.Fatalf("traditional choice %q, applied %v", a.settings.Language, tags)
 	}
 	if saved := readSaved(); saved.Language != "zh-Hant" {
@@ -154,6 +164,28 @@ func TestEnglishFormatting(t *testing.T) {
 		if tc.got != tc.want {
 			t.Errorf("got %q, want %q", tc.got, tc.want)
 		}
+	}
+}
+
+// Spanish dates, compact counts and media actions use Spanish conventions.
+func TestSpanishFormatting(t *testing.T) {
+	testLanguage(t, "es")
+	day := time.Date(2026, time.November, 10, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ got, want string }{
+		{shortDate(day, false), "10 nov"}, {shortDate(day, true), "10 nov 2026"},
+		{dailyMonth(day), "nov · martes"}, {dailyDate(day), "martes 10/11"},
+		{mvAction("Reproducir", "Letra"), "Reproducir Letra"},
+		{dailyArtists([]spotify.Track{
+			{Artists: []spotify.Artist{{Name: "Bad Bunny"}}},
+			{Artists: []spotify.Artist{{Name: "Quevedo"}}},
+		}), "Bad Bunny, Quevedo y más · 2 canciones"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("got %q, want %q", tc.got, tc.want)
+		}
+	}
+	if got := plays(12000); got != "12\u00a0mil" {
+		t.Errorf("plays(12000) = %q, want Spanish compact number", got)
 	}
 }
 
@@ -265,7 +297,7 @@ func TestEnglishFrames(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	for _, lang := range []string{"en", "it", "zh-Hant", "ja"} {
+	for _, lang := range []string{"en", "es", "it", "zh-Hant", "ja"} {
 		t.Run(lang, func(t *testing.T) { languageFrames(t, dir, lang) })
 	}
 }

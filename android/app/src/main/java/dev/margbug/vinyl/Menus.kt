@@ -34,7 +34,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,17 +46,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.margbug.vinyl.mobile.Mobile
-import kotlinx.coroutines.launch
 
 // TrackMenu shows a preview card and grouped Apple-style action sheet when a
 // song or episode is long-pressed or opened via ⋯.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TrackMenu(t: Track) {
+fun TrackMenu(entry: TrackActions) {
+    val t = entry.track
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val toast = { s: String -> Toast.makeText(context, s, Toast.LENGTH_SHORT).show() }
     val signedIn = { what: () -> Unit ->
         if (Vinyl.profile == null) {
@@ -154,6 +153,16 @@ fun TrackMenu(t: Track) {
                         }
                     )
                 }
+                if (entry.playlist != null && !t.uid.isNullOrBlank()) {
+                    add(Triple(Icons.Rounded.RemoveCircleOutline, "从歌单移除") {
+                        app.menu = null
+                        Vinyl.runAction {
+                            io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
+                            Vinyl.playlistChanged(entry.playlist)
+                            toast("已从歌单移除")
+                        }
+                    })
+                }
                 add(
                     Triple(Icons.AutoMirrored.Rounded.PlaylistPlay, "下一首播放") {
                         signedIn {
@@ -178,13 +187,7 @@ fun TrackMenu(t: Track) {
                             signedIn {
                                 app.menu = null
                                 toast("电台准备中…")
-                                scope.launch {
-                                    try {
-                                        Vinyl.startRadio(t.uri, t.name)
-                                    } catch (e: Exception) {
-                                        toast("电台没能开始：${e.message}")
-                                    }
-                                }
+                                Vinyl.runAction { Vinyl.startRadio(t.uri, t.name) }
                             }
                         }
                     )
@@ -228,7 +231,7 @@ fun TrackMenu(t: Track) {
 }
 
 @Composable
-private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     val vc = LocalVinylColors.current
     Row(
         Modifier
@@ -255,8 +258,6 @@ private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
 fun AddToPlaylist(t: Track) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val key = Vinyl.libraryKey()
     val lib = remote(key) { Vinyl.library() }
 
@@ -277,29 +278,14 @@ fun AddToPlaylist(t: Track) {
                 color = vc.textPrimary,
                 modifier = Modifier.padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 8.dp),
             )
+            NewPlaylistButton()
             Loaded(key, lib) { l ->
                 val mine = l.made.distinctBy { it.uri }.filter { it.kind == "playlist" && (it.owner.isEmpty() || it.owner == Vinyl.profile?.userId) }
-                if (mine.isEmpty()) {
-                    Text(
-                        "你还没有自己建的歌单，可以先在 Spotify 里建一个。",
-                        color = vc.textSecondary,
-                        modifier = Modifier.padding(VinylDimens.ScreenHorizontal),
-                    )
-                    return@Loaded
-                }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(mine, key = { it.uri }) { p ->
                         ListRow(p.name, if (p.trackCount > 0) "${p.trackCount} 首" else "", p.cover) {
                             app.addTo = null
-                            scope.launch {
-                                try {
-                                    io { Mobile.addToPlaylist(p.uri, t.id) }
-                                    Pages.drop("tracks:${p.uri}")
-                                    Toast.makeText(context, "已添加到「${p.name}」", Toast.LENGTH_SHORT).show()
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "没能添加：${e.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                            Vinyl.runAction { Vinyl.addSong(p, t) }
                         }
                     }
                 }

@@ -19,7 +19,7 @@ Spotify, in a real desktop app: a native interface, lyrics that scroll, music vi
 </div>
 
 > [!NOTE]
-> From v0.4.17, the interface supports Simplified Chinese and English, from v0.4.23 Italian, and from v0.4.45 Traditional Chinese and Japanese. Choose System, 简体中文, 繁體中文, English, Italiano or 日本語 under Settings → Appearance → Language; the choice is saved and applies immediately. Song titles, artist names and lyrics keep their original content, except that Chinese lyrics and translations show in traditional characters when the interface is in Traditional Chinese.
+> From v0.4.17, the interface supports Simplified Chinese and English, from v0.4.23 Italian, from v0.4.45 Traditional Chinese and Japanese, and from v0.4.55 Spanish. Choose System, 简体中文, 繁體中文, English, Español, Italiano or 日本語 under Settings → Appearance → Language; the choice is saved and applies immediately. Song titles, artist names and lyrics keep their original content, except that Chinese lyrics and translations show in traditional characters when the interface is in Traditional Chinese.
 
 ## Why MySpotify is the best Spotify client
 
@@ -89,6 +89,12 @@ The Intel build has passed cross-compilation and package checks. Sign-in, music 
 
 Updating: from 0.4.0 on, click 更新并重启 (Update and restart) under 设置 › 关于 (Settings › About), or use the MySpotify menu's 检查更新… (Check for Updates). The app must be somewhere writable such as Applications; one opened from inside the dmg can't update itself. Coming from 0.3.0 takes one manual update: quit the old version and overwrite it in Applications with the new one. Settings and your sign-in aren't kept in the app, so nothing is lost.
 
+### Android (beta)
+
+Download `MySpotify-<version>-android-arm64.apk` from [Releases](https://github.com/margbug01/MySpotify/releases/latest) and open it on the phone or tablet; Android asks once to allow installing from that app. It needs Android 10 or later on an arm64 device.
+
+The interface is in Chinese only for now. The app can't update itself: install a newer APK over it, and your sign-in and settings stay.
+
 ### Linux (experimental)
 
 Experimental Linux `.deb` / `.tar.gz` builds are available. On amd64, Qt WebEngine is the default backend and shares one engine for sign-in and playback; existing-session migration, renewal after restart, and 75 seconds of actual music playback have passed under WSLg without launching Chrome. A separate Qt runtime and the Widevine component from official Chrome are required. Linux is not yet a stable supported platform. See the [installation steps, memory measurements and limitations](LINUX.md#qt-webengine-后端2026-11-10) (Chinese).
@@ -115,6 +121,39 @@ On both: click 登录 Spotify (Sign in) and sign in on the Spotify page that ope
 | Video: lyrics 0.5 s earlier / later | `[` / `]` |
 
 Under 设置 › 全局快捷键 (Settings › Global shortcuts) you can also give play/pause, next and previous a key combination each that works from any app.
+
+### Query listening history from the command line
+
+In **Settings › Account**, turn on **Allow CLI access to listening data** and select **Copy path**. The bundled `myspotify-cli` reads saved records even when the player is closed. It leaves your system `PATH` unchanged.
+
+In Windows PowerShell, replace the quoted path with the one you copied. This example returns plays on December 23.
+
+```powershell
+& "D:\Apps\MySpotify\myspotify-cli.exe" history --from 2026-12-23 --to 2026-12-24 --type play
+```
+
+On macOS or Linux, set `cli` to the copied path.
+
+```sh
+cli="/Applications/MySpotify.app/Contents/Resources/myspotify-cli"
+"$cli" history --artist "Jay Chou" --limit 10
+"$cli" history --type action --all
+"$cli" --help
+```
+
+| Option | What it selects |
+| --- | --- |
+| `--from`, `--to` | Start inclusive, end exclusive. Either bound can be omitted. Use local dates or timestamps with a time zone such as `2026-12-23T20:00:00+08:00` |
+| `--type` | `play`, `action`, or both if omitted |
+| `--artist`, `--track` | Case-insensitive partial names. Both filters must match the same song. A matching playlist edit is returned in full |
+| `--limit N` | The latest N matches. Defaults to 100 unless a time range is specified, in which case all matches are returned |
+| `--all` | All matches across all dates. Can be combined with type and name filters but excludes date and limit options |
+
+`history --all` returns the same JSONL as a full export without unassigned plays, oldest first. Date filters use the same times as the export. No matches produce empty output. Access and argument errors go to stderr with a nonzero exit code.
+
+Access is off by default. When enabled, local programs that can run the CLI can read the authorized account’s records, including its ID. Older records with no account ID are always excluded. Turning access off, signing out or switching accounts revokes access and keeps your data. The switch only controls this tool. It leaves file permissions on the original logs unchanged.
+
+If the settings file is read-only, the player saves a separate revocation marker. If it cannot write either file, the previous grant may still work. Restore write access and select **Retry** under **Settings › Account**, even if you have signed out.
 
 ### Read what plays with AppleScript (macOS)
 
@@ -233,6 +272,16 @@ Closing the window only sends it to the tray, and the music plays on. Click the 
 | Settings, playback position, local history, log | `%APPDATA%\Vinyl` | `~/Library/Application Support/Vinyl` |
 | Sign-in | `%LOCALAPPDATA%\Vinyl\WebView2` | `~/Library/WebKit/dev.margbug.vinyl` |
 | Cookies for renewing the session (encrypted) | `%LOCALAPPDATA%\Vinyl\account-cookies` | `~/Library/Application Support/Vinyl/account-cookies` |
+
+Each song you hear for 30 seconds (or half of a song under a minute) is saved in `history/v1/plays.jsonl`. Repeats count separately. Pauses, buffering and seeking keep the same play. `history/v1/actions.jsonl` records successful changes to repeat-one, likes, saves, follows and playlists, including undo. Both logs stay on this computer after sign-out and omit search terms. Listening stats show the current account. Older logs are read in place, with a separate view for plays without an account. Clearing listening stats under **Settings › Cache** deletes old and new local plays for all accounts, including unassigned plays. It keeps actions and leaves your Spotify library intact.
+
+Under **Settings › Account**, select **Export** next to **Export listening data** to save all plays and activity recorded on this computer for the current account. If there are older plays without an account ID, you can opt in to including them. They may belong to someone else. Consider the account ID and listening habits in the file before sharing it.
+
+On the new computer, sign in to the same account and choose **Import listening data › Import**. Pick the MySpotify JSONL file or a Spotify ZIP or streaming history JSON file. Check the destination account, dates, counts and exclusions before confirming. Some Spotify downloads have no account ID. Choose the account carefully. Importing restores local records only. It never repeats likes or playlist edits on Spotify.
+
+Each import lives under `history/v1/imports/`. Matching play and action IDs count once. Unique matches across sources appear together, with the originals in `myspotify.merged_plays`. Use **Manage** to show sources separately or undo a batch. Undo keeps local records and anything still in another batch. Clearing local plays keeps imports. Exports and authorized CLI queries include imported songs, even short plays that don’t count toward stats.
+
+Each JSONL line is a play (`type=play`) or an action (`type=action`). Plays store listening time in milliseconds (`ms_played`) and the UTC end time (`ts`) when known. The `myspotify` object carries `schema_version` (1), `record_source`, `play_id` and any `repeat_of` link. Its `date_basis` identifies the field used for sorting. Plays use `started_at` when available, then the original `legacy_at`, then `ts`. Actions sort by request time (`at`) and keep the version, source, `event_id` and any `play_id` or `undo_of` links at the top level. Missing details stay absent.
 
 The cookies are encrypted: with DPAPI tied to the current user on Windows, with a key in the login keychain on macOS, so copying the file alone won't open it. They're deleted when you sign out or the sign-in expires. The folders are called Vinyl after the project's original name, left alone in the rename so nobody got signed out.
 

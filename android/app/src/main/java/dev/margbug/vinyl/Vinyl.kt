@@ -1,13 +1,15 @@
 package dev.margbug.vinyl
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,6 +31,10 @@ object Vinyl : Host {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var app: Context
     private var started = false
+    private var network: Network? = null
+    private var appliedProxy: String? = null
+    val connected get() = network != null
+    private var lastError = ""
 
     var playback by mutableStateOf(Playback())
         private set
@@ -57,13 +63,22 @@ object Vinyl : Host {
         app = context.applicationContext
         Settings.init(app)
         Mobile.start(app.filesDir.path, app.cacheDir.path, this)
+        installArtwork(app)
+        Mobile.setCDNDirect(Settings.cdnDirect)
         Mobile.setHighQuality(Settings.highQuality)
         Mobile.setCache(Settings.cacheMb.toLong())
         // Spotify's requests go through the listener's proxy, else the one
         // the network has, as the web views' do, and follow it as it changes.
         val cm = app.getSystemService(ConnectivityManager::class.java)
+        network = cm.activeNetwork
         applyProxy()
+        app.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { applyProxy() }
+        }, IntentFilter(android.net.Proxy.PROXY_CHANGE_ACTION))
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { main.post { applyProxy() } }
+            override fun onLost(network: Network) { main.post { applyProxy() } }
+
             // The network's own proxy may be none where the system has a
             // global one: defaultProxy is the one that holds for the app.
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
@@ -75,10 +90,16 @@ object Vinyl : Host {
             // before, is tried again a while before it counts as signed out.
             for (wait in listOf(3_000L, 8_000L, 0L)) {
                 try {
-                    signedIn(io { Mobile.restore() })
+                    val restored = io { Mobile.restore() }
+                    if (restored.isNotEmpty()) {
+                        io { Mobile.restoreSession() }
+                        reread()
+                    }
+                    signedIn(restored)
                     break
                 } catch (e: Exception) {
-                    Log.w("Vinyl", "restore: ${e.message}")
+                    e.userMessage()
+                    if (failure(e.message.orEmpty()) == Failure.Limited) break
                     delay(wait)
                 }
             }
@@ -90,35 +111,50 @@ object Vinyl : Host {
     // network's. A proxy Go cannot read is said in Settings.
     fun applyProxy(): String? {
         val own = Settings.proxy
-        val p = app.getSystemService(ConnectivityManager::class.java).defaultProxy
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val p = cm.defaultProxy
         val proxy = own.ifEmpty { if (p == null || p.host.isNullOrEmpty() || p.port <= 0) "" else "${p.host}:${p.port}" }
         return try {
-            Mobile.setProxy(proxy)
+            val active = cm.activeNetwork
+            if (proxy != appliedProxy || active != network) {
+                Mobile.setProxy(proxy)
+                if (appliedProxy != null) Pages.networkChanged()
+                network = active
+                appliedProxy = proxy
+            }
             null
         } catch (e: Exception) {
-            e.message
+            e.userMessage()
         }
     }
 
-    private suspend fun signedIn(profileJson: String) {
+    private fun signedIn(profileJson: String) {
         profile = if (profileJson.isEmpty()) null else json.decodeFromString<Profile>(profileJson)
-        loadLiked()
+        val user = profile?.userId ?: return
+        scope.launch { loadLiked(user) }
     }
 
-    suspend fun signIn(cookies: String) = signedIn(io { Mobile.signIn(cookies) })
+    suspend fun signIn(cookies: String) = signedIn(readRemote { io { Mobile.signIn(cookies) } })
 
     fun signOut() {
         Mobile.signOut()
         profile = null
         liked = emptySet()
+        saved = emptySet()
+        playback = Playback()
+        queue = Queue()
+        lyrics = Lyrics()
+        changed()
     }
 
-    private suspend fun loadLiked() {
-        liked = try {
-            json.decodeFromString(ListSerializer(String.serializer()), io { Mobile.likedIDs() }).toSet()
+    private suspend fun loadLiked(user: String) {
+        val ids = try {
+            json.decodeFromString(ListSerializer(String.serializer()), readRemote { io { Mobile.likedIDs() } }).toSet()
         } catch (e: Exception) {
-            emptySet()
+            e.userMessage()
+            return
         }
+        if (user == profile?.userId) liked = ids
     }
 
     // like hearts t, or not, at once on the screen: Spotify's answer puts
@@ -132,6 +168,7 @@ object Vinyl : Host {
                 Pages.drop("tracks:spotify:collection:tracks")
             } catch (e: Exception) {
                 liked = if (on) liked - id else liked + id
+                Toast.makeText(app, e.userMessage(), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -188,6 +225,29 @@ object Vinyl : Host {
         io { Mobile.save(uri, on) }
         saved = if (on) saved + uri else saved - uri
         Pages.drop(libraryKey())
+    }
+
+    // A menu is dismissed as soon as the listener chooses an action. Its
+    // coroutine scope would be cancelled before the answer could be shown.
+    fun runAction(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: Exception) {
+                Toast.makeText(app, e.userMessage(), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun playlistChanged(uri: String) {
+        Pages.drop("tracks:$uri")
+        Pages.drop(libraryKey())
+    }
+
+    suspend fun addSong(list: Playlist, t: Track) {
+        io { Mobile.addToPlaylist(list.uri, t.id) }
+        playlistChanged(list.uri)
+        Toast.makeText(app, "已添加到「${list.name}」", Toast.LENGTH_SHORT).show()
     }
 
     fun libraryKey() = "library:${profile?.userId}"
@@ -258,11 +318,19 @@ object Vinyl : Host {
     fun reread() = took(json.decodeFromString<Playback>(Mobile.state()))
 
     private fun took(p: Playback) {
+        if (profile == null && !restoring) return
         val before = playback
-        playback = p
+        playback = when {
+            p.error.isEmpty() -> p
+            p.error == lastError -> p.copy(error = before.error)
+            else -> p.copy(error = errorText(p.error, "playback"))
+        }
+        lastError = p.error
         if (p.queueKey != before.queueKey || p.at != before.at) {
             scope.launch {
-                queue = json.decodeFromString(io { Mobile.queue() })
+                val updated = json.decodeFromString<Queue>(io { Mobile.queue() })
+                if (playback.queueKey != p.queueKey || playback.at != p.at) return@launch
+                queue = updated
                 changed()
             }
         }

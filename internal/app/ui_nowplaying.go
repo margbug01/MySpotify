@@ -776,6 +776,7 @@ func (a *app) renderQueueList(c *ui.Context, list *ui.ListState, lastAt *int, on
 			ui.Text(c, clock(tr.Length())).FontSize(12).FontFeatures("tnum").TextColor(durColor)
 		})
 		if row.Clicked() && tr.Playable() && !playing {
+			a.expectPlay(pl.Queue(), i, spotify.HomeItem{}, "queue", "track")
 			pl.Jump(i)
 		}
 	}).Grow(1).Gap(2)

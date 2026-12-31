@@ -11,7 +11,11 @@ type QueueRequest struct {
 	Tracks     []spotify.Track
 	Start      int
 	ContextURI string
+	Account    string // whose the queue is (PlayAccountQueue), never sent in a Connect body
 }
+
+// PrivateQueue reports whether the current queue is restricted to an account.
+func (p *Player) PrivateQueue() bool { return p.queueAccount != "" }
 
 // ConnectQueue shows tracks, the queue as Spotify lists it, around the song
 // playing; a list without that song in it changes nothing. What played
@@ -99,14 +103,22 @@ func (p *Player) setQueue(before, next []spotify.Track) {
 }
 
 // StartQueue plays tracks here from the one at start, as PlayQueue does, but
-// leaves a radio playing be: whoever starts something else ends it.
-func (p *Player) StartQueue(tracks []spotify.Track, start int) { p.playQueue(tracks, start) }
+// leaves a radio playing be: whoever starts something else ends it. account
+// is whose the queue is, "" for anyone's (PlayAccountQueue).
+func (p *Player) StartQueue(tracks []spotify.Track, start int, account string) {
+	p.queueAccount = account
+	p.playQueue(tracks, start)
+}
 
 // QueueUp puts tr after the song playing and those the listener queued
-// before it, where Spotify plays a song added to its queue.
-func (p *Player) QueueUp(tr spotify.Track) {
+// before it, where Spotify plays a song added to its queue. account is as
+// QueueTrack takes it.
+func (p *Player) QueueUp(tr spotify.Track, account string) {
 	if p.at < 0 || p.at >= len(p.order) {
 		return
+	}
+	if account != "" {
+		p.queueAccount = account
 	}
 	at := p.at + 1
 	for at < len(p.order) && p.queue[p.order[at]].Queued {
@@ -163,6 +175,9 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	_, remote := p.out.(*remoteOutput)
 	same := p.track != nil && p.track.Same(&track) && !remote
 	if same && (p.out != nil || p.loading) {
+		if p.advancing {
+			p.cued(track)
+		}
 		if position >= 0 {
 			p.Seek(position)
 		}
@@ -185,12 +200,13 @@ func (p *Player) ApplyConnect(track spotify.Track, position time.Duration, pause
 	if at := p.find(track); at >= 0 && !remote {
 		// A song of the queue here: it goes on from there, those before and
 		// after it still around it for Next and Prev.
-		p.loadSkipping(at, 0, !paused, max(0, position))
+		p.loadSkipping(at, 0, !paused, max(0, position), !same || p.advancing)
 		return
 	}
+	p.queueAccount = ""
 	p.queue = []spotify.Track{track}
 	p.order = []int{0}
-	p.loadSkipping(0, 0, !paused, max(0, position))
+	p.loadSkipping(0, 0, !paused, max(0, position), !same || p.advancing)
 }
 
 // find is where in the play order track is: from the one playing on, or else
@@ -208,6 +224,7 @@ func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, play
 	output, remote := p.out.(*remoteOutput)
 	if !remote || p.track == nil || p.track.URI() != track.URI() {
 		p.endRadioUnless(track)
+		p.queueAccount = ""
 		p.queue = []spotify.Track{track}
 		p.order = []int{0}
 		p.cue(0, false, 0)
@@ -219,7 +236,12 @@ func (p *Player) MirrorConnect(track spotify.Track, position time.Duration, play
 	p.sync()
 }
 
-func (p *Player) StopConnect() { p.playing = false; p.stop(); p.sync() }
+func (p *Player) StopConnect() {
+	p.playing = false
+	p.stop()
+	p.finishPlay()
+	p.sync()
+}
 
 func (p *Player) IsRemote() bool { _, ok := p.out.(*remoteOutput); return ok }
 

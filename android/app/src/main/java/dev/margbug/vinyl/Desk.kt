@@ -42,8 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
@@ -77,7 +78,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -142,15 +142,17 @@ fun Sidebar(modifier: Modifier = Modifier) {
             item {
                 NavRow(Icons.Rounded.Home, "为你推荐", atHome) { if (!atHome) app.open(Page.Home) else app.drawer = false }
             }
-            item {
+            if (daily.isNotEmpty()) item {
                 val page = Page.Tracks(daily)
-                NavRow(Icons.Rounded.CalendarToday, "每日推荐", daily.isNotEmpty() && current == page) {
-                    if (daily.isNotEmpty()) app.open(page) else if (Vinyl.profile == null) app.signingIn = true
-                }
+                NavRow(Icons.Rounded.CalendarToday, "每日推荐", current == page) { app.open(page) }
             }
             item { NavRow(Icons.Rounded.BarChart, "排行榜", current == Page.Charts) { app.open(Page.Charts) } }
             item { NavRow(Icons.Rounded.GridView, "浏览", current == Page.Browse) { app.open(Page.Browse) } }
             item { NavRow(Icons.Rounded.History, "最近播放", current == Page.Recent) { app.open(Page.Recent) } }
+            if (Vinyl.profile != null) {
+                item { NavRow(Icons.Rounded.LibraryMusic, "音乐库", app.tab == Tab.Library && current == null) { app.select(Tab.Library) } }
+                item { NewPlaylistButton() }
+            }
             if (lib != null) {
                 covers("我的歌单", lib.made.distinctBy { it.uri })
                 covers("我的收藏", lib.saved.distinctBy { it.uri })
@@ -181,7 +183,7 @@ fun Sidebar(modifier: Modifier = Modifier) {
 private fun SidebarSearch() {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
-    val state = rememberTextFieldState(app.query)
+    val state = app.search
     val shape = RoundedCornerShape(9.dp)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -344,9 +346,11 @@ fun DeskTopBar() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (LocalShell.current == Shell.Drawer) BarButton(Icons.Rounded.Menu, "侧边栏", vc.textPrimary) { app.drawer = true }
-        val back = app.current != null
+        val back = app.current != null || app.tab != Tab.Home
         BarButton(Icons.Rounded.ChevronLeft, "后退", if (back) vc.textPrimary else vc.textTertiary, enabled = back) { app.back() }
         BarButton(Icons.Rounded.ChevronRight, "前进", if (app.canGoForward) vc.textPrimary else vc.textTertiary, enabled = app.canGoForward) { app.goForward() }
+        Spacer(Modifier.weight(1f))
+        BarButton(Icons.Rounded.Settings, "设置", vc.textSecondary, size = 21.dp) { app.settings = true }
     }
 }
 
@@ -433,6 +437,7 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                         }
                     }
                 }
+                if (t == null) return@Row
                 Column(Modifier.weight(1.3f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BarButton(Icons.Rounded.Shuffle, "随机播放", if (p.shuffle) vc.accent else vc.textSecondary, size = 18.dp) {
@@ -454,7 +459,7 @@ fun SharedTransitionScope.DeskPlayerBar(animatedVisibilityScope: AnimatedVisibil
                 }
                 if (roomy) {
                     Row(Modifier.weight(0.6f), horizontalArrangement = Arrangement.End) {
-                        BarButton(Icons.Rounded.FormatQuote, "歌词", vc.textSecondary, size = 20.dp) { open(NowPlayingView.Lyrics) }
+                        BarButton(Icons.Rounded.FormatQuote, if (t.episode) "字幕" else "歌词", vc.textSecondary, size = 20.dp) { open(NowPlayingView.Lyrics) }
                         BarButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", vc.textSecondary, size = 20.dp) { open(NowPlayingView.Queue) }
                     }
                 }
@@ -471,7 +476,7 @@ private fun BarSeeker(p: Playback) {
     var width by remember { mutableFloatStateOf(1f) }
     val at = dragged ?: (p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(clock(seekPositionMs(at, p.durationMs)), Modifier.width(36.dp), fontSize = 10.5.sp, color = vc.textSecondary, textAlign = TextAlign.End)
+        Text(clock(seekPositionMs(at, p.durationMs)), maxLines = 1, fontSize = 10.5.sp, color = vc.textSecondary, textAlign = TextAlign.End)
         Box(
             Modifier
                 .weight(1f)
@@ -505,7 +510,7 @@ private fun BarSeeker(p: Playback) {
                 Box(Modifier.fillMaxWidth(at).height(line).clip(CircleShape).background(vc.accent))
             }
         }
-        Text(clock(p.durationMs), Modifier.width(36.dp), fontSize = 10.5.sp, color = vc.textSecondary)
+        Text(clock(p.durationMs), maxLines = 1, fontSize = 10.5.sp, color = vc.textSecondary)
     }
 }
 
@@ -651,8 +656,8 @@ private fun Shortcut(item: HomeItem, modifier: Modifier, onClick: () -> Unit) {
     ) {
         Cover(image, 60.dp, RoundedCornerShape(6.dp))
         Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp, color = vc.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        item.list?.let {
-            Icon(Icons.Rounded.GraphicEq, null, tint = vc.accent, modifier = Modifier.padding(end = 12.dp).size(18.dp).alpha(if (isOn(it.uri)) 1f else 0f))
+        if (item.list?.let { isOn(it.uri) } == true) {
+            Icon(Icons.Rounded.GraphicEq, "正在播放", tint = vc.accent, modifier = Modifier.padding(end = 12.dp).size(18.dp))
         }
     }
 }

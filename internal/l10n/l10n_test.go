@@ -14,7 +14,7 @@ import (
 
 // Catalogs must parse and keep every source message and formatting argument.
 func TestCatalogArguments(t *testing.T) {
-	for _, lang := range []string{"zh-Hant", "en", "it", "ja"} {
+	for _, lang := range []string{"zh-Hant", "en", "es", "it", "ja"} {
 		t.Run(lang, func(t *testing.T) { testCatalog(t, lang) })
 	}
 }
@@ -34,8 +34,15 @@ func readCatalog(t *testing.T, name string) map[string]string {
 
 func testCatalog(t *testing.T, lang string) {
 	source, english := readCatalog(t, "zh-Hans"), readCatalog(t, lang)
-	if len(source) != len(english) {
-		t.Fatalf("catalog lengths differ: %d / %d", len(source), len(english))
+	// mygo.* keys override MyGo's own controls and are not app messages.
+	appMessages := 0
+	for key := range english {
+		if !strings.HasPrefix(key, "mygo.") {
+			appMessages++
+		}
+	}
+	if len(source) != appMessages {
+		t.Fatalf("catalog lengths differ: %d / %d", len(source), appMessages)
 	}
 	printf := regexp.MustCompile(`%(?:\[[0-9]+\])?[-+ #0]*(?:[0-9]+)?(?:\.[0-9]+)?(?:\[[0-9]+\])?([a-zA-Z%])`)
 	verbs := func(s string) []string {
@@ -107,6 +114,33 @@ func TestCountForms(t *testing.T) {
 	if got := catalog.Format("zh-Hant", "publicPlaylistCount", map[string]any{"count": 3}); got != "3 個公開播放清單" {
 		t.Errorf("zh-Hant publicPlaylistCount(3) = %q", got)
 	}
+	if got := catalog.Format("es", "songCount", map[string]any{"count": 1}); got != "1 canción" {
+		t.Errorf("es songCount(1) = %q", got)
+	}
+	if got := catalog.Format("es", "songCount", map[string]any{"count": 2}); got != "2 canciones" {
+		t.Errorf("es songCount(2) = %q", got)
+	}
+	if got := catalog.Format("es", "publicPlaylistCount", map[string]any{"count": 3}); got != "3 listas públicas" {
+		t.Errorf("es publicPlaylistCount(3) = %q", got)
+	}
+}
+
+// Spanish translates MyGo's own controls too, and every override parses.
+func TestSpanishMyGoOverrides(t *testing.T) {
+	es := readCatalog(t, "es")
+	n := 0
+	for key, text := range es {
+		if !strings.HasPrefix(key, "mygo.") {
+			continue
+		}
+		n++
+		if _, err := i18n.ParseMessage(text); err != nil {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+	if n == 0 {
+		t.Error("es.json has no mygo.* overrides")
+	}
 }
 
 // Traditional Chinese locales report zh-TW and match the zh-Hant catalog while sharing Chinese formatting.
@@ -134,6 +168,10 @@ func TestLanguageAndChinese(t *testing.T) {
 		{"zh", "zh-CN", true, false},
 		{"en", "en", false, true},
 		{"en-US", "en", false, true},
+		{"es", "es", false, false},
+		{"es-ES", "es", false, false},
+		{"es-419", "es", false, false},
+		{"es-MX", "es", false, false},
 		{"it", "it", false, false},
 		{"ja", "ja", false, false},
 		{"ja-JP", "ja", false, false},
@@ -160,5 +198,9 @@ func TestLanguageAndChinese(t *testing.T) {
 	t.Setenv("MYGO_LOCALE", "zh-Hans-TW")
 	if got := T("我喜欢的音乐"); got != "我喜欢的音乐" {
 		t.Errorf("T(\"我喜欢的音乐\") for zh-Hans-TW = %q, want Simplified", got)
+	}
+	t.Setenv("MYGO_LOCALE", "es-ES")
+	if got := T("我喜欢的音乐"); got != "Canciones que te gustan" {
+		t.Errorf("T(\"我喜欢的音乐\") for es-ES = %q, want Spanish", got)
 	}
 }
