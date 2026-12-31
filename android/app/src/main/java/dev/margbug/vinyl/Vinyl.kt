@@ -87,6 +87,7 @@ object Vinyl : Host {
             override fun onConfigurationChanged(newConfig: Configuration) = languageChanged()
             override fun onLowMemory() {}
         })
+        startLog(app)
         Mobile.start(app.filesDir.path, app.cacheDir.path, this)
         ConnectVolume.start(app, main)
         installArtwork(app)
@@ -384,6 +385,12 @@ object Vinyl : Host {
     // reread reads where playback is now, on the main thread: Go answers at
     // once, the network aside.
     fun reread() = took(json.decodeFromString<Playback>(Mobile.state()))
+
+    fun setSleep(minutes: Int) {
+        if (!started) return
+        Mobile.setSleep(minutes.toLong())
+        reread()
+    }
 
     private fun took(p: Playback) {
         if (profile == null && !restoring) return

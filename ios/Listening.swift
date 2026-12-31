@@ -8,7 +8,7 @@ func excludeListeningFromBackup(_ home: URL) {
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
         try directory.setResourceValues(flags)
-    } catch { log("listening backup exclusion: \(error)") }
+    } catch { log("listening backup exclusion: \((error as NSError).code)") }
 }
 
 @MainActor func flushListeningInBackground() {

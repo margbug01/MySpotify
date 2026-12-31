@@ -270,4 +270,12 @@
     <string name="video_unavailable">MV 暂时无法播放</string>
     <string name="fullscreen">全屏</string>
     <string name="exit_fullscreen">退出全屏</string>
+    <string name="sleep_timer">睡眠定时器</string>
+    <string name="sleep_track">播完这首</string>
+    <string name="sleep_episode">播完这集</string>
+    <string name="sleep_cancel">取消定时</string>
+    <string name="open_spotify_link">打开 Spotify 链接</string>
+    <string name="invalid_spotify_link">无法打开这个 Spotify 链接</string>
+    <string name="export_log">导出日志</string>
+    <string name="export_failed">导出失败，请重试</string>
 </resources>

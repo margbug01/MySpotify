@@ -48,7 +48,7 @@ enum Route: Equatable {
     case listening(ListeningScreen)
     case shelf(Shelved)
     case item(Item)
-    case song(String), profile(String)
+    case song(String), profile(String), episode(String)
     case section(String, String)  // its URI and title
     case category(String, String)
     case releases(Item, ReleaseKind)
@@ -61,6 +61,7 @@ enum Route: Equatable {
     case .search: SearchPage(route, wide)
     case .item(let item): Album(item, wide)
     case .song(let id): SongPage(id, wide)
+    case .episode(let id): EpisodePage(id, wide)
     case .profile(let username): ProfilePage(username, wide)
     case .listening: ListeningPage(route, wide)
     default: ListPage(route, wide)
@@ -697,6 +698,7 @@ private final class Bars: UIView {
     private let bars = (0..<4).map { _ in CALayer() }
     init() {
         super.init(frame: .zero)
+        NotificationCenter.default.addObserver(self, selector: #selector(update), name: .accentChanged, object: nil)
         fix(self, 18, 14)
         for (i, bar) in bars.enumerated() {
             bar.anchorPoint = CGPoint(x: 0.5, y: 1)
@@ -708,7 +710,7 @@ private final class Bars: UIView {
     required init?(coder: NSCoder) { fatalError() }
     // A layer drops its animations when its view leaves the window.
     override func didMoveToWindow() { super.didMoveToWindow(); update() }
-    func update() {
+    @objc func update() {
         let moving = Vinyl.shared.isPlaying && !isHidden && !UIAccessibility.isReduceMotionEnabled
         for (i, bar) in bars.enumerated() {
             bar.backgroundColor = accent.resolvedColor(with: traitCollection).cgColor

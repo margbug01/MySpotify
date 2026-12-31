@@ -183,6 +183,7 @@ data class Profile(
 
 @Serializable
 data class Playback(
+    val sleepSeconds: Int = 0,
     val remote: Boolean = false,
     val device: String = "",
     val connecting: Boolean = false,

@@ -277,4 +277,12 @@
     <string name="video_unavailable">This video is currently unavailable</string>
     <string name="fullscreen">Full screen</string>
     <string name="exit_fullscreen">Exit full screen</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_track">End of track</string>
+    <string name="sleep_episode">End of episode</string>
+    <string name="sleep_cancel">Cancel timer</string>
+    <string name="open_spotify_link">Open Spotify link</string>
+    <string name="invalid_spotify_link">Couldn’t open this Spotify link.</string>
+    <string name="export_log">Export log</string>
+    <string name="export_failed">Export failed. Try again.</string>
 </resources>

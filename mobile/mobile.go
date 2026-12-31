@@ -83,6 +83,9 @@ func Start(dataDir, cache string, h Host) {
 		pl.Cued = func(spotify.Track, bool) { finishListen() }
 		pl.Finished = finishListen
 		pl.Changed = func() {
+			if remote() {
+				pl.StopAfterTrack = false
+			}
 			if phone.current != nil {
 				phone.controller.Report()
 			}
@@ -193,7 +196,7 @@ func Restore() (string, error) {
 	if json.Unmarshal(kept, &p) != nil || p.UserID == "" {
 		return "", err
 	}
-	log.Printf("restore: as who signed in last, the network failing: %v", err)
+	log.Printf("restore: using saved profile after network failure (%T)", err)
 	setMe(p.UserID)
 	return string(kept), nil
 }
@@ -246,6 +249,7 @@ func SignOut() {
 	setMe("")
 	spotify.SignOut()
 	loop.do(func() {
+		cancelSleep()
 		pl.Clear()
 		os.Remove(sessionFile())
 		sessionTrack = ""

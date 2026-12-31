@@ -34,18 +34,22 @@ type AndroidUpdate struct {
 	MinSDK      int    `json:"minSdk"`
 }
 
+func versionCode(version string) int64 {
+	var major, minor, patch int64
+	fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch)
+	return major*1_000_000 + minor*1_000 + patch
+}
+
 func parseUpdate(data []byte, current int64, sdk int) (*AndroidUpdate, error) {
 	var u AndroidUpdate
 	if json.Unmarshal(data, &u) != nil || !versionPattern.MatchString(u.Version) {
 		return nil, invalidUpdate
 	}
-	var major, minor, patch int64
-	fmt.Sscanf(u.Version, "%d.%d.%d", &major, &minor, &patch)
 	digest, err := hex.DecodeString(u.SHA256)
 	if err != nil || len(digest) != sha256.Size || u.Size <= 0 || u.Size > 1<<31 || u.MinSDK <= 0 {
 		return nil, invalidUpdate
 	}
-	if u.VersionCode != major*1_000_000+minor*1_000+patch || u.URL != u.apkURL() {
+	if u.VersionCode != versionCode(u.Version) || u.URL != u.apkURL() {
 		return nil, invalidUpdate
 	}
 	if u.VersionCode <= current || u.MinSDK > sdk {
@@ -94,6 +98,40 @@ func CheckAndroidUpdate(current int64, sdk int) (*AndroidUpdate, error) {
 		return nil, errors.New("network")
 	}
 	return parseUpdate(data, current, sdk)
+}
+
+// CheckIOSUpdate only offers a release page, never a download or installation.
+func CheckIOSUpdate(current string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := updateRequest(ctx, "https://api.github.com/repos/margbug01/MySpotify/releases/latest")
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	var release struct {
+		Tag               string `json:"tag_name"`
+		Body              string
+		Draft, Prerelease bool
+		Assets            []struct{ Name string }
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&release) != nil || release.Draft || release.Prerelease {
+		return ""
+	}
+	version := strings.TrimPrefix(release.Tag, "v")
+	if !versionPattern.MatchString(version) || !versionPattern.MatchString(current) || versionCode(version) <= versionCode(current) {
+		return ""
+	}
+	for _, asset := range release.Assets {
+		if strings.HasPrefix(asset.Name, "MySpotify-"+version+"-ios") && strings.HasSuffix(asset.Name, ".ipa") && !strings.ContainsAny(asset.Name, "/\\") {
+			result, _ := json.Marshal(map[string]string{"version": version, "notes": release.Body, "url": releases + "tag/" + release.Tag})
+			return string(result)
+		}
+	}
+	return ""
 }
 
 type UpdateProgress interface{ Progress(percent int) }

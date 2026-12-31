@@ -17,6 +17,8 @@ mkdir -p build
 if [ "$1" != project ]; then
 	gomobile bind -target "ios/arm64,iossimulator/$(go env GOHOSTARCH)" -iosversion 16.0 -trimpath -ldflags="-s -w" -o build/Mobile.xcframework ../mobile
 fi
+IOS_VERSION=$(plutil -extract version raw -o - ../mygo.json)
+export IOS_VERSION
 xcodegen -q
 case "$1" in
 sim) set -- -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ;;

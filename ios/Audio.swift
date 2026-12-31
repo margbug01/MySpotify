@@ -18,7 +18,7 @@ import UIKit
     private var told = "", toldAt = 0.0, toldPosition = 0.0
 
     func start() {
-        do { try session.setCategory(.playback, mode: .default) } catch { log("audio: no playback category: \(error.localizedDescription)") }
+        do { try session.setCategory(.playback, mode: .default) } catch { log("audio: no playback category: \((error as NSError).code)") }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(interruption), name: AVAudioSession.interruptionNotification, object: session)
         center.addObserver(self, selector: #selector(routeChange), name: AVAudioSession.routeChangeNotification, object: session)
@@ -61,7 +61,7 @@ import UIKit
             active = true
         } catch {
             active = false
-            log("audio: session not active: \(error.localizedDescription)")
+            log("audio: session not active: \((error as NSError).code)")
         }
     }
 
@@ -75,7 +75,7 @@ import UIKit
                 do {
                     try session.setActive(false, options: .notifyOthersOnDeactivation)
                     active = false
-                } catch { log("audio: cannot deactivate: \(error.localizedDescription)") }
+                } catch { log("audio: cannot deactivate: \((error as NSError).code)") }
             }
             if !told.isEmpty {
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

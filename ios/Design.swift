@@ -1,9 +1,6 @@
 // The pieces every screen is made of: colours, labels, covers, buttons, the mini player.
 import UIKit
 
-// Spotify's green, brighter on dark. What is drawn on it is black, as Spotify does.
-let accent = UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? 0x1ED760 : 0x1DB954) }
-let onAccent = UIColor.black
 /// The smaller text on a page of a cover's colours, which Artwork keeps deep enough for it.
 let deepDim = UIColor(white: 1, alpha: 0.78)
 
@@ -96,7 +93,7 @@ func icon(_ name: String, _ pt: CGFloat, _ color: UIColor, on: Bool = false) -> 
     return b
 }
 
-/// The green round play button: glass from iOS 26.
+/// The round play button: glass from iOS 26.
 func playButton(_ side: CGFloat) -> UIButton {
     var c = UIButton.Configuration.filled()
     if #available(iOS 26.0, *) { c = .prominentGlass() }

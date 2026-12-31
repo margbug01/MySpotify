@@ -270,4 +270,12 @@
     <string name="video_unavailable">このビデオは現在再生できません</string>
     <string name="fullscreen">全画面表示</string>
     <string name="exit_fullscreen">全画面表示を終了</string>
+    <string name="sleep_timer">スリープタイマー</string>
+    <string name="sleep_track">この曲が終わるまで</string>
+    <string name="sleep_episode">このエピソードが終わるまで</string>
+    <string name="sleep_cancel">タイマーを解除</string>
+    <string name="open_spotify_link">Spotify のリンクを開く</string>
+    <string name="invalid_spotify_link">この Spotify リンクを開けませんでした</string>
+    <string name="export_log">ログをエクスポート</string>
+    <string name="export_failed">書き出せませんでした。もう一度お試しください</string>
 </resources>

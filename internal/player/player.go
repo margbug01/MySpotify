@@ -92,8 +92,11 @@ type Player struct {
 	// RepeatCycled hears local choices only. Connect handles its own
 	// requests, which the other device may refuse.
 	RepeatCycled func(before, after RepeatMode)
+	// StopAfterTrack takes precedence over repeating and advancing the queue.
+	StopAfterTrack bool
 	// Cued reports a new play, including reusing the same output for
 	// another pass. Retries and seeks resume the current play instead.
+	Cued func(track spotify.Track, automatic bool)
 	// Finished reports that there is no next track to cue.
 	Finished     func()
 	SoundChanged func(at time.Time, sounding bool)
@@ -102,7 +105,6 @@ type Player struct {
 	Fading      func()
 	FadeChanged func(at time.Time, sounding, done bool)
 	leaving     soundOutput
-	Cued        func(track spotify.Track, automatic bool)
 	advancing   bool // inside the automatic transition and any synchronous Connect command
 
 	queue        []spotify.Track
@@ -408,6 +410,15 @@ func (p *Player) ended() {
 	// Played to its end, under Spotify Connect too: the next 429 waits
 	// 30 seconds again, not the 8 minutes the last ones came to.
 	p.throttles, p.flaky, p.outages = 0, 0, 0
+	// An output can end during the pause fade. A cue without an output
+	// can still advance, including to fetch the next radio page.
+	if p.StopAfterTrack || p.out != nil && !p.playing {
+		p.StopAfterTrack = false
+		p.finishPlay()
+		p.playing = false
+		p.sync()
+		return
+	}
 	p.advancing = true
 	defer func() { p.advancing = false }()
 	if p.control("advance", nil) {
@@ -1313,7 +1324,7 @@ func (p *Player) SetCrossfade(secs float64) {
 // one that overlaps: a song after a song, each from another album, with the
 // next already found. Otherwise the one ends as it would.
 func (p *Player) nearEnd() {
-	if p.crossfade <= 0 || !p.playing || p.loading || p.showsVideo || p.repeat == RepeatOne || p.track == nil || p.track.Episode || p.feed != nil {
+	if p.StopAfterTrack || p.crossfade <= 0 || !p.playing || p.loading || p.showsVideo || p.repeat == RepeatOne || p.track == nil || p.track.Episode || p.feed != nil {
 		return
 	}
 	at := p.at + 1

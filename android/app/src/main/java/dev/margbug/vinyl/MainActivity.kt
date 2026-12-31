@@ -1,6 +1,13 @@
 package dev.margbug.vinyl
 
 import android.Manifest
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -35,6 +42,7 @@ open class MainActivity : ComponentActivity() {
         ThemePrefs.init(this)
         Vinyl.start(this)
         Updates.start(applicationContext)
+        if (savedInstanceState == null) openLink(intent)
         setContent {
             val playing = Vinyl.playback.playing && !Vinyl.playback.remote
             LaunchedEffect(playing, appVisible) {
@@ -77,6 +85,38 @@ open class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("nowPlaying", state.nowPlaying)
         super.onSaveInstanceState(outState)
+    }
+
+    private var opening: Job? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openLink(intent)
+    }
+
+    private fun openLink(intent: Intent) {
+        val text = intent.sharedText() ?: return
+        opening?.cancel()
+        opening = lifecycleScope.launch {
+            val page = try {
+                resolvePage(text)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, e.userMessage(), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (page == null) {
+                if (intent.action == Intent.ACTION_VIEW) return@launch
+                Toast.makeText(this@MainActivity, Settings.resources.getString(R.string.invalid_spotify_link), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            snapshotFlow { Vinyl.restoring }.first { !it }
+            state.addTo = null
+            state.edit = null
+            state.devicesOpen = false
+            state.signingIn = false
+            state.open(page)
+        }
     }
 
     override fun onResume() {

@@ -234,6 +234,7 @@ struct Playback: Codable {
     @Or var showsVideo = false
     @Or var videoFailed = false
     @Or var videoLeadMs = 0
+    @Or var sleepSeconds = 0
     @Or var remote = false
     @Or var device = ""
     @Or var connecting = false

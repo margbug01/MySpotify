@@ -277,4 +277,12 @@
     <string name="video_unavailable">Questo video al momento non è disponibile</string>
     <string name="fullscreen">Schermo intero</string>
     <string name="exit_fullscreen">Esci da schermo intero</string>
+    <string name="sleep_timer">Timer di spegnimento</string>
+    <string name="sleep_track">Alla fine del brano</string>
+    <string name="sleep_episode">Alla fine dell’episodio</string>
+    <string name="sleep_cancel">Annulla timer</string>
+    <string name="open_spotify_link">Apri link di Spotify</string>
+    <string name="invalid_spotify_link">Impossibile aprire questo link di Spotify.</string>
+    <string name="export_log">Esporta registro</string>
+    <string name="export_failed">Esportazione non riuscita. Riprova.</string>
 </resources>

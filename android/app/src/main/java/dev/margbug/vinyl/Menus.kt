@@ -248,7 +248,7 @@ fun TrackMenu(entry: TrackActions) {
 // it from Android 12 on, so it can be clear; before that it is all but opaque.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GlassSheet(onDismiss: () -> Unit, whole: Boolean = false, content: @Composable () -> Unit) {
+internal fun GlassSheet(onDismiss: () -> Unit, whole: Boolean = false, content: @Composable () -> Unit) {
     val vc = LocalVinylColors.current
     val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     val fill = if (vc.dark) Color(0xFF1C1C20) else Color(0xFFF6F6F9)
