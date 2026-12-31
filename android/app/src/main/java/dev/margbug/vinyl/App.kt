@@ -79,6 +79,7 @@ enum class Tab(val label: Int, val icon: ImageVector) {
 sealed interface Page {
     data class Tracks(val uri: String) : Page
     data class Artist(val uri: String) : Page
+    data class Discography(val uri: String, val name: String, val kind: ReleaseKind) : Page
     data class LibraryCategory(val kind: LibraryKind) : Page
     data class Category(val uri: String, val name: String = "", val locale: java.util.Locale = Settings.locale) : Page
     data class Section(val uri: String, val facet: String) : Page
@@ -130,7 +131,9 @@ class AppState {
     private val forward = mutableStateListOf<Page>()
     val canGoForward get() = forward.isNotEmpty()
 
+    internal val moves = PlaylistMoves()
     // One search survives crossing the phone/tablet breakpoint.
+    internal val history = SearchHistory()
     val search = TextFieldState()
     var query by mutableStateOf("")
     var drawer by mutableStateOf(false)
@@ -154,6 +157,10 @@ class AppState {
     }
 
     fun returnHome() {
+        search.edit { replace(0, length, "") }
+        query = ""
+        history.clear()
+        moves.removed = null
         stacks.values.forEach { it.clear() }
         select(Tab.Home)
     }
@@ -338,6 +345,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                                 Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
                                 is Page.Artist -> ArtistPage(top.uri)
+                                is Page.Discography -> DiscographyPage(top)
                                 is Page.LibraryCategory -> LibraryCategoryPage(top.kind)
                                 is Page.Category -> CategoryDetailPage(top.uri, if (top.locale == Settings.locale) top.name else "")
                                 is Page.Section -> HomeSectionPage(top.uri, top.facet)

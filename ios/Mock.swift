@@ -18,9 +18,28 @@ import UIKit
     static func start() {
         guard args.bool(forKey: "mock") else { return }
         let vinyl = Vinyl.shared
+        if let screen = args.string(forKey: "screen"), ["lists", "searches", "releases"].contains(screen) {
+            let names = ["晚风", "Daylight", "Paper Moon", "夏日列车", "Waves", "山海", "Midnight Blue", "回声"]
+            let songs = (0..<3000).map { i in
+                Track(id: "mock-\(i)", name: names[i % names.count] + " \(i + 1)", artists: [Artist(name: "June")],
+                      album: AlbumRef(name: "Echo"), duration: 145000 + i % 17 * 8000, uid: "u\(i)")
+            }
+            let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", trackCount: songs.count, owner: "alex", tracks: songs)
+            let albums = (0..<32).map { i in
+                Playlist(uri: "spotify:album:mock-\(i)", name: names[i % names.count] + " \(i + 1)", note: String(2026 - i / 2))
+            }
+            SearchHistory.sample = ["June", "晚风", "Paper Moon", "Echo Club", "夏日列车"]
+            vinyl.mock("home:", HomeFeed())
+            vinyl.mock("categories", [Category]())
+            vinyl.mock("releases:" + singer + ":albums", Releases(items: albums))
+            vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(made: [mine]), liked: [])
+            vinyl.show(Playback(track: songs[12], durationMs: songs[12].duration))
+            return
+        }
         vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(), liked: [])
         Task {
             guard let p: Playlist = try? await ask({ MobileDetail(album, $0) }), let charts: [Playlist] = try? await ask(MobileCharts) else { return }
+            guard p.tracks.count >= 4 else { return }
             let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks.map { var t = $0; t.uid = "u" + t.id; return t })
             let saved = [Playlist(uri: p.uri, name: p.name, cover: p.cover, artists: p.artists)] + charts
             let artists = p.artists.map { ArtistCard(uri: $0.uri, name: $0.name) }
@@ -75,8 +94,9 @@ import UIKit
             }
             switch screen {
             case "library": root.wide ? go(.shelf(.albums)) : root.tabs.select(1)
-            case "search", "results":
+            case "search", "results", "searches":
                 if root.wide { go(.search) } else { root.tabs.select(2) }
+                if screen == "searches" { after(0.7) { (root.showing as? SearchPage)?.focusSearch() } }
                 if screen == "results" {
                     after(1.5) {
                         let nav = root.wide ? root.desk.children.first.flatMap { ($0 as? UISplitViewController)?.viewController(for: .secondary) as? UINavigationController } : root.tabs.pages[2]
@@ -84,7 +104,8 @@ import UIKit
                     }
                 }
             case "album": go(.item(Item(uri: album, name: "", cover: "")))
-            case "mine": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
+            case "mine", "lists": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
+            case "releases": go(.releases(Item(uri: singer, name: "张敬轩", cover: ""), .albums))
             case "artist": go(.item(Item(uri: "spotify:artist:4tZwfgrHOc3mvqYlEYSvVi", name: "", cover: "")))
             case "live": go(.item(Item(uri: concert, name: "", cover: "")))
             case "singer": go(.item(Item(uri: singer, name: "", cover: "")))

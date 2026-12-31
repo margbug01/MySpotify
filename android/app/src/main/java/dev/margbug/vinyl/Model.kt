@@ -138,7 +138,10 @@ data class Library(
 data class RecentPlays(val lists: List<Playlist> = emptyList(), val artists: List<ArtistCard> = emptyList())
 
 @Serializable
-data class Releases(@SerialName("Items") val items: List<Playlist> = emptyList())
+data class Releases(
+    @SerialName("Items") val items: List<Playlist> = emptyList(),
+    @SerialName("Total") val total: Int = 0,
+)
 
 @Serializable
 data class ArtistPage(

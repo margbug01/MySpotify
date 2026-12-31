@@ -243,4 +243,19 @@
     <string name="listening_minutes">%1$d min</string>
     <string name="listening_short">Meno di 1 min</string>
     <string name="listening_failed">Impossibile cancellarle. Riprova più tardi.</string>
+    <string name="list_filter">Cerca in questo elenco</string>
+    <string name="list_sort">Ordina</string>
+    <string name="list_original">Ordine originale</string>
+    <string name="list_title">Titolo</string>
+    <string name="list_artist">Artista</string>
+    <string name="list_album">Album</string>
+    <string name="list_duration">Durata</string>
+    <string name="list_desc">Ordine inverso</string>
+    <string name="list_move">Riordina</string>
+    <string name="list_undo">Annulla</string>
+    <string name="list_removed">Brano rimosso dalla playlist</string>
+    <string name="list_all">Mostra tutto</string>
+    <string name="search_recent">Ricerche recenti</string>
+    <string name="search_clear">Cancella le ricerche recenti</string>
+    <string name="search_forget">Elimina ricerca</string>
 </resources>

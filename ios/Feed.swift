@@ -50,6 +50,7 @@ enum Route: Equatable {
     case item(Item)
     case section(String, String)  // its URI and title
     case category(String, String)
+    case releases(Item, ReleaseKind)
 }
 
 @MainActor func page(_ route: Route, wide: Bool) -> Feed {
@@ -74,6 +75,7 @@ struct SongStyle {
     var deep = false
     /// The title is a disc's, not a shelf's.
     var disc = false
+    var sourceNumbers: [Int]?
 
     /// Who t is by, as its row says.
     func by(_ t: Track) -> String {
@@ -117,7 +119,8 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
     private var fixed: [Block] = [], body: [Block] = []
     private var blocks: [Block] { fixed + body }
     private(set) var loaded = false
-    private var asked = 0
+    private(set) var asked = 0
+    private var loading: Task<Void, Never>?
     private var marked = ""
     /// A phone's own page draws its title and has no bar; once scrolled, the space above turns solid.
     private let bar = UIView()
@@ -236,7 +239,9 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         asked += 1
         let mine = asked
         if !loaded { put([.view(Waiting())]) }
-        Task {
+        loading?.cancel()
+        loading = Task {
+            guard mine == asked else { return }
             do {
                 // Who is signed in decides what there is to see.
                 guard !Vinyl.shared.restoring else { return }
@@ -275,6 +280,12 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         }
     }
 
+    func clearResults() {
+        loading?.cancel()
+        asked += 1
+        put([])
+    }
+
     /// Adds a block at the foot of what is shown.
     func append(_ block: Block) { put(body + [block]) }
 
@@ -310,6 +321,10 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
                 section = columns(n, 16, 16, .absolute((width - CGFloat(n - 1) * 16) / CGFloat(n) / 1.6))
             } else { section = columns(max(2, Int((width + 12) / 190)), 12, 12, .absolute(100)) }
         case .songs(_, let tracks, let style):
+            if style.sourceNumbers != nil, tracks.count > 500 {
+                section = columns(1, 0, 0, .absolute(58))
+                break
+            }
             let heights = tracks.map(style.height)
             if Set(heights).count == 1 { section = columns(1, 0, 0, .absolute(heights[0])) } else {
                 // Songs with somebody else on them are taller than the rest.
@@ -360,7 +375,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         case .songs(_, let tracks, let style):
             let c: SongCell = cell("song")
             let t = tracks[at.item]
-            c.row.show(t, number: style.numbers ? at.item + 1 : nil, style, last: at.item == tracks.count - 1)
+            c.row.show(t, number: style.numbers ? (style.sourceNumbers?[style.first + at.item] ?? at.item + 1) : nil, style, last: at.item == tracks.count - 1)
             c.more = { [weak self] in TrackMenu.show(t, in: self?.playlist) }
             return c
         }
@@ -372,7 +387,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         if case .strip(_, _, let to) = blocks[at.section] { more = to }
         var disc = false
         if case .songs(_, _, let style) = blocks[at.section] { disc = style.disc }
-        head.show(blocks[at.section].title, wide: wide, disc: disc, tap: more.map { to in { [weak self] in self?.open(to) } })
+        head.show(blocks[at.section].title, wide: wide, disc: disc, all: more?.isReleases == true, tap: more.map { to in { [weak self] in self?.open(to) } })
         return head
     }
 
@@ -641,10 +656,11 @@ final class SongRow: UIView {
 /// A shelf's title; it leads to all of it where there is more.
 private final class HeadView: UICollectionReusableView {
     private let title = label("", 22, .bold, lines: 0), chevron = symbol("chevron.right", 14, .secondaryLabel, .bold)
+    private let allLabel = label(String(localized: "显示全部"), 14, .semibold, .secondaryLabel)
     private var press: Press!, above: NSLayoutConstraint!, below: NSLayoutConstraint!
     override init(frame: CGRect) {
         super.init(frame: frame)
-        press = Press(stack(.horizontal, 6, [title, chevron, UIView()], align: .center))
+        press = Press(stack(.horizontal, 6, [title, chevron, UIView(), allLabel], align: .center))
         press.depth = 0.98
         press.translatesAutoresizingMaskIntoConstraints = false
         addSubview(press)
@@ -654,7 +670,8 @@ private final class HeadView: UICollectionReusableView {
         NSLayoutConstraint.activate([above, below, press.leadingAnchor.constraint(equalTo: leadingAnchor), press.trailingAnchor.constraint(equalTo: trailingAnchor)])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ text: String, wide: Bool, disc: Bool, tap: (() -> Void)?) {
+    func show(_ text: String, wide: Bool, disc: Bool, all: Bool, tap: (() -> Void)?) {
+        allLabel.isHidden = !all
         title.text = text
         title.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: disc ? 15 : 22, weight: disc ? .semibold : .bold))
         title.textColor = disc ? deepDim : .label
@@ -662,7 +679,7 @@ private final class HeadView: UICollectionReusableView {
         press.tap = tap
         press.isUserInteractionEnabled = tap != nil
         press.isAccessibilityElement = true
-        press.accessibilityLabel = text
+        press.accessibilityLabel = all ? text + " " + (allLabel.text ?? "") : text
         press.accessibilityTraits = tap == nil ? .header : .button
         above.constant = disc ? 6 : wide ? 12 : 4
         below.constant = disc ? -4 : wide ? -14 : -12

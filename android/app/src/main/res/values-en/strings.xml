@@ -243,4 +243,19 @@
     <string name="listening_minutes">%1$d min</string>
     <string name="listening_short">Under 1 min</string>
     <string name="listening_failed">Could not clear them. Please try again later.</string>
+    <string name="list_filter">Search this list</string>
+    <string name="list_sort">Sort</string>
+    <string name="list_original">Original order</string>
+    <string name="list_title">Title</string>
+    <string name="list_artist">Artist</string>
+    <string name="list_album">Album</string>
+    <string name="list_duration">Duration</string>
+    <string name="list_desc">Reverse order</string>
+    <string name="list_move">Reorder</string>
+    <string name="list_undo">Undo</string>
+    <string name="list_removed">Removed from playlist</string>
+    <string name="list_all">Show all</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_clear">Clear recent searches</string>
+    <string name="search_forget">Remove search</string>
 </resources>

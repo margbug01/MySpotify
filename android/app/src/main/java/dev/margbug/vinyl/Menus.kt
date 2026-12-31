@@ -149,11 +149,7 @@ fun TrackMenu(entry: TrackActions) {
                 if (entry.playlist != null && !t.uid.isNullOrBlank()) {
                     add(Triple(Icons.Rounded.RemoveCircleOutline, resources.getString(R.string.remove_playlist_track)) {
                         app.menu = null
-                        Vinyl.runAction {
-                            io { Mobile.removeFromPlaylist(entry.playlist, t.uid) }
-                            Vinyl.playlistChanged(entry.playlist)
-                            toast(resources.getString(R.string.removed_playlist_track))
-                        }
+                        app.moves.remove(entry.playlist, t)
                     })
                 }
                 add(

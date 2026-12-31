@@ -236,4 +236,19 @@
     <string name="listening_minutes">%1$d 分</string>
     <string name="listening_short">1 分未満</string>
     <string name="listening_failed">消去できませんでした。しばらくしてからもう一度お試しください</string>
+    <string name="list_filter">リスト内を検索</string>
+    <string name="list_sort">並べ替え</string>
+    <string name="list_original">元の順序</string>
+    <string name="list_title">タイトル</string>
+    <string name="list_artist">アーティスト</string>
+    <string name="list_album">アルバム</string>
+    <string name="list_duration">再生時間</string>
+    <string name="list_desc">逆順</string>
+    <string name="list_move">順番を変更</string>
+    <string name="list_undo">取り消す</string>
+    <string name="list_removed">プレイリストから削除しました</string>
+    <string name="list_all">すべて表示</string>
+    <string name="search_recent">最近の検索</string>
+    <string name="search_clear">検索履歴を消去</string>
+    <string name="search_forget">検索履歴から削除</string>
 </resources>

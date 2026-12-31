@@ -236,4 +236,19 @@
     <string name="listening_minutes">%1$d 分鐘</string>
     <string name="listening_short">不到 1 分鐘</string>
     <string name="listening_failed">清除失敗，請稍後再試</string>
+    <string name="list_filter">搜尋列表</string>
+    <string name="list_sort">排序</string>
+    <string name="list_original">原始順序</string>
+    <string name="list_title">曲名</string>
+    <string name="list_artist">藝人</string>
+    <string name="list_album">專輯</string>
+    <string name="list_duration">時長</string>
+    <string name="list_desc">倒序</string>
+    <string name="list_move">調整順序</string>
+    <string name="list_undo">還原</string>
+    <string name="list_removed">已從歌單移除</string>
+    <string name="list_all">顯示全部</string>
+    <string name="search_recent">最近搜尋</string>
+    <string name="search_clear">清除搜尋紀錄</string>
+    <string name="search_forget">刪除搜尋紀錄</string>
 </resources>

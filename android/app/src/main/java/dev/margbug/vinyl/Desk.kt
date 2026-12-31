@@ -141,7 +141,11 @@ fun Sidebar(modifier: Modifier = Modifier) {
             .padding(horizontal = 14.dp),
     ) {
         SidebarSearch()
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val recent = app.history.focused && app.search.text.isBlank() && app.history.terms.isNotEmpty()
+        val sidebarState = androidx.compose.foundation.lazy.rememberLazyListState()
+        androidx.compose.runtime.LaunchedEffect(recent) { if (recent) sidebarState.scrollToItem(0) }
+        LazyColumn(Modifier.weight(1f), state = sidebarState, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (recent) recentSearches(app, sidebar = true)
             item {
                 NavRow(Icons.Rounded.Home, resources.getString(R.string.for_you), atHome) { if (!atHome) app.open(Page.Home) else app.drawer = false }
             }
@@ -194,7 +198,7 @@ private fun SidebarSearch() {
     val search = {
         keyboard?.hide()
         focus.clearFocus()
-        app.query = state.text.toString().trim()
+        app.submitSearch()
         app.open(Page.Search)
     }
     Row(
@@ -217,7 +221,7 @@ private fun SidebarSearch() {
                 cursorBrush = SolidColor(vc.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { search() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = resources.getString(R.string.search) },
+                modifier = Modifier.fillMaxWidth().searchFocus().semantics { contentDescription = resources.getString(R.string.search) },
             )
         }
     }

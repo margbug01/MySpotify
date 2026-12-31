@@ -35,6 +35,16 @@ func DeletePlaylist(uri string) error {
 // out of the listener's playlist uri.
 func RemoveFromPlaylist(uri, uid string) error { return spotify.RemoveFromPlaylist(uri, uid) }
 
+// MoveInPlaylist moves one entry after another, or to the top when after is empty.
+func MoveInPlaylist(uri, uid, after string) error {
+	return spotify.MoveInPlaylist(uri, []string{uid}, after)
+}
+
+// PutInPlaylist restores a removed song by track ID, not its expired entry UID.
+func PutInPlaylist(uri, id, after string) error {
+	return spotify.PutInPlaylist(uri, []string{id}, after)
+}
+
 // SetRate plays podcasts at rate times their speed, 1 as they are; songs
 // keep theirs.
 func SetRate(rate float64) { loop.do(func() { pl.SetRate(rate) }) }

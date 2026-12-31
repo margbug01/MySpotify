@@ -143,6 +143,7 @@ func renew() (spotify.Identity, error) {
 	if errors.Is(err, spotify.ErrStaleCookies) {
 		log.Printf("renew: the cookies kept are signed out; dropped")
 		os.Remove(cookiesFile())
+		ForgetSearch("")
 		return spotify.Identity{}, spotify.ErrSignedOut
 	}
 	return id, err
@@ -234,6 +235,7 @@ func signedIn() string {
 
 // SignOut forgets the listener and stops what plays.
 func SignOut() {
+	ForgetSearch("")
 	os.Remove(cookiesFile())
 	os.Remove(profileFile())
 	setMe("")

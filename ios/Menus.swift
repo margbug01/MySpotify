@@ -132,10 +132,7 @@ final class TrackMenu: UIViewController {
         }
         if let list, vinyl.isMine(list), !t.uid.isEmpty {
             items.append(("minus.circle", String(localized: "从这张歌单移除"), {
-                attempt(String(localized: "已移除"), String(localized: "没能移除")) {
-                    try await vinyl.remove(t, from: list.uri)
-                    NotificationCenter.default.post(name: .library, object: list.uri)
-                }
+                PlaylistRemoval.remove(t, from: list)
             }))
         }
         if !t.album.id.isEmpty {
