@@ -54,7 +54,9 @@ func TestListeningDayQueue(t *testing.T) {
 	row(2)
 	tracks = append(tracks, one)
 	row(2)
-	a.pl.ConnectQueue([]spotify.Track{one}, true)
+	// Spotify lists another queue around the song. One it only cut short would
+	// keep the songs after it, which a shuffle may have left in the day's order.
+	a.pl.ConnectQueue([]spotify.Track{one, statsSong("d", "晴天", "3", "z")}, true)
 	row(-1)
 	a.playQueue(tracks, 0) // Identical songs, unrelated source.
 	row(-1)
