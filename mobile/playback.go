@@ -123,8 +123,9 @@ func radioFeed(got func([]spotify.Track)) {
 
 // playback is what the app shows of what plays.
 type playback struct {
-	Remote bool   `json:"remote"`
-	Device string `json:"device"`
+	SleepSeconds int64  `json:"sleepSeconds"`
+	Remote       bool   `json:"remote"`
+	Device       string `json:"device"`
 	// Connecting is only for playback elsewhere: what plays here needs no link.
 	Connecting bool           `json:"connecting"`
 	Track      *spotify.Track `json:"track"`
@@ -155,7 +156,8 @@ func state() string {
 		_, radio, _ = strings.Cut(name, "#")
 	}
 	b, _ := json.Marshal(playback{
-		Remote: remote(), Device: activeDevice(), Connecting: remote() && connecting(),
+		SleepSeconds: sleepSeconds(),
+		Remote:       remote(), Device: activeDevice(), Connecting: remote() && connecting(),
 		Track:    pl.Current(),
 		Playing:  pl.Playing(),
 		Loading:  pl.Loading(),

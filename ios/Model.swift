@@ -229,6 +229,7 @@ struct Playback: Codable {
     @Or var at = 0
     @Or var queueKey = ""
     @Or var lyrics = false
+    @Or var sleepSeconds = 0
     @Or var remote = false
     @Or var device = ""
     @Or var connecting = false

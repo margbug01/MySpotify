@@ -79,6 +79,7 @@ enum class Tab(val label: Int, val icon: ImageVector) {
 sealed interface Page {
     data class Tracks(val uri: String) : Page
     data class Song(val id: String) : Page
+    data class Episode(val id: String) : Page
     data class User(val username: String) : Page
     data class Artist(val uri: String) : Page
     data class Discography(val uri: String, val name: String, val kind: ReleaseKind) : Page
@@ -117,6 +118,7 @@ class AppState {
     val stacks = Tab.entries.associateWith { mutableStateListOf<Page>() }
     var devicesOpen by mutableStateOf(false)
     var signingIn by mutableStateOf(false)
+    var sleepOpen by mutableStateOf(false)
     var nowPlaying by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var menu by mutableStateOf<TrackActions?>(null)
@@ -143,6 +145,7 @@ class AppState {
     var playerView by mutableStateOf<NowPlayingView?>(null)
 
     fun open(p: Page) {
+        sleepOpen = false
         nowPlaying = false
         settings = false
         menu = null
@@ -241,7 +244,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
     // On a phone a list's page is of its cover's deep colours, in light mode
     // too, and the dock and the clock over it go with it.
     val phone = shell == Shell.Phone
-    val overDeep = phone && (app.current is Page.Tracks || app.current is Page.Song)
+    val overDeep = phone && (app.current is Page.Tracks || app.current is Page.Song || app.current is Page.Episode)
     val backdrop = rememberBackdrop()
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
@@ -264,13 +267,17 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
 
     // A sheet of glass blurs the whole app behind it: it is a window of its
     // own, with no backdrop to look through to.
-    val haze by animateFloatAsState(if (app.menu != null || app.addTo != null) 1f else 0f, tween(220), label = "haze")
+    val haze by animateFloatAsState(if (app.menu != null || app.addTo != null || app.sleepOpen) 1f else 0f, tween(220), label = "haze")
 
     // Where the song is moves on, and its lyrics come in, without Go saying.
     LaunchedEffect(appVisible) {
         while (appVisible) {
             if (Vinyl.playback.track != null) Vinyl.refresh()
-            delay(if (Vinyl.playback.playing) 500 else 2000)
+            delay(when {
+                Vinyl.playback.playing -> 500L
+                Vinyl.playback.sleepSeconds > 0 -> 1000L
+                else -> 2000L
+            })
         }
     }
 
@@ -347,6 +354,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                                 Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
                                 is Page.Song -> SongPage(top.id)
+                                is Page.Episode -> EpisodePage(top.id)
                                 is Page.User -> UserProfilePage(top.username)
                                 is Page.Artist -> ArtistPage(top.uri)
                                 is Page.Discography -> DiscographyPage(top)
@@ -414,6 +422,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                 if (app.devicesOpen) DeviceSheet()
                 if (app.signingIn) SignIn()
                 CompositionLocalProvider(LocalVinylColors provides if (overDeep || app.nowPlaying) deep else vc) {
+                    if (app.sleepOpen && app.nowPlaying) SleepSheet()
                     app.menu?.let { TrackMenu(it) }
                     app.addTo?.let { AddToPlaylist(it) }
                 }

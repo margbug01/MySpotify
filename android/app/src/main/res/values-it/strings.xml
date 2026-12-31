@@ -273,4 +273,12 @@
     <string name="search_recent">Ricerche recenti</string>
     <string name="search_clear">Cancella le ricerche recenti</string>
     <string name="search_forget">Elimina ricerca</string>
+    <string name="sleep_timer">Timer di spegnimento</string>
+    <string name="sleep_track">Alla fine del brano</string>
+    <string name="sleep_episode">Alla fine dell’episodio</string>
+    <string name="sleep_cancel">Annulla timer</string>
+    <string name="open_spotify_link">Apri link di Spotify</string>
+    <string name="invalid_spotify_link">Impossibile aprire questo link di Spotify.</string>
+    <string name="export_log">Esporta registro</string>
+    <string name="export_failed">Esportazione non riuscita. Riprova.</string>
 </resources>

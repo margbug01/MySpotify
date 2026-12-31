@@ -273,4 +273,12 @@
     <string name="search_recent">Recent searches</string>
     <string name="search_clear">Clear recent searches</string>
     <string name="search_forget">Remove search</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_track">End of track</string>
+    <string name="sleep_episode">End of episode</string>
+    <string name="sleep_cancel">Cancel timer</string>
+    <string name="open_spotify_link">Open Spotify link</string>
+    <string name="invalid_spotify_link">Couldn’t open this Spotify link.</string>
+    <string name="export_log">Export log</string>
+    <string name="export_failed">Export failed. Try again.</string>
 </resources>

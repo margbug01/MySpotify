@@ -125,11 +125,13 @@ final class FloatingBar: UIView {
         }
         round(current, currentIcon) { [weak self] in self?.collapsed = false }
         round(search, symbol("magnifyingglass", 21, .label)) { [weak self] in self?.select?(2) }
+        NotificationCenter.default.addObserver(self, selector: #selector(paint), name: .accentChanged, object: nil)
         paint()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func paint() {
+    @objc private func paint() {
+        currentIcon.tintColor = accent
         for (i, b) in items.enumerated() { b.tintColor = i == selected ? accent : .label }
         currentIcon.image = UIImage(systemName: icons[selected], withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
     }

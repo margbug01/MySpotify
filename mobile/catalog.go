@@ -57,6 +57,9 @@ func Recent() (string, error) {
 // spotify.Playlist's JSON with its tracks.
 func Detail(uri string) (string, error) { return asJSON(spotify.PlaylistDetail(uri)) }
 
+// EpisodeDetail returns one podcast episode as a track.
+func EpisodeDetail(id string) (string, error) { return asJSON(spotify.EpisodeDetail(id)) }
+
 // Artist returns the artist uri names, spotify.ArtistPage's JSON.
 func Artist(uri string) (string, error) {
 	a, err := spotify.ArtistDetail(uri)

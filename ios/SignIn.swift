@@ -125,7 +125,7 @@ final class SignIn: UIViewController, WKNavigationDelegate, WKUIDelegate {
         let e = error as NSError
         // Cancelled by the next page, or handed to an app: not a failure.
         guard !handed, e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
-        log("sign-in page: \(e.domain) \(e.code)")
+        log("sign-in page: \(e.code)")
         say(String(localized: "打不开 Spotify 的登录页，检查网络或代理"))
     }
 

@@ -65,15 +65,17 @@ final class SettingsPage: UITableViewController {
         var detail = ""
         var view: UIView?
         var color = UIColor.label
+        var subtitle = false
         var tap: ((UITableViewCell) -> Void)?
     }
     private var groups: [(title: String, foot: String, rows: [Row])] = []
     private let caches = [(0, String(localized: "不缓存")), (512, "512 MB"), (1024, "1 GB"), (2048, "2 GB"), (4096, "4 GB")]
 
     /// Shows it over whatever is on the screen: a sheet, on a pad a form.
-    static func show() {
+    static func show(accentPage: Bool = false) {
         guard let top = UIViewController.top else { return }
         let nav = UINavigationController(rootViewController: SettingsPage(style: .insetGrouped))
+        if accentPage { nav.pushViewController(AccentPage(style: .insetGrouped), animated: false) }
         nav.modalPresentationStyle = .formSheet
         top.present(nav, animated: true)
     }
@@ -83,6 +85,8 @@ final class SettingsPage: UITableViewController {
         title = String(localized: "设置")
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         NotificationCenter.default.addObserver(self, selector: #selector(fill), name: .account, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fill), name: .accentChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fill), name: .updateChanged, object: nil)
         fill()
     }
 
@@ -114,10 +118,25 @@ final class SettingsPage: UITableViewController {
             UIAction(title: name, state: mb == set.cacheMB ? .on : .off) { [weak self] _ in set.cacheMB = mb; self?.fill() }
         })
         size.sizeToFit()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let updates = Updates.shared
+        let automatic = String(localized: "自动检查更新")
+        var about = [Row(title: "MySpotify", detail: Updates.version)]
+        if let release = updates.release {
+            about.append(Row(title: String(localized: "新版本 \(release.version)"), detail: release.notes, color: accent, subtitle: true, tap: { _ in
+                UIApplication.shared.open(release.url)
+            }))
+        }
+        about.append(Row(title: automatic, view: toggle(updates.automatic, automatic) { updates.automatic = $0 }))
+        about.append(Row(title: String(localized: "导出日志"), color: accent, tap: { [weak self] cell in
+            guard Vinyl.shared.logReady else { toast(String(localized: "导出失败，请重试")); return }
+            self?.share([Vinyl.logFile], from: cell)
+        }))
         groups = [
             (String(localized: "账号"), vinyl.profile == nil ? String(localized: "不登录也可以浏览和搜索；播放和自己的音乐库需要登录。") : "", account),
             ("", "", [
+                Row(title: String(localized: "强调色"), detail: AccentOption.current.name, tap: { [weak self] _ in
+                    self?.navigationController?.pushViewController(AccentPage(style: .insetGrouped), animated: true)
+                }),
                 Row(title: String(localized: "语言"), detail: appLocale.localizedString(forIdentifier: appLocale.identifier) ?? appLocale.identifier, tap: { _ in
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }),
@@ -131,12 +150,7 @@ final class SettingsPage: UITableViewController {
                 Row(title: String(localized: "代理"), detail: set.proxy.isEmpty ? String(localized: "跟随系统") : set.proxy, tap: { [weak self] _ in self?.askProxy() }),
                 Row(title: String(localized: "歌曲和图片不走代理"), view: toggle(set.cdnDirect, String(localized: "歌曲和图片不走代理")) { set.cdnDirect = $0 }),
             ]),
-            (String(localized: "关于"), "", [
-                Row(title: "MySpotify", detail: version),
-                Row(title: String(localized: "导出日志"), color: accent, tap: { [weak self] cell in
-                    self?.share([Vinyl.logFile], from: cell)
-                }),
-            ]),
+            (String(localized: "关于"), "", about),
         ]
         tableView.reloadData()
     }
@@ -162,13 +176,14 @@ final class SettingsPage: UITableViewController {
     override func tableView(_: UITableView, cellForRowAt at: IndexPath) -> UITableViewCell {
         let row = groups[at.section].rows[at.row]
         let cell = UITableViewCell()
-        var c = UIListContentConfiguration.valueCell()
+        var c = row.subtitle ? UIListContentConfiguration.subtitleCell() : UIListContentConfiguration.valueCell()
         c.text = row.title
         c.textProperties.numberOfLines = 0
         c.secondaryTextProperties.numberOfLines = 0
         c.textProperties.color = row.color
         c.secondaryText = row.detail.isEmpty ? nil : row.detail
         cell.contentConfiguration = c
+        if row.subtitle { cell.accessoryType = .disclosureIndicator }
         cell.accessoryView = row.view
         cell.selectionStyle = row.tap == nil ? .none : .default
         return cell

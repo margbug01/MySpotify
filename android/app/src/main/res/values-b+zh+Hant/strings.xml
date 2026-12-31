@@ -266,4 +266,12 @@
     <string name="search_recent">最近搜尋</string>
     <string name="search_clear">清除搜尋紀錄</string>
     <string name="search_forget">刪除搜尋紀錄</string>
+    <string name="sleep_timer">睡眠計時器</string>
+    <string name="sleep_track">播完這首</string>
+    <string name="sleep_episode">播完這集</string>
+    <string name="sleep_cancel">取消計時</string>
+    <string name="open_spotify_link">開啟 Spotify 連結</string>
+    <string name="invalid_spotify_link">無法開啟此 Spotify 連結</string>
+    <string name="export_log">匯出日誌</string>
+    <string name="export_failed">匯出失敗，請再試一次</string>
 </resources>

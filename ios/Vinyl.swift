@@ -16,7 +16,7 @@ extension Notification.Name {
     static let library = Notification.Name("library")
 }
 
-/// Why a page did not come, in words for the listener. What Go said goes to the log.
+/// Why a page did not come, in words for the listener.
 struct Failure: LocalizedError {
     let errorDescription: String?
     init(_ error: Error) {
@@ -30,7 +30,7 @@ struct Failure: LocalizedError {
             else if has("timeout", "deadline", "no such host", "dial", "connection", "network", "unreachable", "eof", "tls") { String(localized: "连不上 Spotify，检查网络或代理") }
             else if has(" 50", "server") { String(localized: "Spotify 服务异常，稍后再试") }
             else { String(localized: "暂时加载不出来，稍后再试") }
-        log("failed: \(raw)")
+        log("request failed: \((error as NSError).code)")
     }
 }
 
@@ -95,7 +95,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         let home = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Vinyl")
         try? files.createDirectory(at: home, withIntermediateDirectories: true)
         excludeListeningFromBackup(home)
-        MobileLogTo(Vinyl.logFile.path, nil)
+        logReady = MobileLogTo(Vinyl.logFile.path, nil)
         host.changed = { [weak self] in self?.took($0) }
         MobileSetLanguage(appLocale.identifier)
         MobileStart(home.path, files.urls(for: .cachesDirectory, in: .userDomainMask)[0].path, host)
@@ -117,6 +117,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         Task { if !mocked { await restore() } }
     }
 
+    private(set) var logReady = false
     static let logFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Vinyl/vinyl.log")
 
     private func restore() async {
@@ -385,7 +386,7 @@ func ask<T: Decodable>(_ call: @escaping (NSErrorPointer) -> String) async throw
         playback = p
         readAt = CACurrentMediaTime()
         if p.track?.id != before.track?.id || p.playing != before.playing || p.loading != before.loading || p.error != before.error {
-            log("playback: \(p.track?.uri ?? "nothing") playing=\(p.playing) loading=\(p.loading) at=\(p.positionMs / 1000)s background=\(UIApplication.shared.applicationState == .background)\(p.error.isEmpty ? "" : " error=" + p.error)")
+            log("playback: track=\(p.track != nil) playing=\(p.playing) loading=\(p.loading) at=\(p.positionMs / 1000)s background=\(UIApplication.shared.applicationState == .background) failed=\(!p.error.isEmpty)")
         }
         NotificationCenter.default.post(name: .playback, object: nil)
         Audio.shared.follow(p)

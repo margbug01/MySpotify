@@ -9,6 +9,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         #if DEBUG
         Mock.start()
         #endif
+        Updates.shared.start()
         return true
     }
     func application(_ app: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
@@ -37,5 +38,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if DEBUG
         Mock.open(root)
         #endif
+        self.scene(scene, openURLContexts: options.urlContexts)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        if let url = contexts.first?.url { SpotifyLink.open(url.absoluteString) }
     }
 }

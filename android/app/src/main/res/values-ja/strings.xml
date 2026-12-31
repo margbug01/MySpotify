@@ -266,4 +266,12 @@
     <string name="search_recent">最近の検索</string>
     <string name="search_clear">検索履歴を消去</string>
     <string name="search_forget">検索履歴から削除</string>
+    <string name="sleep_timer">スリープタイマー</string>
+    <string name="sleep_track">この曲が終わるまで</string>
+    <string name="sleep_episode">このエピソードが終わるまで</string>
+    <string name="sleep_cancel">タイマーを解除</string>
+    <string name="open_spotify_link">Spotify のリンクを開く</string>
+    <string name="invalid_spotify_link">この Spotify リンクを開けませんでした</string>
+    <string name="export_log">ログをエクスポート</string>
+    <string name="export_failed">書き出せませんでした。もう一度お試しください</string>
 </resources>

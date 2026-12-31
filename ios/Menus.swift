@@ -136,7 +136,7 @@ final class TrackMenu: UIViewController {
                 extra.append(("music.note", String(localized: "查看歌曲"), { Root.current?.open(.song(t.id)) }))
             }
             extra.append(("person.2", String(localized: "查看制作人员"), { CreditsSheet.show(t) }))
-            extra.append(("doc.on.doc", String(localized: "复制歌名和歌手"), {
+            extra.append(("doc.on.doc", String(localized: "复制歌名和艺人"), {
                 UIPasteboard.general.string = [t.name, t.by].filter { !$0.isEmpty }.joined(separator: " - ")
                 toast(String(localized: "已复制"))
             }))

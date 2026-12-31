@@ -497,8 +497,8 @@ func queryAs(op, h string, vars map[string]any, out any) error {
 			}
 			return fmt.Errorf("%s: %s", op, res.Errors[0].Message)
 		}
-		// Keep useful partial data, but don't hide why some of it is missing.
-		log.Printf("spotify: %s: partial response: %s", op, res.Errors[0].Message)
+		// The server message can echo the listener's search.
+		log.Printf("spotify: %s: partial response (%d errors)", op, len(res.Errors))
 	}
 	return json.Unmarshal(res.Data, out)
 }

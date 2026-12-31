@@ -3,9 +3,7 @@
 package mobile
 
 import (
-	"io"
 	"log"
-	"os"
 
 	"vinyl/internal/player"
 	"vinyl/internal/spotify"
@@ -58,21 +56,3 @@ func PrevTrack() { loop.do(func() { pl.PrevTrack() }) }
 // Picture returns the picture at url, by the way SetProxy and SetCDNDirect
 // have the app's requests go.
 func Picture(url string) ([]byte, error) { return spotify.Fetch(url) }
-
-// LogTo keeps the log in the file at path too, starting it over once it is
-// larger than a megabyte, for what happened on a phone to be read later.
-func LogTo(path string) error {
-	mode := os.O_APPEND
-	if fi, err := os.Stat(path); err == nil && fi.Size() > 1<<20 {
-		mode = os.O_TRUNC
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|mode, 0o600)
-	if err != nil {
-		return err
-	}
-	log.SetOutput(io.MultiWriter(log.Writer(), f))
-	return nil
-}
-
-// Log writes line, the app's own, to the log.
-func Log(line string) { log.Print(line) }

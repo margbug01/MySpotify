@@ -9,6 +9,24 @@ import (
 	"testing"
 )
 
+// Opening an episode link looks up the episode itself and keeps its parent show reachable.
+func TestEpisodeDetail(t *testing.T) {
+	old := Client
+	t.Cleanup(func() { Client = old; SetIdentity(Identity{}) })
+	SetIdentity(Identity{Token: "t", ClientToken: "c"})
+	Client = &http.Client{Transport: lyricsTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/metadata/4/episode/00000000000000000000000000000001" || req.Header.Get("Accept") != "application/json" {
+			t.Fatal("unexpected metadata request")
+		}
+		const data = `{"name":"Episode","duration":120000,"show":{"gid":"00000000000000000000000000000002","name":"Show","publisher":"Host"},"cover":{"image":[{"file_id":"0123456789012345678901234567890123456789","width":300}]}}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data)), Header: http.Header{}}, nil
+	})}
+	ep, err := EpisodeDetail("0000000000000000000001")
+	if err != nil || ep.URI() != "spotify:episode:0000000000000000000001" || ep.Album.ID != "spotify:show:0000000000000000000002" || ep.Duration != 120000 || ep.Album.PicURL == "" || ep.ArtistNames() != "Host" {
+		t.Fatalf("episode: %+v, %v", ep, err)
+	}
+}
+
 // clearVideoFixture is a video podcast's manifest as the service writes
 // it, cut down: not encrypted at all, its sound and two sizes of its
 // picture in MP4, and in WebM, which plays nowhere here.

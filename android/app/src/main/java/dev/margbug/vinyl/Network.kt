@@ -22,7 +22,7 @@ internal enum class Failure(val text: Int) {
 }
 
 // Go errors can contain signed URLs, credentials and response bodies. Only
-// keep a known diagnostic phrase or status code, even in logcat.
+// log the failure category, even in logcat.
 private val limited = Regex("too many requests|rate limit|\\b429\\b", RegexOption.IGNORE_CASE)
 private val offline = Regex("network is unreachable|no route to host|network is down|offline", RegexOption.IGNORE_CASE)
 private val unreachable = Regex(
@@ -39,8 +39,8 @@ internal fun failure(detail: String, connected: Boolean = true) = when {
 
 internal fun diagnose(detail: String, source: String): Failure {
     val kind = failure(detail, Vinyl.connected)
-    val diagnostic = sequenceOf(limited, offline, unreachable).firstNotNullOfOrNull { it.find(detail)?.value }
-    Log.w("Vinyl", "$source: ${diagnostic ?: kind.name}")
+    Log.w("Vinyl", "$source: ${kind.name}")
+    Mobile.log("app: network ${kind.name}")
     return kind
 }
 

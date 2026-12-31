@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "${IOS_VERSION}"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     # Signing on a phone needs a team: TEAM=… ./build.sh
@@ -35,6 +35,9 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: MySpotify
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.margbug.vinyl.ios
+            CFBundleURLSchemes: [spotify, myspotify]
         CFBundleDevelopmentRegion: zh-Hans
         CFBundleLocalizations: [zh-Hans, zh-Hant, en, es, it, ja]
         CFBundleShortVersionString: $(MARKETING_VERSION)

@@ -37,7 +37,8 @@ import UIKit
             return
         }
         vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(), liked: [])
-        if ["track", "credits", "profile", "songmenu", "songmore", "trackmenu"].contains(args.string(forKey: "screen") ?? "") {
+        let screen = args.string(forKey: "screen") ?? ""
+        if ["track", "credits", "profile", "songmenu", "songmore", "trackmenu", "sleep", "timer", "accent", "update", "badge", "link", "paste", "singleepisode"].contains(screen) {
             let artist = Artist(id: "alex", name: "Alex Rivera")
             let album = AlbumRef(id: "spotify:album:night", name: "City Lights", picUrl: likedURI)
             let song = Track(id: "night", name: "Midnight Walk", artists: [artist, Artist(id: "mia", name: "Mia Chen")], album: album, duration: 245000)
@@ -50,7 +51,23 @@ import UIKit
             let author = Credits.Person(name: artist.name, artist: artist.uri, roles: ["Composer", "Lyrics"])
             let producer = Credits.Person(name: "Mia Chen", artist: "", roles: ["Producer"])
             vinyl.mock("credits:night", Credits(groups: [.init(name: "Writing", people: [author]), .init(name: "Production", people: [producer])], sources: ["City Lights Records"]))
-            vinyl.show(Playback(track: song, durationMs: song.duration))
+            vinyl.mock("home:", HomeFeed(shortcuts: [HomeItem(list: list)]))
+            vinyl.mock("categories", [Category]())
+            let episode = Track(id: "night", name: "Midnight Walk", album: AlbumRef(id: "spotify:show:city", name: "City Lights", picUrl: likedURI), duration: 1845000, episode: true)
+            vinyl.mock("episode:night", episode)
+            vinyl.mock("list:spotify:show:city", Playlist(uri: episode.album.id, name: episode.album.name, cover: likedURI, tracks: [episode]))
+            if let detail: SongDetail = vinyl.kept("track:night") {
+                vinyl.mock("track:0000000000000000000001", detail)
+                vinyl.mock("words:0000000000000000000001", "")
+            }
+            if ["update", "badge"].contains(screen) { Updates.shared.sample() }
+            var state = Playback(track: song, durationMs: song.duration)
+            if ["sleep", "timer"].contains(screen) {
+                state.sleepSeconds = 863
+                state.remote = args.bool(forKey: "remote")
+                if state.remote { state.device = "Living Room" }
+            }
+            vinyl.show(state)
             return
         }
         Task {
@@ -108,17 +125,31 @@ import UIKit
                 }
                 go(20)
             }
+            if let key = args.string(forKey: "selectAccent") {
+                after(0.6) { AccentOption.all.first { $0.key == key }?.select() }
+            }
             switch screen {
             case "library": root.wide ? go(.shelf(.albums)) : root.tabs.select(1)
-            case "search", "results", "searches":
+            case "search", "results", "searches", "link", "paste":
                 if root.wide { go(.search) } else { root.tabs.select(2) }
-                if screen == "searches" { after(0.7) { (root.showing as? SearchPage)?.focusSearch() } }
+                if screen == "link" { after(0.7) { (root.showing as? SearchPage)?.type("spotify:track:0000000000000000000001") } }
+                if screen == "paste" || screen == "searches" { after(0.7) { (root.showing as? SearchPage)?.focusSearch() } }
                 if screen == "results" {
                     after(1.5) {
-                        let nav = root.wide ? root.desk.children.first.flatMap { ($0 as? UISplitViewController)?.viewController(for: .secondary) as? UINavigationController } : root.tabs.pages[2]
-                        (nav?.topViewController as? SearchPage)?.type("Daft Punk")
+                        (root.showing as? SearchPage)?.type("Daft Punk")
                     }
                 }
+            case "singleepisode": go(.episode("night"))
+            case "accent": SettingsPage.show(accentPage: true)
+            case "update":
+                SettingsPage.show()
+                after(0.7) {
+                    guard let nav = UIViewController.top as? UINavigationController, let settings = nav.topViewController as? SettingsPage else { return }
+                    settings.tableView.scrollToRow(at: IndexPath(row: 0, section: settings.tableView.numberOfSections - 1), at: .top, animated: false)
+                }
+            case "sleep", "timer":
+                root.player.show(animated: false)
+                if screen == "sleep" { after(0.5) { root.player.showSleepOptions() } }
             case "album": go(.item(Item(uri: album, name: "", cover: "")))
             case "mine", "lists": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
             case "releases": go(.releases(Item(uri: singer, name: "张敬轩", cover: ""), .albums))

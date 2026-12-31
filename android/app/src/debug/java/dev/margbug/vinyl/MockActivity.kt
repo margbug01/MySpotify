@@ -6,6 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.lifecycle.lifecycleScope
@@ -16,12 +26,12 @@ import kotlinx.serialization.builtins.ListSerializer
 
 // Detail screenshots run in a separate process without starting Vinyl or restoring a session.
 // adb shell am start -n dev.margbug.vinyl/.MockActivity --es screen track
-// Use credits or profile for the other two fixtures.
+// Other fixtures: credits, profile, episode, link, sleep, timer, about. Add --ez remote true for Connect.
 class MockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val screen = intent.getStringExtra("screen")
-        if (screen !in listOf("track", "credits", "profile")) {
+        if (screen !in listOf("track", "credits", "profile", "episode", "link", "sleep", "timer", "about")) {
             startActivity(Intent(this, CatalogMockActivity::class.java).apply {
                 putExtra("screen", screen)
                 putExtra("remote", this@MockActivity.intent.getBooleanExtra("remote", false))
@@ -33,6 +43,20 @@ class MockActivity : ComponentActivity() {
         ThemePrefs.init(this)
         Settings.init(this)
         Settings.readLanguage(this)
+        if (screen == "about") {
+            startLog(this)
+            setContent {
+                VinylTheme(dark = isSystemInDarkTheme()) {
+                    Surface(Modifier.fillMaxSize(), color = LocalVinylColors.current.background) {
+                        Column(Modifier.statusBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.widthIn(max = 640.dp)) { AboutSettings() }
+                        }
+                    }
+                }
+            }
+            Log.i("Mock", "ready")
+            return
+        }
         val state = AppState()
         val dusk = "android.resource://$packageName/${R.drawable.mock_dusk}"
         val tide = "android.resource://$packageName/${R.drawable.mock_tide}"
@@ -66,7 +90,37 @@ class MockActivity : ComponentActivity() {
         (lists + releases).forEach { Pages.loaded["tracks:${it.uri}"] = Remote.Ok(it) }
         Pages.loaded["user:alex"] = Remote.Ok(UserPage("alex", "Alex Chen", color = 0x417D75, followers = 12480, following = 96, playlists = lists, total = lists.size))
         Pages.loaded["home:null:"] = Remote.Ok(Home(shortcuts = lists.map { HomeItem(list = it) }))
-        state.open(if (screen == "profile") Page.User("alex") else Page.Song(song.id))
+        val remote = intent.getBooleanExtra("remote", false)
+        set("playback", if (screen == "sleep" || screen == "timer") {
+            Playback(track = song, playing = true, positionMs = 47_000, durationMs = song.duration,
+                sleepSeconds = 1347, remote = remote, device = if (remote) "Living Room" else "")
+        } else Playback())
+        when (screen) {
+            "profile" -> state.open(Page.User("alex"))
+            "episode" -> {
+                val episode = song.copy(id = "demo", name = "A walk by the water", episode = true,
+                    album = Album("spotify:show:demo", "Field Notes", tide), duration = 1800000L)
+                Pages.loaded["episode:demo"] = Remote.Ok(TrackPage(episode))
+                Pages.loaded["tracks:${episode.album.id}"] = Remote.Ok(Playlist(uri = episode.album.id,
+                    name = episode.album.name, cover = tide, tracks = listOf(episode)))
+                state.open(Page.Episode(episode.id))
+            }
+            "link" -> {
+                val text = "https://open.spotify.com/track/0123456789abcdefghijkl"
+                Pages.loaded["song:0123456789abcdefghijkl"] = Pages.loaded.getValue("song:${song.id}")
+                Pages.loaded["song-lyrics:0123456789abcdefghijkl"] = Pages.loaded.getValue("song-lyrics:${song.id}")
+                state.search.setTextAndPlaceCursorAtEnd(text)
+                state.query = text
+                state.select(Tab.Search)
+                val c = resources.configuration
+                if (shellFor(c.screenWidthDp, c.screenHeightDp) != Shell.Phone) state.open(Page.Search)
+            }
+            "sleep", "timer" -> {
+                state.nowPlaying = true
+                state.sleepOpen = screen == "sleep"
+            }
+            else -> state.open(Page.Song(song.id))
+        }
         if (screen == "credits") state.menu = TrackActions(song, panel = TrackActions.Panel.Credits)
         setContent { VinylTheme(dark = isSystemInDarkTheme()) { App(state) {} } }
         Log.i("Mock", "ready")
@@ -168,10 +222,10 @@ class CatalogMockActivity : MainActivity() {
             }
         }
     }
+}
 
-    private fun set(name: String, value: Any) {
-        val field = Vinyl::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        (field.get(null) as MutableState<Any>).value = value
-    }
+private fun set(name: String, value: Any) {
+    val field = Vinyl::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    (field.get(null) as MutableState<Any>).value = value
 }

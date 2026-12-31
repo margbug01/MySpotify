@@ -377,7 +377,8 @@ fun SearchPage() {
 
     Box(Modifier.fillMaxSize().background(vc.background)) {
         val key = "search:$asked"
-        val found = if (asked.isNotEmpty()) {
+        val link = isLinkText(asked)
+        val found = if (asked.isNotEmpty() && !link) {
             remote(key) { json.decodeFromString<Found>(io { Mobile.search(asked) }) }
         } else null
 
@@ -403,6 +404,8 @@ fun SearchPage() {
 
             if (showRecent) {
                 recentSearches(app, sidebar = false)
+            } else if (link) {
+                item(key = "open-link") { SpotifyLinkResult(asked) }
             } else if (asked.isEmpty() || found == null) {
                 item(key = "browse-categories") { BrowseCategoriesSection() }
             } else {

@@ -445,24 +445,32 @@ fun SettingsPage() {
                 }
             }
 
-            SettingsHeading(resources.getString(R.string.about))
-            SettingsCard {
-                Column {
-                    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-                    Row(
-                        Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(resources.getString(R.string.android_app), Modifier.weight(1f), fontSize = 15.sp, color = vc.textPrimary)
-                        Text("v$version", fontSize = 14.sp, color = vc.textSecondary)
-                    }
-                    Updates.Rows()
-                }
-            }
+            AboutSettings()
             Spacer(Modifier.height(36.dp))
         }
     }
+    }
+}
+
+@Composable
+internal fun AboutSettings() {
+    val context = LocalContext.current
+    val vc = LocalVinylColors.current
+    SettingsHeading(resources.getString(R.string.about))
+    SettingsCard {
+        Column {
+            val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(resources.getString(R.string.android_app), Modifier.weight(1f), fontSize = 15.sp, color = vc.textPrimary)
+                Text("v$version", fontSize = 14.sp, color = vc.textSecondary)
+            }
+            Updates.Rows()
+            ExportLogRow()
+        }
     }
 }
 

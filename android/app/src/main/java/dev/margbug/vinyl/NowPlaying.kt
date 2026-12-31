@@ -1,6 +1,7 @@
 package dev.margbug.vinyl
 
 import dev.margbug.vinyl.Settings.resources
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import kotlinx.coroutines.delay
@@ -343,6 +344,10 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 }
                 val radio = @Composable {
                     DeviceButton(p, onBackdrop = true)
+                    BareToggle(Icons.Rounded.Bedtime, sleepLabel(p), p.sleepSeconds != 0, vc.accentOnDarkBackdrop,
+                        countdown = p.sleepSeconds.takeIf { it > 0 }?.let { clock(it * 1000L) }) {
+                        app.sleepOpen = true
+                    }
                     if (t.episode) EpisodeSpeed(p.rate)
                     if (p.radio.isNotEmpty()) {
                         TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {
@@ -648,6 +653,7 @@ private fun BareToggle(
     description: String,
     active: Boolean,
     accent: Color,
+    countdown: String? = null,
     onClick: () -> Unit,
 ) {
     val tint by animateColorAsState(if (active) accent else Color.White.copy(alpha = 0.6f), label = "toggle")
@@ -658,8 +664,12 @@ private fun BareToggle(
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop })
-        Spacer(Modifier.height(3.dp))
-        Box(Modifier.size(4.dp).clip(CircleShape).background(if (active) accent else Color.Transparent))
+        if (countdown != null) {
+            Text(countdown, color = accent, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+        } else {
+            Spacer(Modifier.height(3.dp))
+            Box(Modifier.size(4.dp).clip(CircleShape).background(if (active) accent else Color.Transparent))
+        }
     }
 }
 

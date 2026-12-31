@@ -15,6 +15,7 @@ private let madeForYou = "spotify:page:0JQ5DAt0tbjZptfcdMSKl3"
 
 /// The listener's picture, or their initial, or a person nobody is; it opens the settings.
 final class AccountButton: UIControl {
+    private let badge = UpdateBadge()
     private let art = cover("", 36, radius: 18), letter = label("", 16, .semibold), person = symbol("person.fill", 16)
     init() {
         super.init(frame: .zero)
@@ -26,6 +27,9 @@ final class AccountButton: UIControl {
             v.centerXAnchor.constraint(equalTo: centerXAnchor).isActive = true
             v.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
+        addSubview(badge)
+        badge.topAnchor.constraint(equalTo: topAnchor).isActive = true
+        badge.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = String(localized: "账户设置")
@@ -303,6 +307,10 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
             field.placeholder = String(localized: "歌曲、艺人、专辑、播客")
             field.delegate = self
         }
+        let paste = UIImage(systemName: "doc.on.clipboard")
+        paste?.accessibilityLabel = String(localized: "粘贴并打开 Spotify 链接")
+        searchBar.setImage(paste, for: .bookmark, state: .normal)
+        searchBar.showsBookmarkButton = true
         super.viewDidLoad()
     }
 
@@ -329,13 +337,17 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
         focused = false
         if query.isEmpty { load() }
     }
+    func searchBarBookmarkButtonClicked(_ bar: UISearchBar) {
+        guard bar.text?.isEmpty != false else { return }
+        SpotifyLink.open(UIPasteboard.general.string ?? "", fromPaste: true)
+    }
     func searchBarSearchButtonClicked(_ bar: UISearchBar) { submit(bar.text ?? "") }
 
     private func submit(_ text: String) {
         guard searchBar.searchTextField.markedTextRange == nil else { return }
         type(text)
         wait?.cancel()
-        SearchHistory.note(query)
+        if !SpotifyLink.candidate(query) { SearchHistory.note(query) }
         searchBar.resignFirstResponder()
         load()
     }
@@ -358,7 +370,9 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
     private func typed(_ bar: UISearchBar) {
         // Pinyin not yet picked into characters is not a query.
         guard bar.searchTextField.markedTextRange == nil else { return }
-        let new = (bar.text ?? "").trimmingCharacters(in: .whitespaces)
+        let empty = bar.text?.isEmpty != false
+        if bar.showsBookmarkButton != empty { bar.showsBookmarkButton = empty }
+        let new = (bar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard new != query else { return }
         query = new
         // Invalidate pending responses before the debounce, and retire the old tappable rows.
@@ -390,6 +404,10 @@ final class SearchPage: Feed, UISearchResultsUpdating, UISearchBarDelegate {
                 all.insert(Category(uri: chartsURI, name: String(localized: "排行榜"), color: "#8D67AB"), at: 0)
             }
             return [.categories(String(localized: "浏览全部"), all)]
+        }
+        if SpotifyLink.candidate(query) {
+            guard let route = await SpotifyLink.resolve(query)?.route else { return [] }
+            return [SpotifyLink.row(route)]
         }
         let found: Found = try await Vinyl.shared.page("search:" + query) { try await ask { MobileSearch(query, $0) } }
         let blocks: [Block] = [
@@ -909,8 +927,7 @@ final class Album: Feed {
         follow.configuration = c
         let playing = isPlayingThis && vinyl.isPlaying
         for (button, pt) in [(play, deep ? 15.0 : 20.0), (small, 13.0)] {
-            // Black whatever the bar would tint it.
-            button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))?.withTintColor(onAccent, renderingMode: .alwaysOriginal)
+            button.configuration?.image = UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: pt, weight: .bold))
             button.accessibilityLabel = playing ? String(localized: "暂停") : String(localized: "播放")
         }
         if deep {

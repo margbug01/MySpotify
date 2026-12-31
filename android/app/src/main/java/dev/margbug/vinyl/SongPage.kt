@@ -51,11 +51,16 @@ internal data class TrackPage(
 
 @Composable
 internal fun SongPage(id: String) {
-    val accent = ThemePrefs.accent
-    val deep = remember(accent) { deepColors(accent) }
     val key = "song:$id"
     val result = remote(key) { json.decodeFromString<TrackPage>(io { Mobile.trackDetail(id) }) }
     val lyrics = remote("song-lyrics:$id") { io { Mobile.trackLyrics(id) }.trim() }
+    TrackDetailPage(key, result, (lyrics as? Remote.Ok)?.value.orEmpty())
+}
+
+@Composable
+internal fun TrackDetailPage(key: String, result: Remote<TrackPage>, text: String = "") {
+    val accent = ThemePrefs.accent
+    val deep = remember(accent) { deepColors(accent) }
     val track = (result as? Remote.Ok)?.value?.track
     val art = rememberArtworkColors(track?.album?.picUrl.orEmpty())
     val top by animateColorAsState(art.top, tween(400), label = "top")
@@ -67,7 +72,7 @@ internal fun SongPage(id: String) {
         val backdrop = rememberBackdrop()
         val state = rememberLazyListState()
         val beside = isTwoPane() && result is Remote.Ok && (result.value.recommended.isNotEmpty() ||
-            result.value.popular.isNotEmpty() || (lyrics as? Remote.Ok)?.value.orEmpty().isNotBlank())
+            result.value.popular.isNotEmpty() || text.isNotBlank())
         val width = 340.dp
         Box(Modifier.fillMaxSize().then(if (phone) Modifier else Modifier.clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)))) {
             Box(Modifier.fillMaxSize().recordedIn(backdrop).drawBehind {
@@ -77,7 +82,6 @@ internal fun SongPage(id: String) {
                     val queue = remember(page) { listOf(page.track) + page.recommended }
                     val room = LocalDockHeight.current + 24.dp
                     val sections: LazyListScope.() -> Unit = {
-                        val text = (lyrics as? Remote.Ok)?.value.orEmpty()
                         if (text.isNotBlank()) item(key = "lyrics") { SongLyrics(text) }
                         if (page.recommended.isNotEmpty()) item { SectionTitle(resources.getString(R.string.song_recommended)) }
                         itemsIndexed(page.recommended) { i, song ->
@@ -134,7 +138,7 @@ private fun SongHeader(page: TrackPage, queue: List<Track>) {
             fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
         val separator = artistSeparator
         val plain = TextLinkStyles(SpanStyle(color = vc.textPrimary))
-        Text(buildAnnotatedString {
+        if (!t.episode) Text(buildAnnotatedString {
             t.artists.forEachIndexed { i, artist ->
                 if (i > 0) append(separator)
                 if (artist.id.isBlank()) append(artist.name) else {
@@ -163,13 +167,14 @@ private fun SongHeader(page: TrackPage, queue: List<Track>) {
                     else app.play(queue, 0, shuffle = false, from = t.uri)
                 },
             )
+            if (t.episode) return@Row
             val liked = t.likeId in Vinyl.liked
             GlassDisc(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 resources.getString(if (liked) R.string.unlike else R.string.like), if (liked) vc.accent else vc.textPrimary) {
                 if (Vinyl.profile == null) app.signingIn = true else Vinyl.like(t, !liked)
             }
         }
-        TextButton(onClick = { app.menu = TrackActions(t, panel = TrackActions.Panel.Credits) }) {
+        if (!t.episode) TextButton(onClick = { app.menu = TrackActions(t, panel = TrackActions.Panel.Credits) }) {
             Text(resources.getString(R.string.view_credits), color = vc.textPrimary, fontWeight = FontWeight.SemiBold)
         }
     }

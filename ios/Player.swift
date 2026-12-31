@@ -196,6 +196,10 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private let elapsed = label("", 12, .medium, UIColor(white: 1, alpha: 0.6)), left = label("", 12, .medium, UIColor(white: 1, alpha: 0.6))
     private let playIcon = symbol("play.fill", 44, .white)
     private let speed = UIButton(configuration: .plain())
+    private lazy var sleepButton = SleepButton()
+    #if DEBUG
+    func showSleepOptions() { sleepButton.choose() }
+    #endif
     private var toggles: [String: Toggle] = [:]
     private var hearts: [Toggle] = []
     private var controlsView = UIView()
@@ -331,15 +335,18 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         // The system's own button and list of speakers.
         let route = AVRoutePickerView()
         route.tintColor = dimText
-        route.activeTintColor = accent
+        route.activeTintColor = backdropAccent
         fix(route, 40, 44)
         speed.showsMenuAsPrimaryAction = true
         speed.accessibilityLabel = String(localized: "播放速度")
         speed.configuration?.contentInsets = .zero
-        fix(speed, 56, 44)
-        let tools = stack(.horizontal, 0, [lyricsToggle, speed, deviceButton(dimText), route, queueToggle])
+        fix(speed, nil, 44)
+        let speedWidth = speed.widthAnchor.constraint(equalToConstant: 56)
+        speedWidth.priority = .defaultHigh
+        speedWidth.isActive = true
+        let tools = stack(.horizontal, 0, [lyricsToggle, speed, sleepButton, deviceButton(dimText), route, queueToggle])
         tools.distribution = .equalSpacing
-        let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 26)])
+        let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 12)])
         fix(buttons, nil, 60)
 
         for v in [grab, bigSlot, nameRow, headerRow, lyrics, queuePane, controls] as [UIView] {
@@ -524,7 +531,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         let words = rate.formatted(.number.locale(appLocale)) + "×"
         if speed.configuration?.title != words {
             speed.configuration?.title = words
-            speed.configuration?.baseForegroundColor = rate == 1 ? UIColor(white: 1, alpha: 0.6) : accent
+            speed.configuration?.baseForegroundColor = rate == 1 ? UIColor(white: 1, alpha: 0.6) : backdropAccent
             speed.menu = UIMenu(title: String(localized: "播放速度"), children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { r in
                 UIAction(title: r.formatted(.number.locale(appLocale)) + "×", state: r == rate ? .on : .off) { _ in Vinyl.shared.setRate(r) }
             })
@@ -545,8 +552,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         guard UIApplication.shared.applicationState == .active, let t = vinyl.track else { return }
         if built, !view.isHidden { time() }
         ticks += 1
-        // Playing, once a second; else only while the lyrics are awaited.
-        if ticks % 2 == 0, isPlaying || !vinyl.playback.lyrics && t.uri == shownSong && !view.isHidden { vinyl.refresh() }
+        // The sleep timer counts down even while paused.
+        if ticks % 2 == 0, isPlaying || vinyl.playback.sleepSeconds > 0 || !vinyl.playback.lyrics && t.uri == shownSong && !view.isHidden { vinyl.refresh() }
     }
 
     @objc private func sync() {

@@ -141,6 +141,10 @@ fun Sidebar(modifier: Modifier = Modifier) {
             .padding(horizontal = 14.dp),
     ) {
         SidebarSearch()
+        val typed = app.search.text.toString().trim()
+        if (app.history.focused && (app.drawer || current != Page.Search) && isLinkText(typed)) {
+            Box(Modifier.heightIn(max = 128.dp)) { SpotifyLinkResult(typed) }
+        }
         val recent = app.history.focused && app.search.text.isBlank() && app.history.terms.isNotEmpty()
         val sidebarState = androidx.compose.foundation.lazy.rememberLazyListState()
         androidx.compose.runtime.LaunchedEffect(recent) { if (recent) sidebarState.scrollToItem(0) }

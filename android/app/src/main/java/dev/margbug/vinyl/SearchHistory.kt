@@ -90,7 +90,7 @@ internal fun Modifier.searchFocus(): Modifier {
 
 internal fun AppState.submitSearch(term: String = search.text.toString()) {
     query = term.trim()
-    history.update(note = query)
+    if (!isLinkText(query)) history.update(note = query)
 }
 
 internal fun LazyListScope.recentSearches(app: AppState, sidebar: Boolean) {
