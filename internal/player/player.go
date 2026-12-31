@@ -89,15 +89,31 @@ type Player struct {
 	// plays changed.
 	Changed func()
 	Control func(string, any) bool
+	// RepeatCycled hears local choices only. Connect handles its own
+	// requests, which the other device may refuse.
+	RepeatCycled func(before, after RepeatMode)
+	// Cued reports a new play, including reusing the same output for
+	// another pass. Retries and seeks resume the current play instead.
+	// Finished reports that there is no next track to cue.
+	Finished     func()
+	SoundChanged func(at time.Time, sounding bool)
+	// Fading moves the current listen out of the way for the next.
+	// The old output can still play or stall until the page lets it go.
+	Fading      func()
+	FadeChanged func(at time.Time, sounding, done bool)
+	leaving     soundOutput
+	Cued        func(track spotify.Track, automatic bool)
+	advancing   bool // inside the automatic transition and any synchronous Connect command
 
-	queue   []spotify.Track
-	order   []int // the queue's indices in play order: shuffled or not
-	at      int   // where in order the current track is, -1 for none
-	shuffle bool
-	repeat  RepeatMode
-	volume  float64
-	eq      []float64 // the gain of each band in dB, nil with the equalizer off
-	norm    float64   // the loudness songs are brought to, in LUFS; 0 for as they are
+	queue        []spotify.Track
+	queueAccount string // private replay queues stay with the listener, even after a source is cleared
+	order        []int  // the queue's indices in play order: shuffled or not
+	at           int    // where in order the current track is, -1 for none
+	shuffle      bool
+	repeat       RepeatMode
+	volume       float64
+	eq           []float64 // the gain of each band in dB, nil with the equalizer off
+	norm         float64   // the loudness songs are brought to, in LUFS; 0 for as they are
 	// crossfade is how many seconds a song overlaps the next, 0 for none;
 	// crossing is set while the song after starts over it, and overlap is how
 	// long it fades in over, taken by the song it opens.
@@ -115,6 +131,7 @@ type Player struct {
 	radioGen   int             // counts radios, to drop what an old one gives
 	feeding    bool            // the feed is asked
 	awaiting   bool            // at the queue's end, for what the feed gives
+	autoFeed   bool            // an end, not a skip, began the wait
 
 	track *spotify.Track
 	out   Output
@@ -385,19 +402,24 @@ func (p *Player) ended() {
 	// Played to its end, under Spotify Connect too: the next 429 waits
 	// 30 seconds again, not the 8 minutes the last ones came to.
 	p.throttles, p.flaky, p.outages = 0, 0, 0
+	p.advancing = true
+	defer func() { p.advancing = false }()
 	if p.control("advance", nil) {
 		return
 	}
 	if p.repeat == RepeatOne {
+		p.cued(*p.track)
 		p.out.Seek(0)
 		p.out.Play()
 		return
 	}
 	if p.at+1 >= len(p.order) && p.feed != nil {
+		p.finishPlay()
 		p.awaitFeed()
 		return
 	}
 	if p.at+1 >= len(p.order) && p.repeat == RepeatOff {
+		p.finishPlay()
 		p.playing = false
 		p.sync()
 		return
@@ -407,6 +429,9 @@ func (p *Player) ended() {
 	// licences Spotify gives a device only so many of in a few hours.
 	if at := (p.at + 1) % len(p.order); p.queue[p.order[at]].ID == p.track.ID {
 		p.at = at
+		next := p.queue[p.order[at]]
+		p.track = &next
+		p.cued(next)
 		p.out.Seek(0)
 		p.out.Play()
 		p.sync()
@@ -426,7 +451,7 @@ func (p *Player) failed(msg string, licence int, wait time.Duration) {
 			log.Printf("player: %dk licence refused; falling back to 128k", p.media.Bitrate/1000)
 			from := p.Position()
 			p.stop()
-			p.loadSkipping(p.at, p.skipped, true, from)
+			p.loadSkipping(p.at, p.skipped, true, from, false)
 			return
 		}
 		spotify.UndoDowngrade(p.track.URI())
@@ -559,7 +584,7 @@ func (p *Player) throttled(wait time.Duration) {
 			}
 			p.waiting = false
 			if p.playing {
-				p.loadSkipping(p.at, p.skipped, true, p.pending)
+				p.loadSkipping(p.at, p.skipped, true, p.pending, false)
 			}
 		})
 	})
@@ -587,7 +612,7 @@ func (p *Player) again(wait time.Duration, msg string) {
 			}
 			p.waiting = false
 			if p.playing {
-				p.loadSkipping(p.at, p.skipped, true, p.pending)
+				p.loadSkipping(p.at, p.skipped, true, p.pending, false)
 			}
 		})
 	})
@@ -608,7 +633,7 @@ func (p *Player) skip(at, skipped int) {
 		p.sync()
 		return
 	}
-	p.loadSkipping((at+1)%len(p.order), skipped+1, p.playing, 0)
+	p.loadSkipping((at+1)%len(p.order), skipped+1, p.playing, 0, true)
 }
 
 // PlayQueue replaces the queue with tracks and plays the one at start.
@@ -618,15 +643,51 @@ func (p *Player) PlayQueue(tracks []spotify.Track, start int) {
 
 // PlayContext replaces the queue with tracks, passing contextURI to Connect when non-empty.
 func (p *Player) PlayContext(contextURI string, tracks []spotify.Track, start int) {
+	p.playContext(contextURI, tracks, start, "")
+}
+
+// PlayAccountQueue keeps a private queue local to an account. The account
+// is never sent to Connect as a context or as track metadata. It reports
+// whether the queue was replaced here, rather than on another device.
+func (p *Player) PlayAccountQueue(account string, tracks []spotify.Track, start int) bool {
+	return account != "" && p.playContext("", tracks, start, account)
+}
+
+func (p *Player) playContext(contextURI string, tracks []spotify.Track, start int, account string) bool {
 	if len(tracks) == 0 {
-		return
+		return false
 	}
 	start = min(max(start, 0), len(tracks)-1)
 	p.endRadio()
-	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI}) {
-		return
+	gen := p.gen
+	if p.control("play", QueueRequest{Tracks: tracks, Start: start, ContextURI: contextURI, Account: account}) {
+		// Through Connect it plays here at once too (StartQueue), unless
+		// another device plays or Connect is away.
+		return p.gen != gen
 	}
-	p.playQueue(tracks, start)
+	p.StartQueue(tracks, start, account)
+	return true
+}
+
+// ForgetAccountQueue drops the previous account's queue and pending loads
+// on sign-out. An ordinary queue keeps its usual pause and resume behavior.
+func (p *Player) ForgetAccountQueue() bool {
+	if p.queueAccount == "" {
+		return false
+	}
+	p.gen++
+	p.seekGen++
+	p.endRadio()
+	p.stop()
+	p.queueAccount = ""
+	p.track, p.queue, p.order, p.at = nil, nil, nil, -1
+	p.loading, p.playing, p.waiting, p.video = false, false, false, false
+	p.pending, p.err = 0, ""
+	p.media, p.cover, p.lyrics, p.lyricsLoaded = nil, nil, nil, false
+	p.ahead.id, p.ahead.lines = "", nil
+	p.upNext.id, p.upNext.m = "", nil
+	p.sync()
+	return true
 }
 
 // playQueue makes tracks the queue here and plays the one at start.
@@ -654,6 +715,7 @@ func (p *Player) PlayRadio(name string, tracks []spotify.Track, feed func(got fu
 	shuffle := p.shuffle
 	p.shuffle = false
 	if !p.control("play", QueueRequest{Tracks: tracks, Start: 0}) {
+		p.queueAccount = ""
 		p.endRadio()
 		p.playQueue(tracks, 0)
 	}
@@ -673,6 +735,7 @@ func (p *Player) RadioFrom(name string, tracks []spotify.Track, feed func(got fu
 	next := newTracks(queue, tracks)
 	queue = append(queue, next...)
 	if !p.control("upnext", next) {
+		p.queueAccount = ""
 		p.queue, p.order, p.at = queue, make([]int, len(queue)), 0
 		for i := range p.order {
 			p.order[i] = i
@@ -773,6 +836,8 @@ func (p *Player) refill() {
 		case !p.awaiting:
 		case p.at+1 < len(p.order):
 			p.awaiting = false
+			p.advancing = p.autoFeed
+			defer func() { p.advancing = false }()
 			p.load(p.at + 1)
 		default:
 			// The radio has nothing more: it stops at its end.
@@ -786,6 +851,7 @@ func (p *Player) refill() {
 // awaitFeed waits at the end of a radio's queue for what its feed gives.
 func (p *Player) awaitFeed() {
 	p.awaiting = true
+	p.autoFeed = p.advancing
 	p.refill()
 }
 
@@ -827,50 +893,52 @@ func (p *Player) upcoming() []spotify.Track {
 // Connect, Spotify is asked to queue it: what it holds is what plays next,
 // and put here only, tr was gone at its next word.
 func (p *Player) PlayNext(tr spotify.Track) {
+	p.QueueTrack(tr, true, "")
+}
+
+// AddToQueue puts tr at the end of the queue, and reports whether it did:
+// not if queued already. With nothing queued, it plays tr.
+func (p *Player) AddToQueue(tr spotify.Track) bool {
+	return p.QueueTrack(tr, false, "")
+}
+
+// QueueTrack puts tr next or last. Mixing in a private selection binds
+// the resulting queue to its account only when the queue actually changes.
+func (p *Player) QueueTrack(tr spotify.Track, next bool, account string) bool {
 	if p.at < 0 || len(p.order) == 0 {
-		p.PlayQueue([]spotify.Track{tr}, 0)
-		return
+		p.playContext("", []spotify.Track{tr}, 0, account)
+		return true
 	}
-	if (p.track == nil || p.track.ID != tr.ID) && p.control("queue", tr) {
-		return
+	// A repeat can be next even when its first occurrence is behind us.
+	if next && p.at+1 < len(p.order) && p.queue[p.order[p.at+1]].ID == tr.ID {
+		return false
 	}
-	if i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID }); i >= 0 {
+	if (!next || p.track == nil || p.track.ID != tr.ID) && p.control("queue", QueueRequest{Tracks: []spotify.Track{tr}, Account: account}) {
+		return true
+	}
+	i := slices.IndexFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID })
+	if i >= 0 {
 		k := slices.Index(p.order, i)
-		if k == p.at {
-			return
+		if !next || k == p.at {
+			return false
 		}
 		p.order = slices.Delete(p.order, k, k+1)
 		if k < p.at {
 			p.at--
 		}
-		p.order = slices.Insert(p.order, p.at+1, i)
 	} else {
 		tr.Queued = true
-		p.order = slices.Insert(p.order, p.at+1, len(p.queue))
+		i = len(p.queue)
 		p.queue = append(p.queue, tr)
 	}
-	p.sync()
-}
-
-// AddToQueue puts tr at the end of the queue, and reports whether it did:
-// not if queued already. With nothing queued, it plays tr. Played through
-// Spotify Connect, Spotify is asked to queue it, as PlayNext: the queue
-// here is then what is left of the playlist playing, and a song further
-// down it was turned away as queued.
-func (p *Player) AddToQueue(tr spotify.Track) bool {
-	if p.at < 0 || len(p.order) == 0 {
-		p.PlayQueue([]spotify.Track{tr}, 0)
-		return true
+	if next {
+		p.order = slices.Insert(p.order, p.at+1, i)
+	} else {
+		p.order = append(p.order, i)
 	}
-	if p.control("queue", tr) {
-		return true
+	if account != "" {
+		p.queueAccount = account
 	}
-	if slices.ContainsFunc(p.queue, func(t spotify.Track) bool { return t.ID == tr.ID }) {
-		return false
-	}
-	tr.Queued = true
-	p.order = append(p.order, len(p.queue))
-	p.queue = append(p.queue, tr)
 	p.sync()
 	return true
 }
@@ -961,7 +1029,11 @@ func (p *Player) CycleRepeat() {
 	if p.control("repeat", mode) {
 		return
 	}
+	before := p.repeat
 	p.repeat = mode
+	if p.RepeatCycled != nil {
+		p.RepeatCycled(before, mode)
+	}
 }
 
 // Current returns the track playing or loading, or nil.
@@ -978,6 +1050,61 @@ func (p *Player) Loading() bool { return p.loading || p.awaiting }
 
 // Ready reports whether the current track has loaded, to play.
 func (p *Player) Ready() bool { return p.out != nil }
+
+type soundChange struct {
+	at             time.Time
+	running, faded bool
+}
+
+// soundOutput is an Output that knows when it is heard: asked to play, it
+// may still be loading, or have run out of what is loaded.
+type soundOutput interface {
+	Output
+	// onSound has fn called, off the player's thread, once there are changes
+	// to take.
+	onSound(fn func())
+	takeSound() []soundChange
+	sounding() bool
+	// faded notes that the song has faded out under the next.
+	faded()
+}
+
+// FlushSound delivers buffered page events before the player changes
+// tracks, samples the current state or closes the last listen on quit.
+func (p *Player) FlushSound() {
+	if out, ok := p.out.(soundOutput); ok {
+		p.flushSound(out)
+	}
+	if p.leaving != nil {
+		p.flushSound(p.leaving)
+	}
+}
+
+func (p *Player) flushSound(out soundOutput) {
+	for _, c := range out.takeSound() {
+		switch {
+		case p.leaving == out:
+			p.FadeChanged(c.at, c.running, c.faded)
+			if c.faded {
+				p.leaving = nil
+			}
+		case p.out == out && p.SoundChanged != nil:
+			p.SoundChanged(c.at, c.running && p.playing && !p.seeking)
+		}
+	}
+}
+
+// Sounding reports whether the song is heard here. Playing alone is a
+// request, even while there is no audio yet.
+func (p *Player) Sounding() bool {
+	if !p.playing || p.out == nil || p.seeking || p.IsRemote() {
+		return false
+	}
+	if o, ok := p.out.(soundOutput); ok {
+		return o.sounding()
+	}
+	return p.out.Playing()
+}
 
 // Err returns why the current track did not play, or "".
 func (p *Player) Err() string { return l10n.T(p.err) }
@@ -1006,12 +1133,13 @@ func (p *Player) Next() {
 	if at >= len(p.order) {
 		if p.feed != nil {
 			p.stop()
+			p.finishPlay()
 			p.awaitFeed()
 			return
 		}
 		at = 0
 	}
-	p.loadSkippingKind(at, 0, true, 0, true)
+	p.loadSkippingKind(at, 0, true, 0, true, true)
 }
 
 func (p *Player) Prev() {
@@ -1047,7 +1175,7 @@ func (p *Player) PrevTrack() {
 
 // Jump plays the queue's track i.
 func (p *Player) Jump(i int) {
-	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{Tracks: p.queue, Start: i})) {
+	if i >= 0 && i < len(p.queue) && (p.control("jump", i) || p.control("play", QueueRequest{Tracks: p.queue, Start: i, Account: p.queueAccount})) {
 		return
 	}
 	for k, v := range p.order {
@@ -1081,12 +1209,13 @@ func (p *Player) TogglePlay() {
 			p.playing = !p.playing
 			p.sync()
 		case len(p.order) > 0:
-			p.loadSkipping(max(p.at, 0), 0, true, p.pending)
+			p.loadSkipping(max(p.at, 0), 0, true, p.pending, false)
 		}
 		return
 	}
 	out := p.out
 	if p.playing {
+		p.FlushSound()
 		p.playing = false
 		p.fade.fade(0, fadeOut, func() {
 			p.post(func() {
@@ -1137,6 +1266,7 @@ func (p *Player) Seek(t time.Duration) {
 		p.sync()
 		return
 	}
+	p.FlushSound()
 	p.seekGen++
 	gen := p.seekGen
 	p.seeking, p.seekTo = true, t
@@ -1199,6 +1329,8 @@ func (p *Player) nearEnd() {
 	p.throttles, p.flaky, p.outages = 0, 0, 0
 	// With Spotify Connect, the song goes on as it does at the end of one: its
 	// state moves on, which loads the next.
+	p.advancing = true
+	defer func() { p.advancing = false }()
 	if p.control("advance", next.URI()) {
 		p.crossing = 0
 		return
@@ -1519,13 +1651,27 @@ func (p *Player) CloseWeb() {
 }
 
 func (p *Player) stop() {
+	p.FlushSound()
 	lead := p.crossing
 	p.crossing, p.overlap = 0, 0
 	if out := p.out; out != nil {
 		if f, ok := out.(interface{ FadeAway() }); ok && lead > 0 {
 			// As the song after starts, this one fades out over it.
 			f.FadeAway()
-			time.AfterFunc(lead+time.Second, out.Close)
+			closeOut := out.Close
+			if old, ok := out.(soundOutput); ok && p.Fading != nil && p.FadeChanged != nil {
+				if p.leaving != nil {
+					p.FadeChanged(time.Now(), false, true)
+				}
+				p.leaving = old
+				p.Fading()
+				closeOut = func() {
+					// Also end a fade never reported back.
+					old.faded()
+					old.Close()
+				}
+			}
+			time.AfterFunc(lead+time.Second, closeOut)
 			p.overlap = lead.Seconds()
 		} else {
 			// Paused first, it fades out over a few milliseconds, rather than
@@ -1534,7 +1680,11 @@ func (p *Player) stop() {
 			time.AfterFunc(100*time.Millisecond, out.Close)
 		}
 	}
+	hadOutput := p.out != nil
 	p.out = nil
+	if hadOutput && p.SoundChanged != nil {
+		p.SoundChanged(time.Now(), false)
+	}
 	p.showsVideo = false
 	p.seeking = false
 	p.fade.attach(nil, 1)
@@ -1542,7 +1692,19 @@ func (p *Player) stop() {
 
 // load plays the track at order[at], skipping those that cannot play.
 func (p *Player) load(at int) {
-	p.loadSkipping(at, 0, true, 0)
+	p.loadSkipping(at, 0, true, 0, true)
+}
+
+func (p *Player) cued(t spotify.Track) {
+	if p.Cued != nil {
+		p.Cued(t, p.advancing)
+	}
+}
+
+func (p *Player) finishPlay() {
+	if p.Finished != nil {
+		p.Finished()
+	}
 }
 
 // skipSettleDelay is how long a burst of rapid Next presses settles before
@@ -1566,9 +1728,10 @@ func (p *Player) cancelLoad() {
 }
 
 // loadSkipping loads the track at order[at], to play or not, from from,
-// skipping those that cannot play: skipped of them so far.
-func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
-	p.loadSkippingKind(at, skipped, play, from, false)
+// skipping those that cannot play: skipped of them so far. fresh says it is
+// a new play, not one going on, as after a retry.
+func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, fresh bool) {
+	p.loadSkippingKind(at, skipped, play, from, false, fresh)
 }
 
 // loadSkippingKind cues the track at once so the queue and title follow the
@@ -1576,9 +1739,12 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration) {
 // when userSkip is part of a rapid burst of Next presses. A skip within the
 // burst window only settles once its timer still holds the newest token, so
 // one ResolveMedia and one licence belong to the track that finally plays.
-func (p *Player) loadSkippingKind(at, skipped int, play bool, from time.Duration, userSkip bool) {
+func (p *Player) loadSkippingKind(at, skipped int, play bool, from time.Duration, userSkip, fresh bool) {
 	wasLoading := p.loading
 	gen, t := p.cue(at, play, from)
+	if fresh {
+		p.cued(t)
+	}
 	p.skipped = skipped
 	spotify.CancelDowngradeProbe(t.URI())
 	// Asked now, the licence would be turned away and the wait begin anew.
@@ -1787,6 +1953,15 @@ func (p *Player) open(gen int, m *spotify.Media, v *spotify.Video) {
 		}
 	}
 	currentOutput := p.out
+	if out, ok := p.out.(soundOutput); ok && p.SoundChanged != nil {
+		out.onSound(func() {
+			p.post(func() {
+				if gen == p.gen && p.out == currentOutput || p.leaving == out {
+					p.flushSound(out)
+				}
+			})
+		})
+	}
 	if out, ok := p.out.(interface{ OnNear(func()) func() }); ok {
 		out.OnNear(func() {
 			p.post(func() {
@@ -2109,13 +2284,14 @@ var (
 
 // Session is where playback was left, to pick up again.
 type Session struct {
-	Queue    []spotify.Track `json:"queue"`
-	Order    []int           `json:"order"`
-	At       int             `json:"at"`
-	Shuffle  bool            `json:"shuffle"`
-	Repeat   RepeatMode      `json:"repeat"`
-	Position int64           `json:"position"` // milliseconds
-	Radio    string          `json:"radio,omitempty"`
+	QueueAccount string          `json:"queue_account,omitempty"`
+	Queue        []spotify.Track `json:"queue"`
+	Order        []int           `json:"order"`
+	At           int             `json:"at"`
+	Shuffle      bool            `json:"shuffle"`
+	Repeat       RepeatMode      `json:"repeat"`
+	Position     int64           `json:"position"` // milliseconds
+	Radio        string          `json:"radio,omitempty"`
 }
 
 // Session returns where playback is, or false with nothing queued.
@@ -2124,13 +2300,14 @@ func (p *Player) Session() (Session, bool) {
 		return Session{}, false
 	}
 	return Session{
-		Queue:    p.queue,
-		Order:    p.order,
-		At:       p.at,
-		Shuffle:  p.shuffle,
-		Repeat:   p.repeat,
-		Position: p.SongPosition().Milliseconds(),
-		Radio:    p.radio,
+		QueueAccount: p.queueAccount,
+		Queue:        p.queue,
+		Order:        p.order,
+		At:           p.at,
+		Shuffle:      p.shuffle,
+		Repeat:       p.repeat,
+		Position:     p.SongPosition().Milliseconds(),
+		Radio:        p.radio,
 	}, true
 }
 
@@ -2149,7 +2326,7 @@ func (p *Player) Restore(s Session) {
 		}
 		seen[i] = true
 	}
-	p.queue, p.order = s.Queue, s.Order
+	p.queueAccount, p.queue, p.order = s.QueueAccount, s.Queue, s.Order
 	p.shuffle, p.repeat = s.Shuffle, s.Repeat%3
 	p.cue(s.At, false, time.Duration(s.Position)*time.Millisecond)
 }

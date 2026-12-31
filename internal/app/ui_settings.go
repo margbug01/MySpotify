@@ -64,6 +64,13 @@ func (a *app) settingsPage(c *ui.Context) {
 		}
 
 		group(l10n.T("账号"), func() {
+			if a.cliRevokePending {
+				row(l10n.T("允许 CLI 访问听歌数据"), l10n.T("CLI 仍可能读取之前的账号，请检查文件权限后重试撤权"), func() {
+					if ui.Button(c.Key("cli-retry"), l10n.T("重试")).Clicked() {
+						a.setCLIAccount("")
+					}
+				})
+			}
 			if a.profile == nil {
 				row(l10n.T("未登录"), l10n.T("登录 Spotify 后才能听歌，免费账号也能完整播放"), func() {
 					// In the main window already, which the login
@@ -85,6 +92,35 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.signOut()
 				}
 			})
+			if a.profile != nil && prof.UserID != "" && a.historyDir != "" {
+				row(l10n.T("导出听歌数据"), l10n.T("将当前账号在本机的全部播放和操作记录保存为 JSONL 文件，包含 Spotify 账号 ID"), func() {
+					if ui.Button(c.Key("export"), l10n.T("导出")).Disabled(a.exporting != nil).Clicked() {
+						a.exportHistory()
+					}
+				})
+				a.importRows(c, row)
+				allowed := s.CLIAccount == prof.UserID
+				row(l10n.T("允许 CLI 访问听歌数据"), l10n.T("允许本机程序通过命令行读取当前账号的播放和操作记录，关闭播放器后仍可读取"), func() {
+					ui.Switch(c.Key("cli-history"), &allowed).Label(l10n.T("允许 CLI 访问听歌数据")).Disabled(s.path == "" || a.cliRevokePending).OnClick(func() {
+						if allowed {
+							a.setCLIAccount(prof.UserID)
+						} else {
+							a.setCLIAccount("")
+						}
+					})
+				})
+				if allowed && a.cliPath != "" {
+					row(l10n.T("命令行工具路径"), a.cliPath, func() {
+						if ui.Button(c.Key("cli-copy"), l10n.T("复制路径")).Clicked() {
+							if copyText(a.cliPath) != nil {
+								a.toast = l10n.T("复制路径失败")
+							} else {
+								a.toast = l10n.T("已复制路径")
+							}
+						}
+					})
+				}
+			}
 		})
 
 		// Only on macOS, the one with a notch player.
@@ -486,7 +522,7 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.clearCache()
 				}
 			})
-			row(l10n.T("清除听歌统计"), l10n.T("删除本机记下的听歌记录，听歌统计从头算起"), func() {
+			row(l10n.T("清除听歌统计"), l10n.T("删除所有账号的本机播放，保留操作和导入批次"), func() {
 				if ui.Button(c.Key("clear-plays"), l10n.T("清除")).Clicked() {
 					a.forgetPlays()
 				}

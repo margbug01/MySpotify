@@ -349,7 +349,7 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []spotify.Track, ours, playin
 		if ours {
 			a.pl.TogglePlay()
 		} else {
-			a.playQueue(songs, a.playStart(songs))
+			a.playContext("", songs, a.playStart(songs), spotify.HomeItem{}, "daily", "collection")
 		}
 	}
 }
@@ -383,7 +383,7 @@ func (a *app) dailyPicks(c *ui.Context, songs []spotify.Track, ours bool) {
 				})
 			})
 			if row.Clicked() {
-				a.playQueue(songs, i)
+				a.playContext("", songs, i, spotify.HomeItem{}, "daily", "track")
 			}
 		}
 	})
@@ -517,7 +517,7 @@ func (a *app) dailyPage(c *ui.Context) {
 						if ours {
 							a.pl.TogglePlay()
 						} else {
-							a.playQueue(songs, a.playStart(songs))
+							a.playContext("", songs, a.playStart(songs), spotify.HomeItem{}, "daily", "collection")
 						}
 					}
 					a.shuffleSwitch(c)

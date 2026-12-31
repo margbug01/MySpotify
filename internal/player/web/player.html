@@ -57,6 +57,7 @@ function finishOverlap() {
   if (leaving) {
     const old = leaving;
     leaving = null;
+    send(old.gen, 'faded', old.a.currentTime);
     destroy(old);
   }
   if (cur) {

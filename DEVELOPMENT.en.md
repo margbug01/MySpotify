@@ -33,12 +33,15 @@ Needs Go 1.27.3 or later, and no cgo.
 ```
 go test ./...
 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o outputs/MySpotify.exe .
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o outputs/myspotify-cli.exe ./cmd/myspotify-cli
 ```
 
-The macOS app and dmg use MyGo's own packaging command (run it on a Mac; the output is in `build.noindex/darwin-arm64/`, and `-skip-dmg` makes only the app):
+Run the packaging script from the repository root. It builds `myspotify-cli` for each target and passes its arguments to `go tool mygo build`, so MyGo packages and updates the CLI with the player. The CLI sits next to the player on Windows and Linux and in `.app/Contents/Resources/` on macOS.
+
+You can build Windows packages in Git Bash. Build Linux packages on Linux or macOS to preserve executable permissions. Build the macOS app and dmg on a Mac (for example, in `build.noindex/darwin-arm64/`), adding `-skip-dmg` for just the app.
 
 ```
-go tool mygo build
+sh scripts/build.sh
 ```
 
 The icons are all drawn by `tools/icons.py` (on Windows, with Pillow, using headless Edge to render the SVGs). `resources/icon.svg`/`icon.png` is the program's icon; `icon-small.svg` is a simplified version for 16–24 pixels (two grooves, thicker); `icon.ico` combines the two by size. `internal/app/tray.png` is the template icon for the tray and the Mac menu bar (only black and transparent: drawn white automatically on a dark Windows taskbar, tinted by macOS itself). `AppIcon.icon` is the Icon Composer document for the Mac Dock (light and dark backgrounds, `macos.icon` in `mygo.json`; it's compiled in only when `mygo build` runs on a Mac with Xcode 26, otherwise falling back to an `.icns` made from `icon.png`). After changing the icon or version, run `python tools/icons.py` first, then regenerate `rsrc_windows_amd64.syso`, which holds the icon, version information and manifest (also change the version in `mygo.json`):
@@ -58,7 +61,7 @@ macOS arm64 / amd64, Windows amd64 and Linux amd64 are packaged at once on a Mac
 
    ```sh
    MYGO_UPDATER_PRIVATE_KEY="$(cat "$HOME/Library/Application Support/mygo/update-keys/MySpotify/mygo-update.key")" \
-     go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
+     sh scripts/build.sh -platform darwin/arm64,darwin/amd64,windows/amd64,linux/amd64
    ```
 
 5. Create a `v<version>` release on GitHub. Save it as a draft first, upload all the attachments, and after checking them publish it and set it as Latest. The app reads the manifest in the latest release and can't see drafts, so it never finds a manifest whose archive hasn't finished uploading.

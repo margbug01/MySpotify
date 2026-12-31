@@ -31,6 +31,7 @@ type playbackSession struct {
 	Filter string  `json:"source_filter,omitempty"`
 	Sort   sortKey `json:"source_sort,omitempty"`
 	Desc   bool    `json:"source_desc,omitempty"`
+	DayLen int     `json:"source_day_len,omitempty"` // original queue length, without the date
 }
 
 // saveSession keeps where playback is, if it moved on since last kept.
@@ -42,6 +43,8 @@ func (a *app) saveSession() {
 	saved := playbackSession{Session: s, Source: a.activeSourceID()}
 	if saved.Source != "" {
 		saved.Filter, saved.Sort, saved.Desc = a.playSource.filter, a.playSource.sort, a.playSource.desc
+	} else if s.QueueAccount != "" && s.Radio == "" && a.playSource.dayLen <= len(s.Queue) {
+		saved.DayLen = a.playSource.dayLen
 	}
 	b, err := json.Marshal(saved)
 	if err != nil || string(b) == a.savedSession {
@@ -108,10 +111,21 @@ func (a *app) restoreSession() {
 	if json.Unmarshal(b, &s) != nil {
 		return
 	}
+	// Earlier calendar builds kept just the length. There is no safe
+	// account to restore those unidentified queues to.
+	if s.QueueAccount != "" && s.QueueAccount != a.historyAccount() || s.DayLen > 0 && s.QueueAccount == "" {
+		return
+	}
 	a.savedSession = string(b)
+	if s.Source == "" && s.Radio == "" && s.DayLen > 0 && s.DayLen <= len(s.Queue) {
+		// Restore can notify the session saver as it cues the track.
+		a.playSource = playSource{dayLen: s.DayLen}
+	}
 	a.pl.Restore(s.Session)
 	if s.Source != "" && a.pl.Current() != nil {
 		a.setPlaySource(s.Source, a.pl.Queue(), s.Filter, s.Sort, s.Desc)
+	} else if a.pl.Current() == nil {
+		a.playSource = playSource{}
 	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed())
@@ -167,6 +181,7 @@ func (a *app) restoreHome() {
 		return
 	}
 	a.profile = s.Profile
+	a.checkCLIAccount(a.profile)
 	a.mine, a.saved, a.followed = s.Mine, s.Saved, s.Followed
 	// Older snapshots were always Chinese. Keep account data across languages,
 	// but wait for fresh localized headings rather than showing the old ones.

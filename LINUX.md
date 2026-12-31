@@ -5,20 +5,20 @@
 
 ## 构建与交付
 
-在仓库根目录使用 go.mod 指定的 Go 工具链和 MyGo（不要单独安装最新版）：
+在 Linux 或 macOS 上打包，以保留播放器和 CLI 的可执行权限。在仓库根目录使用 go.mod 指定的 Go 工具链和 MyGo（不要单独安装最新版）：
 
 ```sh
-go test ./internal/...
-go tool mygo build -platform linux/amd64
+go test ./...
+sh scripts/build.sh -platform linux/amd64
 # 可选：同时构建两种架构
-go tool mygo build -platform linux/amd64,linux/arm64
+sh scripts/build.sh -platform linux/amd64,linux/arm64
 ```
 
 不需要在 macOS 上安装 GTK 开发包或交叉 C 编译器。CLI 使用 Linux 后端、纯 Go 动态库绑定跨编译，再直接生成 Debian 包，不要求宿主安装 dpkg-deb。不要添加 `-upload`。
 
 输出在 `build.noindex/linux-amd64/`（arm64 对应 `linux-arm64`）：
 
-- `vinyl`、`vinyl.png`、`vinyl.desktop`，以及 LICENSE 和 licenses；
+- `vinyl`、`myspotify-cli`、`vinyl.png`、`vinyl.desktop`，以及 LICENSE 和 licenses；
 - `vinyl_0.4.16_amd64.deb`；
 - `vinyl-0.4.16-linux-amd64.tar.gz`；
 - `install.sh`、Arch Linux 的 `PKGBUILD`，以及输出根目录的 `SHA256SUMS`。

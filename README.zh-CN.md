@@ -115,6 +115,39 @@ Linux 提供实验性 `.deb` / `.tar.gz` 构建。amd64 默认使用 Qt WebEngin
 
 「设置 › 全局快捷键」还可以给播放/暂停、下一首、上一首各设一个组合键，切到别的应用也能用。
 
+### 用命令行查询听歌数据
+
+在「设置 › 账号」打开「允许 CLI 访问听歌数据」，点「复制路径」。`myspotify-cli` 随播放器分发，不修改系统 `PATH`。播放器关闭后也能查询本机已保存的记录。
+
+在 Windows PowerShell 中，把引号内的路径换成刚复制的路径。下面的命令查询 12 月 23 日当天的播放记录。
+
+```powershell
+& "D:\Apps\MySpotify\myspotify-cli.exe" history --from 2026-12-23 --to 2026-12-24 --type play
+```
+
+在 macOS 或 Linux 终端中，把 `cli` 设为复制的路径。
+
+```sh
+cli="/Applications/MySpotify.app/Contents/Resources/myspotify-cli"
+"$cli" history --artist "周杰伦" --track "晴天" --limit 10
+"$cli" history --type action --all
+"$cli" --help
+```
+
+| 选项 | 查询规则 |
+| --- | --- |
+| `--from`、`--to` | 开始时间包含在内，结束时间不包含。可只指定一端。日期按本机零点计算，也可传入带时区的时间，如 `2026-12-23T20:00:00+08:00` |
+| `--type` | `play` 只查播放，`action` 只查操作。省略时同时查询两类 |
+| `--artist`、`--track` | 歌手名、歌曲名部分匹配，忽略大小写。组合时须匹配同一首歌。歌单操作匹配后保留整条操作记录 |
+| `--limit N` | 筛选后取最近 N 条。默认取最近 100 条，指定时间范围时默认不限条数 |
+| `--all` | 查询所有时间的匹配记录，可配合类型、歌手和歌曲筛选，不能与时间范围或条数限制同用 |
+
+手动导出时保留默认选项，文件内容就与 `history --all` 一致。结果按时间从早到晚输出为 JSONL。日期筛选沿用导出的时间依据。没有匹配项时输出为空。未授权或参数有误时，错误写入标准错误，退出码非零。
+
+CLI 访问默认关闭。开启后，本机能运行该工具的程序都能读取授权账号的记录，包含账号 ID。CLI 始终排除未标明账号的旧记录。关闭开关、退出登录或切换账号会撤销授权，保留本机数据。开关只控制此工具，不改变原始日志文件的访问权限。
+
+设置文件只读时，播放器会单独保存撤权标记。若两处都无法写入，原授权可能仍有效。恢复写入权限后，请在「设置 › 账号」中点「重试」，退出登录后也能操作。
+
 ### 用 AppleScript 读正在放的（macOS）
 
 脚本可以只读地查到正在放什么，写法和「音乐」App 差不多：
@@ -232,6 +265,16 @@ MV 是 FairPlay 加密的，macOS 不让任何截图、录屏软件拿到加密�
 | 设置、播放进度、本机播放记录、日志 | `%APPDATA%\Vinyl` | `~/Library/Application Support/Vinyl` |
 | 登录态 | `%LOCALAPPDATA%\Vinyl\WebView2` | `~/Library/WebKit/dev.margbug.vinyl` |
 | 续期用的 cookies（加密） | `%LOCALAPPDATA%\Vinyl\account-cookies` | `~/Library/Application Support/Vinyl/account-cookies` |
+
+每首听满 30 秒的歌都会记入本机的 `history/v1/plays.jsonl`，短于一分钟的歌听满一半也算。循环逐遍记录，暂停、等待和回拖不拆分播放。`history/v1/actions.jsonl` 记录切换单曲循环、喜欢、收藏、关注、编辑歌单和撤销等成功操作。两份日志都不保存搜索词，退出登录后仍保留。听歌统计按账号显示，旧日志直接读取，未标明账号的旧播放可在「本机未归属记录」中查看。「设置 › 缓存」里的「清除听歌统计」会删除所有账号及未归属的新旧本机播放，保留操作记录，Spotify 音乐库不受影响。
+
+在「设置 › 账号」的「导出听歌数据」一行点「导出」，即可保存当前账号在本机的全部播放和操作记录。只有发现未标明账号的旧播放记录时，才会询问是否一并导出。这些记录可能来自其他人，默认不勾选。分享文件前请注意其中的账号 ID 和听歌习惯。
+
+换机后登录同一账号，在「导入听歌数据」一行点「导入」，选择 MySpotify 的 JSONL 档案或 Spotify 的 ZIP 下载包、听歌历史 JSON 文件。确认前可核对目标账号、日期、数量和排除原因。部分 Spotify 文件没有账号标记，请留意导入的账号。导入只恢复本机记录，不会重新在 Spotify 上点喜欢或编辑歌单。
+
+每次导入单独保存在 `history/v1/imports/`。相同的播放 ID 或操作 ID 只计一次。跨来源唯一匹配的播放合并显示，原始记录保存在 `myspotify.merged_plays`。点「管理」可分开显示或撤销整批导入。撤销会保留本机记录和其他批次仍引用的记录。清除本机播放会保留导入批次。手动导出和授权 CLI 查询都包含导入的歌曲播放，包括未达到统计门槛的短播放。
+
+JSONL 每行是一条播放（`type=play`）或操作（`type=action`）。播放用 `ms_played` 记录实际收听毫秒数，已知的 UTC 结束时间写在 `ts`。`myspotify` 里有版本 `schema_version`（1）、来源 `record_source`、播放 ID `play_id` 和已知的循环关系 `repeat_of`。`date_basis` 标明排序依据，优先用首次出声时间 `started_at`，其次用旧记录的 `legacy_at`，只有结束时间时用 `ts`。操作按发起时间 `at` 排序，版本、来源、`event_id` 和已有的 `play_id`、`undo_of` 关联都在顶层。缺失字段保持缺失。
 
 cookies 加密保存：Windows 用 DPAPI 绑定当前登录用户，macOS 的密钥放在登录钥匙串里，单拷走这个文件解不开，退出登录或登录失效时会删掉。文件夹叫 Vinyl 是这个项目原来的名字，改名时没动，免得大家被登出。
 

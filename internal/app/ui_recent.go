@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -100,14 +101,17 @@ type queued struct {
 	n     int
 }
 
-// playSource is the list, artist or podcast the current queue was played
-// from, together with the playlist filter and sort it started under.
+// playSource records where the queue started, including the playlist's
+// filter and sort or the size of a day's history when it was played.
 type playSource struct {
-	id     string
-	filter string
-	sort   sortKey
-	desc   bool
-	tracks map[string]bool
+	id         string
+	filter     string
+	sort       sortKey
+	desc       bool
+	tracks     map[string]bool
+	day        time.Time
+	dayLen     int
+	unassigned bool
 }
 
 func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, sort sortKey, desc bool) {
@@ -116,6 +120,17 @@ func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, so
 		a.playSource = playSource{}
 		return
 	}
+	a.playSource = playSource{
+		id:     id,
+		filter: strings.TrimSpace(filter),
+		sort:   sort,
+		desc:   desc,
+		tracks: trackIDs(tracks),
+	}
+}
+
+// Spotify may return the requested song or its playable replacement.
+func trackIDs(tracks []spotify.Track) map[string]bool {
 	set := make(map[string]bool, len(tracks))
 	for _, t := range tracks {
 		if t.ID != "" {
@@ -125,13 +140,7 @@ func (a *app) setPlaySource(id string, tracks []spotify.Track, filter string, so
 			set[t.LinkedFrom] = true
 		}
 	}
-	a.playSource = playSource{
-		id:     id,
-		filter: strings.TrimSpace(filter),
-		sort:   sort,
-		desc:   desc,
-		tracks: set,
-	}
+	return set
 }
 
 // activeSourceID returns the URI of the collection currently active in the
@@ -201,19 +210,46 @@ func connectContextURI(id string) string {
 	return ""
 }
 
+// A day's queue is anonymous to Connect. Keep repeats, skipping rows
+// without a playable ID. A negative row means Play All.
+func (a *app) playDay(tracks []spotify.Track, row int) {
+	queue := make([]spotify.Track, 0, len(tracks))
+	start := -1
+	for i, tr := range tracks {
+		if tr.ID == "" || !tr.Playable() {
+			continue
+		}
+		if i == row {
+			start = len(queue)
+		}
+		queue = append(queue, tr)
+	}
+	selection := "track"
+	if row < 0 && len(queue) > 0 {
+		start, selection = a.playStart(queue), "collection"
+	}
+	if start >= 0 {
+		a.playContext("", queue, start, spotify.HomeItem{}, "history", selection)
+	}
+}
+
 // playFrom plays tracks from start, as from, a list, an artist or a
 // podcast: once a song of them plays, from goes first among what was
 // played lately, which Spotify hears nothing of.
 func (a *app) playFrom(from spotify.HomeItem, tracks []spotify.Track, start int) {
+	a.playFromContext(from, itemContextURI(from), tracks, start, "collection")
+}
+
+func itemContextURI(from spotify.HomeItem) string {
 	id := from.ID()
 	if from.Artist != nil && id != "" {
 		id = artistURI(id)
 	}
-	a.playFromContext(from, connectContextURI(id), tracks, start)
+	return connectContextURI(id)
 }
 
-func (a *app) playFromContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, start int) {
-	if !a.playContext(contextURI, tracks, start) {
+func (a *app) playFromContext(from spotify.HomeItem, contextURI string, tracks []spotify.Track, start int, selection string) {
+	if !a.playContext(contextURI, tracks, start, from, "", selection) {
 		return
 	}
 	a.queuedFrom = nil
@@ -235,12 +271,16 @@ func (a *app) playFromContext(from spotify.HomeItem, contextURI string, tracks [
 // playPlaylistFrom plays tracks from pl and records the page's active filter
 // and sort with the playback source.
 func (a *app) playPlaylistFrom(pl *spotify.Playlist, tracks []spotify.Track, start int) {
+	a.playPlaylistSelection(pl, tracks, start, "collection")
+}
+
+func (a *app) playPlaylistSelection(pl *spotify.Playlist, tracks []spotify.Track, start int, selection string) {
 	filter := strings.TrimSpace(a.plFilter)
 	ctxURI := ""
 	if filter == "" && a.plSort == sortNone {
 		ctxURI = connectContextURI(pl.ID)
 	}
-	a.playFromContext(spotify.HomeItem{List: pl}, ctxURI, tracks, start)
+	a.playFromContext(spotify.HomeItem{List: pl}, ctxURI, tracks, start, selection)
 	if a.playSource.id == spotify.NormalizeSourceID(pl.ID) {
 		a.playSource.filter = filter
 		a.playSource.sort = a.plSort
