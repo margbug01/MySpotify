@@ -1,6 +1,11 @@
 package mobile
 
-import "vinyl/internal/spotify"
+import (
+	"strings"
+
+	"vinyl/internal/player"
+	"vinyl/internal/spotify"
+)
 
 // TrackDetail returns spotify.TrackPage JSON for a bare track ID.
 func TrackDetail(id string) (string, error) { return asJSON(spotify.TrackDetail(id)) }
@@ -8,10 +13,20 @@ func TrackDetail(id string) (string, error) { return asJSON(spotify.TrackDetail(
 // TrackCredits returns spotify.Credits JSON in Spotify's group order.
 func TrackCredits(id string) (string, error) { return asJSON(spotify.TrackCredits(id)) }
 
-// TrackLyrics returns plain text independently of the playing song.
+// TrackLyrics returns the words of a song that need not play, a line each: as
+// the player finds them, or those Spotify has without times.
 func TrackLyrics(id string) string {
-	text, _ := spotify.PlainLyrics(id)
-	return text
+	var words []string
+	for _, line := range player.FindLyrics(spotify.Track{ID: id}) {
+		if text := strings.TrimSpace(line.Text); text != "" && text != "♪" {
+			words = append(words, text)
+		}
+	}
+	if len(words) == 0 {
+		text, _ := spotify.PlainLyrics(id)
+		return text
+	}
+	return strings.Join(words, "\n")
 }
 
 // UserProfile returns spotify.UserPage JSON for a username.

@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -131,11 +133,12 @@ private fun SongHeader(page: TrackPage, queue: List<Track>) {
         Text(t.name, Modifier.padding(top = 16.dp), color = vc.textPrimary, textAlign = TextAlign.Center,
             fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
         val separator = artistSeparator
+        val plain = TextLinkStyles(SpanStyle(color = vc.textPrimary))
         Text(buildAnnotatedString {
             t.artists.forEachIndexed { i, artist ->
                 if (i > 0) append(separator)
                 if (artist.id.isBlank()) append(artist.name) else {
-                    withLink(LinkAnnotation.Clickable(artist.id) { app.open(Page.Artist(artistUri(artist.id))) }) { append(artist.name) }
+                    withLink(LinkAnnotation.Clickable(artist.id, plain) { app.open(Page.Artist(artistUri(artist.id))) }) { append(artist.name) }
                 }
             }
         }, Modifier.padding(vertical = 4.dp), color = vc.textPrimary, textAlign = TextAlign.Center, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
