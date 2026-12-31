@@ -25,6 +25,8 @@ type Host interface {
 	// LoadPage has the app's hidden web view load url, the page that plays
 	// (player.html), or leave the page it has for nothing when url is "".
 	LoadPage(url string)
+	// LoadVideo opens a separate visible page. An empty URL releases it.
+	LoadVideo(url string)
 	// Changed hands over the state of playback (State) when what plays,
 	// whether it plays or where it is changed.
 	Changed(state string)
@@ -70,6 +72,9 @@ func Start(dataDir, cache string, h Host) {
 				w.Cache = pl.Cache
 			}
 			return w, err
+		}
+		pl.NewVideo = func() (*player.Web, error) {
+			return player.NewVideoPage(h.LoadVideo)
 		}
 		if nativeAudio != nil {
 			nativeAudio(pl)

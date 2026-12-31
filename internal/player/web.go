@@ -132,6 +132,14 @@ func NewPageWeb(load func(url string), unload func()) (*Web, error) {
 	return w, nil
 }
 
+// NewVideoPage plays in the app's visible web view, driven through /commands.
+func NewVideoPage(load func(string)) (*Web, error) {
+	return NewPageWeb(func(url string) {
+		// The query must precede the fragment carrying the control key.
+		load(strings.Replace(url, "?", "?video=1&", 1))
+	}, func() { load("") })
+}
+
 // controlled has the page take its commands from /commands, with a key of
 // its own, as a browser MyGo does not drive does; it returns the page's
 // address, which carries the key.

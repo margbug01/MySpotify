@@ -273,4 +273,8 @@
     <string name="search_recent">Ricerche recenti</string>
     <string name="search_clear">Cancella le ricerche recenti</string>
     <string name="search_forget">Elimina ricerca</string>
+    <string name="video">Video</string>
+    <string name="video_unavailable">Questo video al momento non è disponibile</string>
+    <string name="fullscreen">Schermo intero</string>
+    <string name="exit_fullscreen">Esci da schermo intero</string>
 </resources>

@@ -186,6 +186,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     private let card = UIView(), content = UIView()
     private let art = CoverView(frame: .zero), artShadow = UIView(), back = CoverView(frame: .zero)
+    let video = Video()
     private let bigSlot = UIView(), smallSlot = UIView()
     private let names = [UILabel(), UILabel()], smallNames = [UILabel(), UILabel()]
     private var nameRow = UIStackView(), headerRow = UIStackView()
@@ -268,7 +269,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             return b
         }
         for l in names + smallNames { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
-        nameRow = stack(.horizontal, 10, [nameColumn(names, 23, 19), heart(), more(20)], align: .center)
+        nameRow = stack(.horizontal, 10, [nameColumn(names, 23, 19), video.toggle, heart(), more(20)], align: .center)
         fix(smallSlot, 52, 52)
         headerRow = stack(.horizontal, 12, [smallSlot, nameColumn(smallNames, 17, 14), heart(), more(18)], align: .center)
 
@@ -412,7 +413,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         art.clipsToBounds = true
         art.layer.cornerCurve = .continuous
         art.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        artShadow.addSubview(art)
+        artShadow.insertSubview(art, at: 0)
+        video.sync(vinyl.playback)
+        art.isHidden = vinyl.playback.showsVideo
         view.addSubview(artShadow)
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(drag))
@@ -534,6 +537,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     /// Follows the player from the start, and asks it where it is while the app is on screen: the time and
     /// the lyrics move on without a word.
     func start() {
+        artShadow.addSubview(video)
+        view.addSubview(artShadow)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(sync), name: .playback, object: nil)
         center.addObserver(self, selector: #selector(sync), name: .library, object: nil)
@@ -543,13 +548,15 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     @objc private func tick() {
         guard UIApplication.shared.applicationState == .active, let t = vinyl.track else { return }
-        if built, !view.isHidden { time() }
+        if built, !view.isHidden { time(); video.tick() }
         ticks += 1
         // Playing, once a second; else only while the lyrics are awaited.
         if ticks % 2 == 0, isPlaying || !vinyl.playback.lyrics && t.uri == shownSong && !view.isHidden { vinyl.refresh() }
     }
 
     @objc private func sync() {
+        video.sync(vinyl.playback)
+        art.isHidden = vinyl.playback.showsVideo
         guard built else { return }
         guard vinyl.track != nil else { return hide() }
         let playing = wasPlaying
@@ -602,6 +609,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         content.alpha = min(1, max(0, (p - 0.3) / 0.6))
         artShadow.frame = mix(miniArtFrame, artTarget, p)
         art.frame = artShadow.bounds
+        video.fit()
         art.layer.cornerRadius = mix(7, split || mode == .cover ? 14 : 8, p)
         artShadow.layer.shadowOpacity = Float(0.45 * p)
         root.sink(p)
@@ -994,7 +1002,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
     /// The line at the song's position: the last begun, -1 before the first.
     private var now: Int {
         guard synced else { return -1 }
-        let ms = Int(Vinyl.shared.position * 1000)
+        let ms = Int(Vinyl.shared.lyricTime)
         var low = 0, high = lines.count
         while low < high {
             let mid = (low + high) / 2
@@ -1050,7 +1058,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         let next = current + 1 < lines.count ? lines[current + 1].at : line.at + 5000
         // Most of the way to the next line, where the line's own end is not known.
         let end = line.end > line.at ? min(line.end, max(next, line.at + 1)) : line.at + (next - line.at) * 85 / 100
-        cell.light(min(1, max(0, (Vinyl.shared.position * 1000 - Double(line.at)) / Double(max(1, end - line.at)))))
+        cell.light(min(1, max(0, (Vinyl.shared.lyricTime - Double(line.at)) / Double(max(1, end - line.at)))))
     }
 
     func tableView(_: UITableView, numberOfRowsInSection: Int) -> Int { lines.count }
@@ -1068,7 +1076,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         if tapped?() == true { return }
         guard synced, let at = table.indexPathForRow(at: g.location(in: table)) else { return }
         looking = false
-        Vinyl.shared.seek(Double(lines[at.row].at) / 1000)
+        Vinyl.shared.seek(Double(lines[at.row].at + Vinyl.shared.playback.videoLeadMs) / 1000)
     }
 }
 

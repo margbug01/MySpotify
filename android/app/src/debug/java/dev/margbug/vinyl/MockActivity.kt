@@ -21,6 +21,10 @@ class MockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val screen = intent.getStringExtra("screen")
+        if (screen == "video" || screen == "video-podcast") {
+            showVideoMock(screen == "video-podcast")
+            return
+        }
         if (screen !in listOf("track", "credits", "profile")) {
             startActivity(Intent(this, CatalogMockActivity::class.java).apply {
                 putExtra("screen", screen)
@@ -93,7 +97,7 @@ class CatalogMockActivity : MainActivity() {
             while (Vinyl.restoring) delay(100)
             // Nobody asks Go what is on from here: it would say nothing is.
             appVisible = false
-            set("profile", Profile(userId = "alex", nickname = "Alex"))
+            setMockState("profile", Profile(userId = "alex", nickname = "Alex"))
             val screen = intent.getStringExtra("screen")
             if (screen == "lists" || screen == "searches" || screen == "releases") {
                 showCollection(screen)
@@ -101,9 +105,9 @@ class CatalogMockActivity : MainActivity() {
                 return@launch
             }
             val on = json.decodeFromString<Playlist>(io { Mobile.detail(album) })
-            set("saved", setOf(album))
+            setMockState("saved", setOf(album))
             val remote = intent.getBooleanExtra("remote", false)
-            set("playback", Playback(track = on.tracks[3], playing = true, positionMs = 141_000, durationMs = on.tracks[3].duration,
+            setMockState("playback", Playback(track = on.tracks[3], playing = true, positionMs = 141_000, durationMs = on.tracks[3].duration,
                 remote = remote, device = if (remote) "Living Room" else ""))
             val by = json.decodeFromString<ArtistPage>(io { Mobile.artist(singer) })
             val home = json.decodeFromString<Home>(io { Mobile.homeFacet("") })
@@ -168,10 +172,10 @@ class CatalogMockActivity : MainActivity() {
             }
         }
     }
+}
 
-    private fun set(name: String, value: Any) {
-        val field = Vinyl::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        (field.get(null) as MutableState<Any>).value = value
-    }
+internal fun setMockState(name: String, value: Any) {
+    val field = Vinyl::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    (field.get(null) as MutableState<Any>).value = value
 }

@@ -31,6 +31,7 @@ open class MainActivity : ComponentActivity() {
             SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
+        state.nowPlaying = savedInstanceState?.getBoolean("nowPlaying") == true && Vinyl.playback.track != null
         ThemePrefs.init(this)
         Vinyl.start(this)
         Updates.start(applicationContext)
@@ -73,16 +74,23 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("nowPlaying", state.nowPlaying)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onResume() {
         super.onResume()
-        if (Vinyl.page.isNotEmpty() && !Vinyl.playback.remote) Vinyl.startLocalService()
+        appVisible = true
+        Mobile.setVideoBackground(false)
+        if ((Vinyl.page.isNotEmpty() || Vinyl.videoUrl.isNotEmpty()) && !Vinyl.playback.remote) Vinyl.startLocalService()
         Mobile.wakeConnect()
         ConnectVolume.report()
         Vinyl.languageChanged()
-        appVisible = true
     }
 
     override fun onStop() {
+        if (!isChangingConfigurations) Mobile.setVideoBackground(true)
         Vinyl.runAction { io { Mobile.flushListening() } }
         Mobile.saveSession()
         super.onStop()

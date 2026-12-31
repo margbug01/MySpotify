@@ -581,6 +581,7 @@ private final class SongCell: PressCell {
 final class SongRow: UIView {
     private let number: UILabel, wave = symbol("waveform", 15, accent), art = cover("", 48, radius: 6)
     private let title: UILabel, by: UILabel
+    private let video = symbol("play.rectangle.fill", 13)
     private let dots: UIButton
     private let dark: Bool
     private let line = UIView()
@@ -607,7 +608,7 @@ final class SongRow: UIView {
         dots.isHidden = dark
         dots.addAction(UIAction { [weak self] _ in self?.more?() }, for: .touchUpInside)
         for l in [title, by] { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
-        let row = stack(.horizontal, 12, [number, wave, art, stack(.vertical, 2, [title, by]), dots], align: .center)
+        let row = stack(.horizontal, 12, [number, wave, art, stack(.vertical, 2, [stack(.horizontal, 6, [video, title], align: .center), by]), dots], align: .center)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         line.backgroundColor = UIColor(white: 1, alpha: 0.14)
@@ -651,6 +652,8 @@ final class SongRow: UIView {
         func font(_ weight: UIFont.Weight) -> UIFont { UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: weight)) }
         let words = NSMutableAttributedString(string: named.name, attributes: [.font: font(now ? .semibold : .regular), .foregroundColor: dark ? .white : now ? accent : UIColor.label])
         if named.live { words.append(NSAttributedString(string: " (Live)", attributes: [.font: font(.regular), .foregroundColor: dim])) }
+        video.isHidden = track?.video != true
+        video.tintColor = dim
         title.attributedText = words
         title.lineBreakMode = .byTruncatingTail
     }

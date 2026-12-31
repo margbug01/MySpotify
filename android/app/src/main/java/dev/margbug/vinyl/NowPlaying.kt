@@ -157,6 +157,12 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
     val vc = LocalVinylColors.current
     val p = Vinyl.playback
     val t = p.track ?: return
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    if (fullscreen && p.showsVideo) {
+        FullscreenVideo(p) { fullscreen = false }
+        return
+    }
+    LaunchedEffect(p.showsVideo) { if (!p.showsVideo) fullscreen = false }
     val scope = rememberCoroutineScope()
     // Wide enough, the lyrics or the queue stand beside the cover.
     val screen = LocalConfiguration.current
@@ -342,6 +348,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     }
                 }
                 val radio = @Composable {
+                    if (p.hasVideo) VideoToggle(p) { view = NowPlayingView.Cover }
                     DeviceButton(p, onBackdrop = true)
                     if (t.episode) EpisodeSpeed(p.rate)
                     if (p.radio.isNotEmpty()) {
@@ -356,7 +363,8 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 if (wide) {
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (short) 20.dp else 56.dp)) {
                         Column(Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                            if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            if (p.showsVideo) VideoCover(p, Modifier.weight(1f)) { fullscreen = true }
+                            else if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
                             TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                             error()
                             Spacer(Modifier.height(if (short) 2.dp else 12.dp))
@@ -400,7 +408,8 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     // Center Content: Cover / Lyrics / Queue
                     when (view) {
                         NowPlayingView.Cover -> {
-                            if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
+                            if (p.showsVideo) VideoCover(p, Modifier.weight(1f)) { fullscreen = true }
+                            else if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
                             else Spacer(Modifier.weight(1f))
                             TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
                         }
@@ -668,7 +677,8 @@ fun artistUri(id: String) = if (id.startsWith("spotify:")) id else "spotify:arti
 // AppleSeeker is a thin capsule track at rest that thickens smoothly when held
 // or dragged, seeking only on finger release.
 @Composable
-private fun AppleSeeker(p: Playback) {
+internal fun AppleSeeker(p: Playback) {
+    val seek = LocalPlayerActions.current.seek
     var draggingFraction by remember { mutableStateOf<Float?>(null) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     val duration = p.durationMs.coerceAtLeast(1L)
@@ -700,7 +710,7 @@ private fun AppleSeeker(p: Playback) {
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 change.consume()
-                                Vinyl.seek(seekPositionMs(latest, p.durationMs))
+                                seek(seekPositionMs(latest, p.durationMs))
                                 draggingFraction = null
                                 break
                             }
@@ -741,12 +751,12 @@ private fun AppleSeeker(p: Playback) {
 // second, too coarse to light words by.
 @Composable
 private fun songPosition(p: Playback): State<Long> {
-    val position = remember { mutableLongStateOf(p.positionMs) }
-    LaunchedEffect(p.positionMs, p.playing, p.loading) {
-        position.longValue = p.positionMs
+    val position = remember { mutableLongStateOf(p.lyricPositionMs) }
+    LaunchedEffect(p.lyricPositionMs, p.playing, p.loading, p.rate) {
+        position.longValue = p.lyricPositionMs
         if (!p.playing || p.loading) return@LaunchedEffect
         val start = withFrameMillis { it }
-        while (true) withFrameMillis { position.longValue = p.positionMs + (it - start) }
+        while (true) withFrameMillis { position.longValue = p.lyricPositionMs + ((it - start) * p.rate).toLong() }
     }
     return position
 }
@@ -784,6 +794,7 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
         }
         return
     }
+    val seek = LocalPlayerActions.current.seek
     val position = songPosition(p)
     val current by remember(l) { derivedStateOf { activeLyricIndex(l.lines, position.value, l.synced) } }
     val list = rememberLazyListState()
@@ -825,7 +836,7 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable {
-                        if (l.synced && !tucked) Vinyl.seek(line.at)
+                        if (l.synced && !tucked) seek(p.lyricSeekMs(line))
                         onTouch()
                     }
                     .padding(vertical = 4.dp),
@@ -984,6 +995,7 @@ private fun QueueView(p: Playback, accent: Color) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (t.video) VideoMark(t.episode, Color.White.copy(alpha = 0.72f))
                     if (k > q.at && q.tracks.lastIndex > q.at + 1) {
                         Icon(Icons.Rounded.DragHandle, resources.getString(R.string.reorder), tint = Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(44.dp).padding(10.dp).semantics {
