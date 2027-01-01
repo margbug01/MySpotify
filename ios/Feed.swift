@@ -175,7 +175,6 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
         list.backgroundColor = .clear
         list.alwaysBounceVertical = true
         list.keyboardDismissMode = .onDrag
-        list.delaysContentTouches = false
         list.dataSource = self
         list.delegate = self
         list.contentInset.bottom = 20
@@ -462,7 +461,10 @@ class PressCell: UICollectionViewCell {
         didSet {
             guard isHighlighted != oldValue else { return }
             let down = isHighlighted
-            spring(down ? 0.22 : 0.5, damping: down ? 1 : 0.55) {
+            // Let go of for a scroll, it settles without the bounce that answers a tap.
+            let pan = (superview as? UIScrollView)?.panGestureRecognizer.state
+            let scrolls = pan == .began || pan == .changed
+            spring(down ? 0.22 : 0.5, damping: down || scrolls ? 1 : 0.55) {
                 self.contentView.transform = down ? CGAffineTransform(scaleX: self.depth, y: self.depth) : .identity
             }
         }
