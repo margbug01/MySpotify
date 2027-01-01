@@ -575,9 +575,10 @@ final class Album: Feed {
     private var relatedAlbums: Block?
     private var visibleContext: String?
     private var context: String { visibleContext ?? item.uri }
-    /// An album is short and in its own order: there is nothing to look for or sort.
-    private var searchable: Bool { item.uri == likedURI || kind(of: item.uri) == "playlist" }
-    private var indexed: Bool { searchable || item.isAlbum }
+    /// Only what the listener put together is searched and sorted: an album, a daily mix or another's
+    /// playlist is there to be played.
+    private var searchable: Bool { item.uri == likedURI || got.map(Vinyl.shared.isMine) == true }
+    private var indexed: Bool { item.uri == likedURI || kind(of: item.uri) == "playlist" || item.isAlbum }
     private lazy var tools: ListTools = {
         let tools = ListTools()
         tools.changed = { [weak self] in
@@ -633,7 +634,10 @@ final class Album: Feed {
         if indexed, let index, let got { return try await filtered(got, index, request) }
         let p = try await Album.detail(item.uri)
         guard request == asked else { return [] }
+        let searched = searchable
         got = p
+        // Whose playlist it is shows only now.
+        if searchable != searched { retop() }
         if item.uri != likedURI { item.name = p.name; if !p.cover.isEmpty { item.cover = p.cover } }
         fill()
         if indexed {

@@ -163,6 +163,7 @@ import UIKit
                 if screen == "sleep" { after(0.5) { root.player.showSleepOptions() } }
             case "album": go(.item(Item(uri: album, name: "", cover: "")))
             case "mine", "lists": go(.item(Item(uri: "spotify:playlist:mine", name: "通勤路上", cover: "")))
+            case "daily": go(.item(Item(uri: "spotify:playlist:daily", name: "每日推荐 1", cover: "")))
             case "releases": go(.releases(Item(uri: singer, name: "张敬轩", cover: ""), .albums))
             case "artist": go(.item(Item(uri: "spotify:artist:4tZwfgrHOc3mvqYlEYSvVi", name: "", cover: "")))
             case "live": go(.item(Item(uri: concert, name: "", cover: "")))

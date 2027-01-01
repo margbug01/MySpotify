@@ -846,8 +846,9 @@ private fun CoverTracksPage(uri: String, key: String, r: Remote<Playlist>, art: 
     val beside = isTwoPane()
     val headerWidth = 340.dp
     val filter = rememberTrackFilter(uri)
-    // An album is short and in its own order: there is nothing to look for or sort.
-    val tools = uri == LIKED || p?.kind == "playlist"
+    // Only what the listener put together is searched and sorted: an album, a
+    // daily mix or another's playlist is there to be played.
+    val tools = uri == LIKED || mine
     val view = filter.view(p?.tracks.orEmpty(), p?.takeIf { it.kind == "album" }?.name)
     val queue = view.tracks
     val songState = if (beside) rememberLazyListState() else listState
