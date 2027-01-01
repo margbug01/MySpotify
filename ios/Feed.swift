@@ -152,13 +152,13 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
     func open(_ item: Item) {
         if let e = item.episode { Vinyl.shared.play([e], at: 0) } else { open(.item(item)) }
     }
-    /// Whether the page is dark under the bars at the top, in the light too.
-    var overDark: Bool { false }
+    /// The look of what is under the bars at the top, where the page has its own whatever the app's.
+    var over: UIUserInterfaceStyle { .unspecified }
     /// Has the bars at the top read on what is under them.
     func dress() {
         if let bar = navigationController?.navigationBar, navigationController?.topViewController === self {
-            bar.overrideUserInterfaceStyle = overDark ? .dark : .unspecified
-            bar.tintColor = overDark ? .white : nil
+            bar.overrideUserInterfaceStyle = over
+            bar.tintColor = over == .unspecified ? nil : .label
         }
         Root.current?.dress()
     }
@@ -370,7 +370,7 @@ class Feed: UIViewController, UICollectionViewDataSource, UICollectionViewDelega
             return c
         case .strip(_, let items, _), .grid(_, let items):
             let c: CardCell = cell("card")
-            c.show(items[at.item], lines: wide ? 2 : 1)
+            c.show(items[at.item], lines: wide ? 2 : 1, dim: overrideUserInterfaceStyle == .unspecified ? .secondaryLabel : deepDim)
             return c
         case .categories(_, let all):
             let c: CategoryCell = cell("category")
@@ -491,8 +491,9 @@ private final class CardCell: PressCell {
         fill(column)
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ item: Item, lines: Int) {
+    func show(_ item: Item, lines: Int, dim: UIColor) {
         let round = item.isArtist
+        note.textColor = dim
         art.round = round
         if !round { art.layer.cornerRadius = 10 }
         art.show(item.cover, points: 180)
@@ -589,15 +590,15 @@ final class SongRow: UIView {
     private var height: NSLayoutConstraint!
     private var track: Track?, numbered = false
     private var named = TrackTitle(name: "")
-    private var dim: UIColor
+    private var dim: UIColor, lit = accent
     var more: (() -> Void)?
 
-    /// dark is for the player, white on its own dark; there a list's own handles stand where the dots do.
+    /// dark is for the player, on a cover's colours; there a list's own handles stand where the dots do.
     init(dark: Bool = false) {
         self.dark = dark
-        dim = dark ? UIColor(white: 1, alpha: 0.6) : .secondaryLabel
+        dim = dark ? deepDim : .secondaryLabel
         number = label("", 15, .regular, dim)
-        title = label("", 16, .regular, dark ? .white : .label)
+        title = label("", 16)
         by = label("", 13, .regular, dim)
         dots = icon("ellipsis", 15, dim)
         super.init(frame: .zero)
@@ -612,7 +613,7 @@ final class SongRow: UIView {
         let row = stack(.horizontal, 12, [number, wave, art, stack(.vertical, 2, [stack(.horizontal, 6, [video, title], align: .center), by]), dots], align: .center)
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
-        line.backgroundColor = UIColor(white: 1, alpha: 0.14)
+        line.backgroundColor = coverLine
         line.isHidden = true
         fix(line, nil, 1 / UIScreen.main.scale)
         addSubview(line)
@@ -640,6 +641,8 @@ final class SongRow: UIView {
             dim = style.deep ? deepDim : .secondaryLabel
             for l in [number, by] { l.textColor = dim }
             dots.configuration?.baseForegroundColor = dim
+            lit = style.deep ? backdropAccent : accent
+            wave.tintColor = lit
         }
         alpha = t.unplayable ? 0.4 : 1
         mark()
@@ -651,7 +654,7 @@ final class SongRow: UIView {
         number.isHidden = !numbered || now
         wave.isHidden = !numbered || !now
         func font(_ weight: UIFont.Weight) -> UIFont { UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: weight)) }
-        let words = NSMutableAttributedString(string: named.name, attributes: [.font: font(now ? .semibold : .regular), .foregroundColor: dark ? .white : now ? accent : UIColor.label])
+        let words = NSMutableAttributedString(string: named.name, attributes: [.font: font(now ? .semibold : .regular), .foregroundColor: now ? lit : UIColor.label])
         if named.live { words.append(NSAttributedString(string: " (Live)", attributes: [.font: font(.regular), .foregroundColor: dim])) }
         video.isHidden = track?.video != true
         video.tintColor = dim

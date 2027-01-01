@@ -71,7 +71,7 @@ final class Video: UIControl, WKNavigationDelegate {
     func sync(_ p: Playback) {
         toggle.isHidden = !p.hasVideo
         toggle.configuration?.title = p.track?.episode == true ? String(localized: "视频") : "MV"
-        toggle.configuration?.baseForegroundColor = p.videoOn ? accent : deepDim
+        toggle.configuration?.baseForegroundColor = p.videoOn ? backdropAccent : deepDim
         toggle.accessibilityTraits = p.videoOn ? [.button, .selected] : .button
         if !p.showsVideo { close() }
         isHidden = !p.showsVideo

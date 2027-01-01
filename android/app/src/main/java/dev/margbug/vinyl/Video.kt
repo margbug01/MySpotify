@@ -65,14 +65,14 @@ internal fun VideoMark(episode: Boolean, tint: Color = LocalVinylColors.current.
 @Composable
 internal fun VideoToggle(p: Playback, showCover: () -> Unit) {
     val actions = LocalPlayerActions.current
-    val accent = LocalVinylColors.current.accentOnDarkBackdrop
+    val vc = LocalVinylColors.current
     Box(Modifier.height(48.dp).widthIn(min = 48.dp).clip(CircleShape).toggleable(p.videoOn, role = Role.Switch) {
         if (it) showCover()
         actions.video(it)
     }, contentAlignment = Alignment.Center) {
         Text(videoLabel(p.track?.episode == true), fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            color = if (p.videoOn) Color.Black else Color.White,
-            modifier = Modifier.background(if (p.videoOn) accent else Color.White.copy(alpha = 0.16f), CircleShape)
+            color = if (p.videoOn) vc.onPill else vc.textPrimary,
+            modifier = Modifier.background(if (p.videoOn) vc.accentOnBackdrop else vc.textPrimary.copy(alpha = if (vc.dark) 0.16f else 0.1f), CircleShape)
                 .padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }

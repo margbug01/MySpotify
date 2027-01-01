@@ -23,10 +23,14 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-// ArtworkColors are the colours a page takes from a cover: top, mid and bottom
-// run down it, deep enough for white text; glow is the cover's own colour, to
-// be laid thinly over a light page.
-data class ArtworkColors(val top: Color, val mid: Color, val bottom: Color, val glow: Color) {
+// ArtworkColors are the colours a page and the player take from a cover: top,
+// mid and bottom run down it, deep enough for white text or, if isLight, pale
+// enough for black; glow is the cover's own colour, to be laid thinly over a
+// light page.
+data class ArtworkColors(val top: Color, val mid: Color, val bottom: Color, val glow: Color, val isLight: Boolean = false) {
+    // Dark whatever the cover, for a card in the dark and round a video.
+    val deep: ArtworkColors get() = if (isLight) buildArtworkColors(glow, glow) else this
+
     companion object {
         // What stands before a cover is in, and for one without a colour of
         // its own: black, white, grey.
@@ -42,11 +46,12 @@ data class ArtworkColors(val top: Color, val mid: Color, val bottom: Color, val 
 private val paletteCache = LruCache<String, ArtworkColors>(48)
 
 // rememberArtworkColors loads a cover image off the main thread, extracts its
-// colours once per URL, and returns ArtworkColors with contrast safety.
+// colours once per URL, and returns ArtworkColors with contrast safety. Until
+// another cover's are in, the last one's stay.
 @Composable
 fun rememberArtworkColors(url: String): ArtworkColors {
     val context = LocalContext.current
-    var colors by remember(url) {
+    var colors by remember {
         mutableStateOf(paletteCache.get(url) ?: ArtworkColors.FallbackDark)
     }
     LaunchedEffect(url, Pages.network) {
@@ -72,7 +77,11 @@ fun rememberArtworkColors(url: String): ArtworkColors {
             } catch (_: Exception) {
                 null
             }
-        } ?: return@LaunchedEffect
+        }
+        if (extracted == null) {
+            colors = ArtworkColors.FallbackDark
+            return@LaunchedEffect
+        }
         paletteCache.put(url, extracted)
         colors = extracted
     }
@@ -139,7 +148,7 @@ fun clampForBackdrop(
     var l = hsl[2].coerceIn(targetMinLightness, targetMaxLightness)
     var candidate = hslToColor(h, s, l)
     while (contrastRatio(Color.White, candidate) < minContrastAgainstWhite && l > 0.06f) {
-        l -= 0.025f
+        l -= 0.01f
         candidate = hslToColor(h, s, l)
     }
     return candidate
@@ -159,15 +168,28 @@ fun extractArtworkColors(bitmap: Bitmap): ArtworkColors {
 
 // artworkColorsOf sorts the pixels into hues of 20 degrees and takes the
 // strongest, and a second well away from it for the foot of the page. A speck
-// of colour on a black and white sleeve does not make its page that colour.
+// of colour on a black and white sleeve does not make its page that colour. A
+// sleeve pale for the most part has a haze of its own white instead.
 internal fun artworkColorsOf(pixels: IntArray): ArtworkColors {
     class Hue(var weight: Float = 0f, var count: Int = 0, var r: Float = 0f, var g: Float = 0f, var b: Float = 0f) {
         val color get() = Color(r / weight, g / weight, b / weight)
     }
     val hues = List(18) { Hue() }
+    // Those both bright to the eye and pale: vivid yellow is bright too, but no
+    // pale sleeve.
+    val pale = Hue()
+    var luma = 0f
     for (pixel in pixels) {
         val c = Color(pixel)
         val (h, s, l) = rgbToHsl(c)
+        val y = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+        luma += y
+        if (y >= 0.7f && l >= 0.7f) pale.apply {
+            weight++
+            r += c.red
+            g += c.green
+            b += c.blue
+        }
         if (s < 0.14f || l !in 0.10f..0.88f) continue
         val weight = max(c.red, max(c.green, c.blue)) - min(c.red, min(c.green, c.blue))
         hues[(h / 20f).toInt().coerceIn(0, 17)].apply {
@@ -179,13 +201,33 @@ internal fun artworkColorsOf(pixels: IntArray): ArtworkColors {
         }
     }
     val ranked = hues.filter { it.count > pixels.size / 25 }.sortedByDescending { it.weight }
-    val main = ranked.firstOrNull() ?: return ArtworkColors.FallbackDark
-    val hue = rgbToHsl(main.color)[0]
-    val other = ranked.drop(1).firstOrNull {
-        val away = abs(rgbToHsl(it.color)[0] - hue)
-        it.weight > main.weight / 4 && min(away, 360f - away) > 24f
-    } ?: main
-    return buildArtworkColors(main.color, other.color)
+    val deep = ranked.firstOrNull()?.let { main ->
+        val hue = rgbToHsl(main.color)[0]
+        val other = ranked.drop(1).firstOrNull {
+            val away = abs(rgbToHsl(it.color)[0] - hue)
+            it.weight > main.weight / 4 && min(away, 360f - away) > 24f
+        } ?: main
+        buildArtworkColors(main.color, other.color)
+    } ?: ArtworkColors.FallbackDark
+    val light = luma / pixels.size >= 0.72f && pale.weight / pixels.size >= 0.6f
+    return if (light) paleArtworkColors(pale.color, deep.glow) else deep
+}
+
+// paleArtworkColors is a haze of a pale sleeve's own white. Near white the
+// least cast counts as strong colour, so its strength goes by how far red,
+// green and blue are apart.
+private fun paleArtworkColors(white: Color, glow: Color): ArtworkColors {
+    val cast = max(white.red, max(white.green, white.blue)) - min(white.red, min(white.green, white.blue))
+    val own = rgbToHsl(white)
+    val hue = if (cast < 0.01f) 215f else own[0]
+    val strength = if (cast < 0.01f) 0.12f else min(0.5f, min(own[1], cast * 12))
+    return ArtworkColors(
+        top = hslToColor(hue, strength, 0.89f),
+        mid = hslToColor(hue, strength, 0.94f),
+        bottom = hslToColor(hue, strength, 0.97f),
+        glow = glow,
+        isLight = true,
+    )
 }
 
 // buildArtworkColors makes the stops a page runs down, each dark enough for
@@ -193,9 +235,9 @@ internal fun artworkColorsOf(pixels: IntArray): ArtworkColors {
 fun buildArtworkColors(primaryRaw: Color, secondaryRaw: Color): ArtworkColors {
     if (rgbToHsl(primaryRaw)[1] < 0.08f) return ArtworkColors.FallbackDark
     return ArtworkColors(
-        top = clampForBackdrop(primaryRaw, targetMaxLightness = 0.34f, targetMinLightness = 0.20f, maxSaturation = 0.70f, minContrastAgainstWhite = 7f),
-        mid = clampForBackdrop(primaryRaw, targetMaxLightness = 0.21f, targetMinLightness = 0.12f, maxSaturation = 0.62f, minContrastAgainstWhite = 10f),
-        bottom = clampForBackdrop(secondaryRaw, targetMaxLightness = 0.11f, targetMinLightness = 0.07f, maxSaturation = 0.50f, minContrastAgainstWhite = 14f),
+        top = clampForBackdrop(primaryRaw, targetMaxLightness = 0.36f, targetMinLightness = 0.22f, maxSaturation = 0.78f, minContrastAgainstWhite = 7f),
+        mid = clampForBackdrop(primaryRaw, targetMaxLightness = 0.25f, targetMinLightness = 0.15f, maxSaturation = 0.72f, minContrastAgainstWhite = 9.5f),
+        bottom = clampForBackdrop(secondaryRaw, targetMaxLightness = 0.15f, targetMinLightness = 0.09f, maxSaturation = 0.62f, minContrastAgainstWhite = 12.5f),
         glow = clampForBackdrop(primaryRaw, targetMaxLightness = 0.55f, targetMinLightness = 0.38f, maxSaturation = 1f, minContrastAgainstWhite = 1f),
     )
 }

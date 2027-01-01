@@ -54,6 +54,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -127,6 +128,10 @@ class AppState {
 
     // The page on screen, null for a tab's own.
     val current: Page? get() = stacks.getValue(tab).lastOrNull()
+
+    // The pages, and whether the player, of a cover pale enough for dark text.
+    val pale = mutableStateMapOf<Page, Boolean>()
+    var palePlayer by mutableStateOf(false)
 
     // Whether the artist's page shown still has its picture under the clock.
     var overPicture by mutableStateOf(false)
@@ -240,11 +245,13 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
     val shell = shellFor(screen.screenWidthDp, screen.screenHeightDp)
     val vc = LocalVinylColors.current.let { if (shell == Shell.Phone) it else deskColors(it) }
     val accent = ThemePrefs.accent
-    val deep = remember(accent) { deepColors(accent) }
-    // On a phone a list's page is of its cover's deep colours, in light mode
-    // too, and the dock and the clock over it go with it.
+    // On a phone a list's page is of its cover's colours, deep or pale in light
+    // mode and dark, and the dock and the clock over it go with it.
     val phone = shell == Shell.Phone
     val overDeep = phone && (app.current is Page.Tracks || app.current is Page.Song || app.current is Page.Episode)
+    val palePage = app.current?.let { app.pale[it] } == true
+    val pageColors = remember(accent, palePage) { coverColors(palePage, accent) }
+    val playerColors = remember(accent, app.palePlayer) { coverColors(app.palePlayer, accent) }
     val backdrop = rememberBackdrop()
     val threshold = with(LocalDensity.current) { 20.dp.toPx() }
     val dock = remember(threshold) { DockScroll(threshold) }
@@ -259,11 +266,12 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
     }
 
     val lightIcons = when {
-        app.settings || app.signingIn -> false
-        app.nowPlaying -> true
-        else -> overDeep || phone && app.current is Page.Artist && app.overPicture
+        app.settings || app.signingIn -> vc.dark
+        app.nowPlaying -> !app.palePlayer
+        overDeep -> !palePage
+        else -> vc.dark || phone && app.current is Page.Artist && app.overPicture
     }
-    LaunchedEffect(lightIcons, vc.dark) { onSystemBarLightIcons(lightIcons) }
+    LaunchedEffect(lightIcons) { onSystemBarLightIcons(lightIcons) }
 
     // A sheet of glass blurs the whole app behind it: it is a window of its
     // own, with no backdrop to look through to.
@@ -353,8 +361,8 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                                 is Page.ListeningDay -> ListeningDayPage(top.day)
                                 Page.Search -> SearchPage()
                                 is Page.Tracks -> TracksPage(top.uri)
-                                is Page.Song -> SongPage(top.id)
-                                is Page.Episode -> EpisodePage(top.id)
+                                is Page.Song -> SongPage(top)
+                                is Page.Episode -> EpisodePage(top)
                                 is Page.User -> UserProfilePage(top.username)
                                 is Page.Artist -> ArtistPage(top.uri)
                                 is Page.Discography -> DiscographyPage(top)
@@ -384,7 +392,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                             modifier = Modifier.padding(start = shell.sideWidth),
                         )
                     } else CompositionLocalProvider(
-                        LocalVinylColors provides if (overDeep) deep else vc,
+                        LocalVinylColors provides if (overDeep) pageColors else vc,
                         LocalBackdrop provides backdrop,
                     ) {
                         FloatingBottomDock(
@@ -421,7 +429,7 @@ fun App(app: AppState, onSystemBarLightIcons: (Boolean) -> Unit) {
                 if (shell == Shell.Drawer) SideDrawer(app.drawer && !app.nowPlaying)
                 if (app.devicesOpen) DeviceSheet()
                 if (app.signingIn) SignIn()
-                CompositionLocalProvider(LocalVinylColors provides if (overDeep || app.nowPlaying) deep else vc) {
+                CompositionLocalProvider(LocalVinylColors provides if (app.nowPlaying) playerColors else if (overDeep) pageColors else vc) {
                     if (app.sleepOpen && app.nowPlaying) SleepSheet()
                     app.menu?.let { TrackMenu(it) }
                     app.addTo?.let { AddToPlaylist(it) }

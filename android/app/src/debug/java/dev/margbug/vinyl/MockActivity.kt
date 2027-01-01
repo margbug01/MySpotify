@@ -38,7 +38,7 @@ class MockActivity : ComponentActivity() {
         if (screen !in listOf("track", "credits", "profile", "episode", "link", "sleep", "timer", "about")) {
             startActivity(Intent(this, CatalogMockActivity::class.java).apply {
                 putExtra("screen", screen)
-                putExtra("remote", this@MockActivity.intent.getBooleanExtra("remote", false))
+                this@MockActivity.intent.extras?.let(::putExtras)
             })
             finish()
             return
@@ -136,14 +136,20 @@ class MockActivity : ComponentActivity() {
 //   adb shell am start -n dev.margbug.vinyl/.MockActivity --es screen live
 //
 // screen is home, album, live (a concert on three discs), singer, plain (an
-// artist with no wide picture), daily, menu, playing, stats, lists, searches or releases; --ez remote true
+// artist with no wide picture), daily, menu, playing, lyrics, queue, stats, lists, searches or releases;
+// --es album <uri> has another album, --ez paused true stops the song and --ez remote true
 // has it play on another device. Debug builds alone have it.
 class CatalogMockActivity : MainActivity() {
-    private val album = "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
+    private val album by lazy { intent.getStringExtra("album") ?: "spotify:album:4LH4d3cOWNNsVw41Gqt2kv" }
     private val concert = "spotify:album:6SD5Eb6eI6qeIyVYlIlQV9"
     private val singer = "spotify:artist:2MVfNjocvNrE03cQuxpsWK"
     private val plain = "spotify:artist:16J0pDSrYEctKiVYogq2aI"
     private val daily = "spotify:playlist:daily"
+    private val words = listOf("路灯把影子拉得很长" to "The streetlight stretches our shadows", "我们走过安静的街" to "We walk down a quiet street",
+        "风从山的那边吹来" to "The wind comes over the mountain", "带着一点旧时光" to "Carrying a little of the old days",
+        "你说不必再回头" to "You said there is no need to look back", "我就把话收进口袋" to "So I put my words away",
+        "车窗上起了薄薄的雾" to "A thin mist forms on the window", "远处的灯一盏盏熄灭" to "Far lamps go out one by one",
+        "天亮之前还有一段路" to "There is still some road before dawn", "我们慢慢走" to "We take it slowly")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,8 +167,13 @@ class CatalogMockActivity : MainActivity() {
             val on = json.decodeFromString<Playlist>(io { Mobile.detail(album) })
             setMockState("saved", setOf(album))
             val remote = intent.getBooleanExtra("remote", false)
-            setMockState("playback", Playback(track = on.tracks[3], playing = true, positionMs = 141_000, durationMs = on.tracks[3].duration,
-                remote = remote, device = if (remote) "Living Room" else ""))
+            val at = minOf(3, on.tracks.lastIndex)
+            setMockState("playback", Playback(track = on.tracks[at], playing = !intent.getBooleanExtra("paused", false), positionMs = 141_000,
+                durationMs = on.tracks[at].duration, remote = remote, device = if (remote) "Living Room" else "", lyrics = true))
+            setMockState("queue", Queue(at, on.tracks))
+            setMockState("lyrics", Lyrics(true, words.mapIndexed { i, (text, translation) ->
+                LyricLine(at = 128_000L + i * 4000L, end = 131_500L + i * 4000L, text = text, translation = translation)
+            }))
             val by = json.decodeFromString<ArtistPage>(io { Mobile.artist(singer) })
             val home = json.decodeFromString<Home>(io { Mobile.homeFacet("") })
             val charts = json.decodeFromString(ListSerializer(Playlist.serializer()), io { Mobile.charts() })
@@ -177,8 +188,12 @@ class CatalogMockActivity : MainActivity() {
                 "plain" -> state.open(Page.Artist(plain))
                 "daily" -> state.open(Page.Tracks(daily))
                 "playing" -> state.nowPlaying = true
+                "lyrics", "queue" -> {
+                    state.playerView = if (screen == "queue") NowPlayingView.Queue else NowPlayingView.Lyrics
+                    state.nowPlaying = true
+                }
                 "stats" -> state.open(Page.Listening)
-                "menu" -> state.menu = TrackActions(on.tracks[3])
+                "menu" -> state.menu = TrackActions(on.tracks[at])
             }
             Log.i("Mock", "ready")
         }

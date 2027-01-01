@@ -69,8 +69,8 @@ open class MainActivity : ComponentActivity() {
                     Updates.Installer()
                     App(
                         state,
-                        onSystemBarLightIcons = { forceDarkBars ->
-                            val style = if (forceDarkBars || systemDark) {
+                        onSystemBarLightIcons = { lightIcons ->
+                            val style = if (lightIcons) {
                                 SystemBarStyle.dark(Color.TRANSPARENT)
                             } else {
                                 SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)

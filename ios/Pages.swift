@@ -199,8 +199,9 @@ private final class Hero: UIView {
     private var colours = Artwork.plain
     private func colour(_ new: Artwork) {
         colours = new
+        let deep = new.deep
         func by(_ light: UIColor, _ dark: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? dark : light } }
-        wash.colors = [by(new.tint.withAlphaComponent(0.14), new.top), by(new.tint.withAlphaComponent(0.1), new.mid)]
+        wash.colors = [by(new.tint.withAlphaComponent(0.14), deep.top), by(new.tint.withAlphaComponent(0.1), deep.mid)]
         let edge = by(new.tint.withAlphaComponent(0.22), UIColor(white: 1, alpha: 0.1))
         wash.layer.borderColor = edge.resolvedColor(with: traitCollection).cgColor
     }
@@ -516,13 +517,14 @@ final class Album: Feed {
     private lazy var head = overPicture ? buildArtistHead() : buildHead()
     private lazy var name = label(item.name, overPicture ? 34 : 22, overPicture ? .heavy : .bold, overPicture ? .white : .label, lines: overPicture ? 2 : 3)
     private let badge = symbol("checkmark.seal.fill", 20, UIColor(rgb: 0x4CB3FF))
-    private let by = label("", 17, .semibold, UIColor(white: 1, alpha: 0.92), lines: 2)
+    private let by = label("", 17, .semibold, .label.withAlphaComponent(0.92), lines: 2)
     private lazy var what = label("", 13, .medium, overPicture ? UIColor(white: 1, alpha: 0.88) : dim)
     private lazy var about = label("", 13, .regular, dim, lines: 2)
     /// All but an artist's page are of their cover's colours, top to bottom.
     private var deep: Bool { !item.isArtist }
     private var dim: UIColor { deep ? deepDim : .secondaryLabel }
     private lazy var ground = Wash(Album.ground(.plain), [0, 0.45, 1])
+    private var worn = Artwork.plain
     /// On a phone an artist's picture lies behind the bar and their name.
     private var overPicture: Bool { item.isArtist && !wide }
     private lazy var picture = Picture()
@@ -533,7 +535,7 @@ final class Album: Feed {
     private lazy var aside = head.widthAnchor.constraint(equalToConstant: 300)
     private lazy var play = deep ? pill() : playButton(48)
     /// It takes the big one's place in the bar once that has scrolled away.
-    private lazy var small = deep ? UIButton(configuration: Album.white) : playButton(32)
+    private lazy var small = deep ? UIButton(configuration: Album.solid) : playButton(32)
     private lazy var smallItem: UIBarButtonItem = {
         // The bar resets the alpha of its own views, so what fades sits inside one.
         let holder = UIView()
@@ -547,8 +549,8 @@ final class Album: Feed {
         return item
     }()
     private var docked = false
-    private lazy var shuffle = Toggle("shuffle", deep ? 18 : 21, idle: deep ? .white : .secondaryLabel)
-    private let keep = Toggle("checkmark", 18, off: "plus", dot: false, idle: .white)
+    private lazy var shuffle = Toggle("shuffle", deep ? 18 : 21, idle: deep ? .label : .secondaryLabel, lit: deep ? backdropAccent : accent)
+    private let keep = Toggle("checkmark", 18, off: "plus", dot: false, idle: .label)
     private lazy var keepDisc = disc(keep)
     private let follow = UIButton(configuration: .plain())
     private lazy var barTitle = label(item.name, 16, .semibold)
@@ -568,12 +570,14 @@ final class Album: Feed {
         try await Vinyl.shared.page("list:" + uri) { try await ask { MobileArtist(uri, $0) } }
     }
 
-    override var playlist: Playlist? { searchable && index == nil ? nil : got }
+    override var playlist: Playlist? { indexed && index == nil ? nil : got }
     private var index: SongIndex?
     private var relatedAlbums: Block?
     private var visibleContext: String?
     private var context: String { visibleContext ?? item.uri }
-    private var searchable: Bool { item.isAlbum || item.uri == likedURI || kind(of: item.uri) == "playlist" }
+    /// An album is short and in its own order: there is nothing to look for or sort.
+    private var searchable: Bool { item.uri == likedURI || kind(of: item.uri) == "playlist" }
+    private var indexed: Bool { searchable || item.isAlbum }
     private lazy var tools: ListTools = {
         let tools = ListTools()
         tools.changed = { [weak self] in
@@ -626,16 +630,16 @@ final class Album: Feed {
         }
         if item.uri == likedURI, Vinyl.shared.profile == nil { fill(); return [signInFirst] }
         let request = asked
-        if searchable, let index, let got { return try await filtered(got, index, request) }
+        if indexed, let index, let got { return try await filtered(got, index, request) }
         let p = try await Album.detail(item.uri)
         guard request == asked else { return [] }
         got = p
         if item.uri != likedURI { item.name = p.name; if !p.cover.isEmpty { item.cover = p.cover } }
         fill()
-        if searchable {
+        if indexed {
             let index = SongIndex(p.tracks, albumName: item.isAlbum ? p.name : "")
             self.index = index
-            tools.allowEditing(Vinyl.shared.isMine(p) && p.tracks.count > 1 && p.tracks.allSatisfy { !$0.uid.isEmpty })
+            if searchable { tools.allowEditing(Vinyl.shared.isMine(p) && p.tracks.count > 1 && p.tracks.allSatisfy { !$0.uid.isEmpty }) }
             return try await filtered(p, index, request)
         }
         tracks = p.tracks
@@ -644,7 +648,7 @@ final class Album: Feed {
     }
 
     private func filtered(_ p: Playlist, _ index: SongIndex, _ request: Int) async throws -> [Block] {
-        let selection = tools.selection
+        let selection = searchable ? tools.selection : SongSelection()
         let rows = try await index.rows(selection)
         guard request == asked else { return [] }
         tracks = rows.tracks
@@ -684,9 +688,7 @@ final class Album: Feed {
             let url = item.cover
             Artwork.of(url, points: 280) { [weak self] in
                 guard let self, self.item.cover == url else { return }
-                self.veil.tint($0.top)
-                let colors = Album.ground($0)
-                UIView.transition(with: self.ground, duration: 0.3, options: .transitionCrossDissolve) { self.ground.colors = colors }
+                self.wear($0)
             }
         }
         name.text = item.name
@@ -712,8 +714,24 @@ final class Album: Feed {
         menu()
     }
 
+    /// Takes a cover's colours, and the look that reads on them down to the bars.
+    private func wear(_ new: Artwork) {
+        guard new != worn else { return }
+        worn = new
+        let change = { [self] in
+            veil.tint(new.top)
+            ground.colors = Album.ground(new)
+            overrideUserInterfaceStyle = new.style
+            art.superview?.layer.shadowOpacity = new.isLight ? 0.2 : 0.35
+        }
+        if view.window == nil { change() } else {
+            UIView.transition(with: view, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction], animations: change)
+        }
+        dress()
+    }
+
     private func buildHead() -> UIView {
-        artSide = art.widthAnchor.constraint(equalToConstant: wide ? 232 : 204)
+        artSide = art.widthAnchor.constraint(equalToConstant: wide ? 232 : headCover(view.bounds.size))
         artSide.isActive = true
         art.round = item.isArtist
         art.isAccessibilityElement = false
@@ -780,24 +798,24 @@ final class Album: Feed {
 
     static func ground(_ c: Artwork) -> [UIColor] { [c.top, c.mid, c.bottom] }
 
-    /// White, which stands out on the colours of any cover.
-    static var white: UIButton.Configuration {
+    /// White, or black on a pale cover's colours: it stands out on either.
+    static var solid: UIButton.Configuration {
         var c = UIButton.Configuration.filled()
         c.cornerStyle = .capsule
-        c.baseBackgroundColor = .white
-        c.baseForegroundColor = .black
+        c.baseBackgroundColor = coverPill
+        c.baseForegroundColor = onCoverPill
         c.contentInsets = .zero
         return c
     }
     private func pill() -> UIButton {
-        let b = UIButton(configuration: Album.white)
+        let b = UIButton(configuration: Album.solid)
         b.configuration?.imagePadding = 7
         fix(b, 156, 44)
         return b
     }
     private func disc(_ t: Toggle) -> UIView {
         let v = UIView()
-        v.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        v.backgroundColor = coverDisc
         v.layer.cornerRadius = 22
         fix(v, 44, 44)
         v.addSubview(t)
@@ -937,8 +955,8 @@ final class Album: Feed {
 
     // MARK: How it moves
 
-    /// Dark at the top: always on a cover's colours, and while an artist's picture is there.
-    override var overDark: Bool { deep || (overPicture && !pastPicture) }
+    /// As a cover's colours are, or dark while an artist's picture is there.
+    override var over: UIUserInterfaceStyle { deep ? overrideUserInterfaceStyle : overPicture && !pastPicture ? .dark : .unspecified }
     private var pastPicture = false { didSet { if pastPicture != oldValue { dress() } } }
 
     override func viewDidLoad() {
@@ -955,7 +973,7 @@ final class Album: Feed {
             back.frame = view.bounds
             if deep { back.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
             view.insertSubview(back, at: 0)
-            list.refreshControl?.tintColor = .white
+            list.refreshControl?.tintColor = deep ? .label : .white
         }
         view.insertSubview(veil, aboveSubview: list)
         // A pad's frame is set by hand, to leave the left column free.
@@ -1006,6 +1024,12 @@ final class Album: Feed {
         if overPicture {
             pictureRoom?.constant = max(150, pictureHeight - safe.top)
             scrollViewDidScroll(list)
+        } else if !wide {
+            let side = headCover(view.bounds.size)
+            if side != artSide.constant {
+                artSide.constant = side
+                list.collectionViewLayout.invalidateLayout()
+            }
         }
         guard wide else { return }
         let window = view.window?.bounds.size ?? view.bounds.size

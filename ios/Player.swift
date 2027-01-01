@@ -39,9 +39,15 @@ final class Root: UIViewController {
     /// The page last handed to the phone's tabs.
     private var handed = Route.home
     var playerShown = false { didSet { setNeedsStatusBarAppearanceUpdate() } }
-    override var preferredStatusBarStyle: UIStatusBarStyle { playerShown || showing?.overDark == true ? .lightContent : .default }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        switch playerShown ? player.overrideUserInterfaceStyle : showing?.over ?? .unspecified {
+        case .dark: .lightContent
+        case .light: .darkContent
+        default: .default
+        }
+    }
     /// The bars follow the page on screen: the status bar what is under it, and those at the foot a page
-    /// that is dark all the way down.
+    /// of a cover's colours all the way down.
     func dress() {
         setNeedsStatusBarAppearanceUpdate()
         let style = showing?.overrideUserInterfaceStyle ?? .unspecified
@@ -185,6 +191,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private var ticker: Timer?, ticks = 0
 
     private let card = UIView(), content = UIView()
+    /// The colours of the song's cover, and those on screen: a video always lies on dark ones.
+    private var colours = Artwork.plain, worn = Artwork.plain
+    private let wash = Wash(Album.ground(.plain), [0, 0.45, 1])
     private let art = CoverView(frame: .zero), artShadow = UIView(), back = CoverView(frame: .zero)
     let video = Video()
     private let bigSlot = UIView(), smallSlot = UIView()
@@ -194,8 +203,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private let queuePane = UIView()
     private let queueList = QueueList()
     private let slider = UISlider()
-    private let elapsed = label("", 12, .medium, UIColor(white: 1, alpha: 0.6)), left = label("", 12, .medium, UIColor(white: 1, alpha: 0.6))
-    private let playIcon = symbol("play.fill", 44, .white)
+    private let elapsed = label("", 12, .medium, deepDim), left = label("", 12, .medium, deepDim)
+    private let playIcon = symbol("play.fill", 44)
     private let speed = UIButton(configuration: .plain())
     private lazy var sleepButton = SleepButton()
     #if DEBUG
@@ -241,22 +250,24 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
     private func build() {
         built = true
-        let dimText = UIColor(white: 1, alpha: 0.6)
         card.clipsToBounds = true
         card.layer.cornerCurve = .continuous
-        card.backgroundColor = UIColor(rgb: 0x121212)
+        card.backgroundColor = Artwork.plain.mid
         view.addSubview(card)
         back.contentMode = .scaleAspectFill
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterialDark))
-        let tint = UIView(); tint.backgroundColor = UIColor(rgb: 0x101418, 0.35)
-        for v in [back, blur, tint] { v.frame = card.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; card.addSubview(v) }
+        // The cover's own light, far out of focus, comes thinly through its colours. It is held down, or up
+        // for a pale one, to where text still reads.
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        blur.contentView.backgroundColor = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 1, alpha: 0.4) : UIColor(white: 0, alpha: 0.45) }
+        wash.alpha = 0.76
+        for v in [back, blur, wash] { v.frame = card.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; card.addSubview(v) }
         card.addSubview(content)
 
-        let grab = UIView(); grab.backgroundColor = UIColor(white: 1, alpha: 0.35); grab.layer.cornerRadius = 2.5
+        let grab = UIView(); grab.backgroundColor = .label.withAlphaComponent(0.35); grab.layer.cornerRadius = 2.5
 
         func nameColumn(_ labels: [UILabel], _ big: CGFloat, _ small: CGFloat) -> UIStackView {
-            labels[0].font = .systemFont(ofSize: big, weight: .bold); labels[0].textColor = .white
-            labels[1].font = .systemFont(ofSize: small, weight: .medium); labels[1].textColor = dimText
+            labels[0].font = .systemFont(ofSize: big, weight: .bold); labels[0].textColor = .label
+            labels[1].font = .systemFont(ofSize: small, weight: .medium); labels[1].textColor = deepDim
             return stack(.vertical, 2, labels)
         }
         let heart = { [self] () -> Toggle in
@@ -267,7 +278,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             return t
         }
         func more(_ pt: CGFloat) -> UIButton {
-            let b = icon("ellipsis", pt, .white)
+            let b = icon("ellipsis", pt, .label)
             b.accessibilityLabel = String(localized: "更多")
             b.addAction(UIAction { _ in if let t = Vinyl.shared.track { TrackMenu.show(t) } }, for: .touchUpInside)
             return b
@@ -292,7 +303,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             guard let t = Vinyl.shared.track, !t.episode else { return }
             if Vinyl.shared.playback.radio.isEmpty { Vinyl.shared.startRadio(t.uri, t.name) } else { Vinyl.shared.endRadio(); toast(String(localized: "电台已停止")) }
         }
-        let queueTitle = stack(.horizontal, 6, [label(String(localized: "接下来播放"), 17, .semibold, .white, lines: 2), UIView(), shuffle, again, radio], align: .center)
+        let queueTitle = stack(.horizontal, 6, [label(String(localized: "接下来播放"), 17, .semibold, lines: 2), UIView(), shuffle, again, radio], align: .center)
         // Cut off where the screen is too low for all of it, as a phone held sideways is: it must
         // not push the controls away.
         let list = stack(.vertical, 12, [queueTitle, queueList])
@@ -309,8 +320,8 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         slider.addTarget(self, action: #selector(slid), for: .valueChanged)
         slider.addTarget(self, action: #selector(slidTo), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         slider.accessibilityLabel = String(localized: "播放进度")
-        slider.minimumTrackTintColor = UIColor(white: 1, alpha: 0.9)
-        slider.maximumTrackTintColor = UIColor(white: 1, alpha: 0.2)
+        slider.minimumTrackTintColor = .label.withAlphaComponent(0.9)
+        slider.maximumTrackTintColor = coverTrack
         if #available(iOS 26.0, *) { slider.sliderStyle = .thumbless } else { slider.setThumbImage(UIImage(), for: .normal) }
         let times = stack(.horizontal, 0, [elapsed, UIView(), left])
         func transport(_ v: UIView, _ tap: @escaping () -> Void) -> Press {
@@ -322,9 +333,9 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
             return p
         }
         let buttons = stack(.horizontal, 0, [
-            transport(symbol("backward.fill", 30, .white)) { [weak self] in self?.skip(-1) },
+            transport(symbol("backward.fill", 30)) { [weak self] in self?.skip(-1) },
             transport(playIcon) { Vinyl.shared.togglePlay() },
-            transport(symbol("forward.fill", 30, .white)) { [weak self] in self?.skip(1) },
+            transport(symbol("forward.fill", 30)) { [weak self] in self?.skip(1) },
         ])
         buttons.distribution = .fillEqually
         for (b, name) in zip(buttons.arrangedSubviews, [String(localized: "上一首"), String(localized: "播放或暂停"), String(localized: "下一首")]) { b.accessibilityLabel = name }
@@ -335,7 +346,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         queueToggle.accessibilityLabel = String(localized: "待播清单")
         // The system's own button and list of speakers.
         let route = AVRoutePickerView()
-        route.tintColor = dimText
+        route.tintColor = deepDim
         route.activeTintColor = backdropAccent
         fix(route, 40, 44)
         speed.showsMenuAsPrimaryAction = true
@@ -345,7 +356,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         let speedWidth = speed.widthAnchor.constraint(equalToConstant: 56)
         speedWidth.priority = .defaultHigh
         speedWidth.isActive = true
-        let tools = stack(.horizontal, 0, [lyricsToggle, speed, sleepButton, deviceButton(dimText), route, queueToggle])
+        let tools = stack(.horizontal, 0, [lyricsToggle, speed, sleepButton, deviceButton(deepDim), route, queueToggle])
         tools.distribution = .equalSpacing
         let controls = stack(.vertical, 16, [stack(.vertical, 4, [slider, times]), buttons, pad(tools, 12)])
         fix(buttons, nil, 60)
@@ -489,14 +500,42 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
     private func load() {
         let t = vinyl.track
         shownSong = t?.uri ?? ""
-        art.show(t?.album.picUrl ?? "", points: 480)
-        back.show(t?.album.picUrl ?? "", points: 200)
+        let url = t?.album.picUrl ?? ""
+        art.show(url, points: 480)
+        back.show(url, points: 200)
+        // Known already, they come in along with the song.
+        var known = true
+        Artwork.of(url, points: 200) { [weak self] in
+            guard let self, self.back.url == url else { return }
+            self.colours = $0
+            self.wear(animated: !known)
+        }
+        known = false
         for l in [names[0], smallNames[0]] { l.text = t?.name }
         hearts.forEach { $0.isHidden = t?.episode == true }
         speed.isHidden = t?.episode != true
         time()
         say()
     }
+
+    /// Takes the cover's colours, and the look that reads on them up to the clock.
+    private func wear(animated: Bool) {
+        let new = vinyl.playback.showsVideo ? colours.deep : colours
+        guard new != worn else { return }
+        worn = new
+        let change = { [self] in
+            wash.colors = Album.ground(new)
+            card.backgroundColor = new.mid
+            overrideUserInterfaceStyle = new.style
+            shade()
+            root.setNeedsStatusBarAppearanceUpdate()
+        }
+        guard animated, !view.isHidden else { return change() }
+        UIView.transition(with: card, duration: 0.4, options: [.transitionCrossDissolve, .allowUserInteraction], animations: change)
+    }
+
+    /// The cover's shadow, which a pale ground needs less of.
+    private func shade() { artShadow.layer.shadowOpacity = Float((worn.isLight ? 0.25 : 0.45) * progress) }
 
     /// Who the song is by, or why it does not play.
     private func say() {
@@ -505,7 +544,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         for l in [names[1], smallNames[1]] {
             l.numberOfLines = p.error.isEmpty && !both ? 1 : 2
             l.text = both ? "\(by)\n\(said)" : said
-            l.textColor = p.error.isEmpty ? UIColor(white: 1, alpha: 0.6) : UIColor(rgb: 0xFFB340)
+            l.textColor = p.error.isEmpty ? deepDim : UIColor { UIColor(rgb: $0.userInterfaceStyle == .light ? 0x9A4300 : 0xFFB340) }
         }
     }
 
@@ -534,7 +573,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         let words = rate.formatted(.number.locale(appLocale)) + "×"
         if speed.configuration?.title != words {
             speed.configuration?.title = words
-            speed.configuration?.baseForegroundColor = rate == 1 ? UIColor(white: 1, alpha: 0.6) : backdropAccent
+            speed.configuration?.baseForegroundColor = rate == 1 ? deepDim : backdropAccent
             speed.menu = UIMenu(title: String(localized: "播放速度"), children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { r in
                 UIAction(title: r.formatted(.number.locale(appLocale)) + "×", state: r == rate ? .on : .off) { _ in Vinyl.shared.setRate(r) }
             })
@@ -568,6 +607,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         guard vinyl.track != nil else { return hide() }
         let playing = wasPlaying
         icons()
+        wear(animated: true)
         if vinyl.track?.uri != shownSong { return change() }
         say()
         guard !view.isHidden else { return }
@@ -602,7 +642,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         var r = slot.convert(slot.bounds, to: content).offsetBy(dx: fullFrame.minX, dy: fullFrame.minY)
         if slot === smallSlot { r.origin.y -= headerRow.transform.ty }
         guard !small, !isPlaying else { return r }
-        return r.insetBy(dx: r.width * 0.09, dy: r.height * 0.09)
+        return r.insetBy(dx: r.width * 0.055, dy: r.height * 0.055)
     }
 
     /// Lays everything out at p: 0 is the mini player, 1 the open player.
@@ -618,7 +658,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
         art.frame = artShadow.bounds
         video.fit()
         art.layer.cornerRadius = mix(7, split || mode == .cover ? 14 : 8, p)
-        artShadow.layer.shadowOpacity = Float(0.45 * p)
+        shade()
         root.sink(p)
     }
 
@@ -804,7 +844,7 @@ final class Player: UIViewController, UIGestureRecognizerDelegate {
 
 // MARK: - A bare icon that switches
 
-/// Green with a dot under it when on. It pops as it switches.
+/// The accent's colour with a dot under it when on. It pops as it switches.
 final class Toggle: UIControl {
     private let image: UIImageView
     private let dot = UIView()
@@ -818,16 +858,16 @@ final class Toggle: UIControl {
         return g
     }()
 
-    private let idle: UIColor
-    /// `idle` is the colour while off: the dim white suits the player, a light page needs its own.
-    init(_ name: String, _ pt: CGFloat, off: String? = nil, on: Bool = false, dot hasDot: Bool = true, idle: UIColor = UIColor(white: 1, alpha: 0.6)) {
-        self.name = name; offName = off ?? name; self.pt = pt; self.on = on; self.hasDot = hasDot; self.idle = idle
-        image = symbol(on ? name : off ?? name, pt, .white)
+    private let idle: UIColor, lit: UIColor
+    /// `idle` is the colour while off and `lit` while on: these suit a cover's colours, the app's own pages need others.
+    init(_ name: String, _ pt: CGFloat, off: String? = nil, on: Bool = false, dot hasDot: Bool = true, idle: UIColor = deepDim, lit: UIColor = backdropAccent) {
+        self.name = name; offName = off ?? name; self.pt = pt; self.on = on; self.hasDot = hasDot; self.idle = idle; self.lit = lit
+        image = symbol(on ? name : off ?? name, pt)
         super.init(frame: .zero)
         isAccessibilityElement = true
         accessibilityTraits = .button
         fix(self, 40, 44)
-        dot.backgroundColor = accent
+        dot.backgroundColor = lit
         dot.layer.cornerRadius = 2
         for v in [image, dot] { v.isUserInteractionEnabled = false; v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         fix(dot, 4, 4)
@@ -844,7 +884,7 @@ final class Toggle: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     private func paint() {
-        image.tintColor = on ? accent : idle
+        image.tintColor = on ? lit : idle
         dot.alpha = on && hasDot ? 1 : 0
         dot.transform = on ? .identity : CGAffineTransform(scaleX: 0.1, y: 0.1)
     }
@@ -893,7 +933,7 @@ final class QueueList: UITableView, UITableViewDataSource, UITableViewDelegate {
         first = q.at + 1
         songs = q.tracks.indices.contains(q.at) ? Array(q.tracks[first...]) : []
         reloadData()
-        let none = label(String(localized: "后面没有歌了"), 15, .regular, UIColor(white: 1, alpha: 0.5))
+        let none = label(String(localized: "后面没有歌了"), 15, .regular, deepDim)
         none.textAlignment = .center
         backgroundView = songs.isEmpty ? none : nil
     }
@@ -925,7 +965,7 @@ private final class QueueCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
         let picked = UIView()
-        picked.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        picked.backgroundColor = .label.withAlphaComponent(0.08)
         selectedBackgroundView = picked
         row.frame = contentView.bounds
         row.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -939,7 +979,10 @@ private final class QueueCell: UITableViewCell {
 /// The line being sung is bright and the list glides to it. A drag looks around; a tap on a line goes there.
 final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
     private let table = UITableView(frame: .zero, style: .plain)
-    private let note = label("", 17, .medium, UIColor(white: 1, alpha: 0.5), lines: 0)
+    private let note = label("", 17, .medium, deepDim, lines: 0)
+    /// Lines fade out into whatever is behind at both ends, which nothing painted over them could do.
+    private let fade = Wash([.clear, .black, .black, .clear])
+    private static let fadeTop: CGFloat = 48, fadeFoot: CGFloat = 60
     private var lines: [LyricLine] = [], synced = false
     private var current = -1
     private var link: CADisplayLink?
@@ -970,7 +1013,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         table.showsVerticalScrollIndicator = false
         table.dataSource = self
         table.delegate = self
-        table.estimatedRowHeight = 72
+        table.estimatedRowHeight = 88
         table.register(LineCell.self, forCellReuseIdentifier: "line")
         table.frame = bounds
         table.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -978,6 +1021,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         note.translatesAutoresizingMaskIntoConstraints = false
         note.textAlignment = .center
         addSubview(note)
+        mask = fade
         NSLayoutConstraint.activate([
             note.centerXAnchor.constraint(equalTo: centerXAnchor), note.centerYAnchor.constraint(equalTo: centerYAnchor),
             note.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor),
@@ -995,6 +1039,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         lines = got.lines
         synced = got.synced
         current = -1
+        setNeedsLayout()
         table.reloadData()
         table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
         say()
@@ -1020,7 +1065,11 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let above = synced ? bounds.height * 0.3 : 0
+        fade.frame = bounds
+        let height = max(bounds.height, Self.fadeTop + Self.fadeFoot)
+        fade.stops = [0, Self.fadeTop / height, 1 - Self.fadeFoot / height, 1].map { NSNumber(value: Double($0)) }
+        // Even the first line rests clear of the fade.
+        let above = synced ? max(bounds.height * 0.3, Self.fadeTop) : Self.fadeTop + 4
         guard table.contentInset.top != above else { return }
         table.contentInset = .init(top: above, left: 0, bottom: bounds.height * 0.5, right: 0)
         if running, current >= 0 { center(animated: false) }
@@ -1089,18 +1138,19 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
 
 private final class LineCell: UITableViewCell {
     enum Look { case sung, other, plain }
-    private let line = label("", 22, .bold, .white, lines: 0), translation = label("", 14, .medium, .white, lines: 0)
+    private static let unsung: CGFloat = 0.32
+    private let line = label("", UIDevice.current.userInterfaceIdiom == .pad ? 30 : 28, .bold, lines: 0), translation = label("", 16, .medium, lines: 0)
     private var text = "", lit = -1
 
     override init(style: CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
         selectionStyle = .none
-        let column = stack(.vertical, 3, [line, translation])
+        let column = stack(.vertical, 5, [line, translation])
         column.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(column)
         NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: contentView.topAnchor), column.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -22),
+            column.topAnchor.constraint(equalTo: contentView.topAnchor), column.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -26),
             column.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), column.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
     }
@@ -1116,13 +1166,13 @@ private final class LineCell: UITableViewCell {
     }
 
     func paint(_ look: Look) {
-        line.alpha = look == .other ? 0.35 : 1
-        translation.alpha = look == .other ? 0.25 : 0.7
+        line.alpha = look == .other ? Self.unsung : 1
+        translation.alpha = look == .other ? Self.unsung : 0.8
         if look != .sung, lit != -1 {
             lit = -1
             line.attributedText = nil
             line.text = text
-            line.textColor = .white
+            line.textColor = .label
         }
     }
 
@@ -1134,7 +1184,7 @@ private final class LineCell: UITableViewCell {
         let shown = NSMutableAttributedString(string: text)
         for (i, at) in text.indices.enumerated() {
             let on = min(1, max(0, reached - Double(i)))
-            shown.addAttribute(.foregroundColor, value: UIColor(white: 1, alpha: 0.35 + 0.65 * on), range: NSRange(at..<text.index(after: at), in: text))
+            shown.addAttribute(.foregroundColor, value: UIColor.label.withAlphaComponent(Self.unsung + (1 - Self.unsung) * on), range: NSRange(at..<text.index(after: at), in: text))
         }
         line.attributedText = shown
     }

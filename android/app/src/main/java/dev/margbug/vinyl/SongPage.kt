@@ -50,30 +50,33 @@ internal data class TrackPage(
 )
 
 @Composable
-internal fun SongPage(id: String) {
+internal fun SongPage(page: Page.Song) {
+    val id = page.id
     val key = "song:$id"
     val result = remote(key) { json.decodeFromString<TrackPage>(io { Mobile.trackDetail(id) }) }
     val lyrics = remote("song-lyrics:$id") { io { Mobile.trackLyrics(id) }.trim() }
-    TrackDetailPage(key, result, (lyrics as? Remote.Ok)?.value.orEmpty())
+    TrackDetailPage(page, key, result, (lyrics as? Remote.Ok)?.value.orEmpty())
 }
 
 @Composable
-internal fun TrackDetailPage(key: String, result: Remote<TrackPage>, text: String = "") {
+internal fun TrackDetailPage(page: Page, key: String, result: Remote<TrackPage>, text: String = "") {
     val accent = ThemePrefs.accent
-    val deep = remember(accent) { deepColors(accent) }
     val track = (result as? Remote.Ok)?.value?.track
     val art = rememberArtworkColors(track?.album?.picUrl.orEmpty())
+    val colors = remember(accent, art.isLight) { coverColors(art.isLight, accent) }
     val top by animateColorAsState(art.top, tween(400), label = "top")
     val mid by animateColorAsState(art.mid, tween(400), label = "mid")
     val bottom by animateColorAsState(art.bottom, tween(400), label = "bottom")
     val app = LocalApp.current
     val phone = LocalShell.current == Shell.Phone
-    CompositionLocalProvider(LocalVinylColors provides deep) {
+    LaunchedEffect(page, art.isLight) { app.pale[page] = art.isLight }
+    CompositionLocalProvider(LocalVinylColors provides colors) {
         val backdrop = rememberBackdrop()
         val state = rememberLazyListState()
         val beside = isTwoPane() && result is Remote.Ok && (result.value.recommended.isNotEmpty() ||
             result.value.popular.isNotEmpty() || text.isNotBlank())
         val width = 340.dp
+        val side = headCover()
         Box(Modifier.fillMaxSize().then(if (phone) Modifier else Modifier.clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)))) {
             Box(Modifier.fillMaxSize().recordedIn(backdrop).drawBehind {
                 drawRect(Brush.verticalGradient(0f to top, 0.45f to mid, 1f to bottom))
@@ -109,14 +112,14 @@ internal fun TrackDetailPage(key: String, result: Remote<TrackPage>, text: Strin
             }
             FloatingPageTopBar(
                 title = track?.name.orEmpty(),
-                collapseFraction = if (beside) 0f else rememberCollapseFraction(state, 166.dp, 126.dp),
-                titleFraction = if (beside) 0f else rememberCollapseFraction(state, 262.dp, 236.dp),
+                collapseFraction = if (beside) 0f else rememberCollapseFraction(state, side - 38.dp, side - 78.dp),
+                titleFraction = if (beside) 0f else rememberCollapseFraction(state, side + 58.dp, side + 32.dp),
                 onBack = { app.back() },
                 modifier = if (beside) Modifier.width(width) else Modifier,
                 backdrop = backdrop,
                 veil = top,
             ) {
-                if (track != null) GlassDisc(Icons.Rounded.MoreHoriz, resources.getString(R.string.more), Color.White) {
+                if (track != null) GlassDisc(Icons.Rounded.MoreHoriz, resources.getString(R.string.more), colors.textPrimary) {
                     app.menu = TrackActions(track)
                 }
             }
@@ -133,7 +136,7 @@ private fun SongHeader(page: TrackPage, queue: List<Track>) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = VinylDimens.ScreenHorizontal).padding(top = 58.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Cover(t.album.picUrl, 204.dp, RoundedCornerShape(10.dp), elevation = 24.dp)
+        Cover(t.album.picUrl, headCover(), RoundedCornerShape(10.dp), elevation = 24.dp)
         Text(t.name, Modifier.padding(top = 16.dp), color = vc.textPrimary, textAlign = TextAlign.Center,
             fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
         val separator = artistSeparator
@@ -161,7 +164,7 @@ private fun SongHeader(page: TrackPage, queue: List<Track>) {
             CapsuleActionButton(
                 label = resources.getString(if (playing) R.string.pause else R.string.play),
                 icon = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                container = Color.White, content = Color.Black, modifier = Modifier.width(148.dp), enabled = !t.unplayable,
+                container = vc.pill, content = vc.onPill, modifier = Modifier.width(148.dp), enabled = !t.unplayable,
                 onClick = {
                     if (Vinyl.playback.track?.id == t.id) Vinyl.togglePlay()
                     else app.play(queue, 0, shuffle = false, from = t.uri)
@@ -186,7 +189,7 @@ private fun SongLyrics(text: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflow by remember(text) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = VinylDimens.ScreenHorizontal, vertical = 12.dp)
-        .glass(RoundedCornerShape(20.dp), Color.White.copy(alpha = 0.1f)).padding(18.dp)) {
+        .glass(RoundedCornerShape(20.dp), if (vc.dark) Color.White.copy(alpha = 0.1f) else null).padding(18.dp)) {
         Text(resources.getString(R.string.lyrics), color = vc.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(text, Modifier.padding(top = 10.dp), color = vc.textPrimary, fontSize = 17.sp, lineHeight = 26.sp,
             maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,

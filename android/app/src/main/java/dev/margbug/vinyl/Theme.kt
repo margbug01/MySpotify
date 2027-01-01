@@ -23,13 +23,14 @@ import androidx.core.content.edit
 
 // AccentOption lists the selectable app accents shown in Settings.
 // Default is Spotify's green, as on iOS; black reads on it, white on the rest.
-enum class AccentOption(val key: String, val label: Int, val light: Color, val dark: Color, val onDarkBackdrop: Color, val on: Color = Color.White) {
-    Green("green", R.string.spotify_green, Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF1ED760), on = Color.Black),
-    Rose("rose", R.string.rose, Color(0xFFE92C45), Color(0xFFFF4660), Color(0xFFFF6B81)),
-    Pink("pink", R.string.pink, Color(0xFFFA2D58), Color(0xFFFF4D73), Color(0xFFFF7A96)),
-    Amber("amber", R.string.amber, Color(0xFFD96B1A), Color(0xFFFF8F3D), Color(0xFFFFA866)),
-    Cobalt("cobalt", R.string.cobalt, Color(0xFF256CE6), Color(0xFF4F92FF), Color(0xFF7CB0FF)),
-    Iris("iris", R.string.iris, Color(0xFF8446D9), Color(0xFFA770FF), Color(0xFFC29BFF)),
+// ink is dark enough for a pale cover's colours.
+enum class AccentOption(val key: String, val label: Int, val light: Color, val dark: Color, val onDarkBackdrop: Color, val ink: Color, val on: Color = Color.White) {
+    Green("green", R.string.spotify_green, Color(0xFF1DB954), Color(0xFF1ED760), Color(0xFF1ED760), Color(0xFF0A6A2D), on = Color.Black),
+    Rose("rose", R.string.rose, Color(0xFFE92C45), Color(0xFFFF4660), Color(0xFFFF6B81), Color(0xFFB0122B)),
+    Pink("pink", R.string.pink, Color(0xFFFA2D58), Color(0xFFFF4D73), Color(0xFFFF7A96), Color(0xFFB01040)),
+    Amber("amber", R.string.amber, Color(0xFFD96B1A), Color(0xFFFF8F3D), Color(0xFFFFA866), Color(0xFF8F4000)),
+    Cobalt("cobalt", R.string.cobalt, Color(0xFF256CE6), Color(0xFF4F92FF), Color(0xFF7CB0FF), Color(0xFF1B52B8)),
+    Iris("iris", R.string.iris, Color(0xFF8446D9), Color(0xFFA770FF), Color(0xFFC29BFF), Color(0xFF6E2FC0)),
     ;
 
     companion object {
@@ -71,7 +72,7 @@ data class VinylColors(
     val hairline: Color,
     val accent: Color,
     val onAccent: Color,
-    val accentOnDarkBackdrop: Color,
+    val accentOnBackdrop: Color,
     val glassFill: Color,
     val glassStroke: Color,
     val glassPillActive: Color,
@@ -93,7 +94,7 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         hairline = Color(0x28FFFFFF),
         accent = accent.dark,
         onAccent = accent.on,
-        accentOnDarkBackdrop = accent.onDarkBackdrop,
+        accentOnBackdrop = accent.onDarkBackdrop,
         glassFill = Color(0x992A2A2E),
         glassStroke = Color(0x66FFFFFF),
         glassPillActive = Color(0x1CFFFFFF),
@@ -112,7 +113,7 @@ fun vinylColorsFor(dark: Boolean, accent: AccentOption): VinylColors = if (dark)
         hairline = Color(0x18000000),
         accent = accent.light,
         onAccent = accent.on,
-        accentOnDarkBackdrop = accent.onDarkBackdrop,
+        accentOnBackdrop = accent.onDarkBackdrop,
         glassFill = Color(0x8CFAFAFC),
         glassStroke = Color(0xF2FFFFFF),
         glassPillActive = Color(0x14000000),
@@ -128,6 +129,24 @@ fun deepColors(accent: AccentOption): VinylColors = vinylColorsFor(dark = true, 
     divider = Color(0x24FFFFFF),
     glassFill = Color(0x66303038),
 )
+
+// paleColors are for what stands on a pale cover's own colours, in dark mode too.
+fun paleColors(accent: AccentOption): VinylColors = vinylColorsFor(dark = false, accent).copy(
+    textSecondary = Color(0xCC111114),
+    textTertiary = Color(0x99111114),
+    divider = Color(0x1A000000),
+    accent = accent.ink,
+    onAccent = Color.White,
+    accentOnBackdrop = accent.ink,
+    glassPillActive = Color(0x8CFFFFFF),
+    error = Color(0xFFB3261E),
+)
+
+fun coverColors(light: Boolean, accent: AccentOption) = if (light) paleColors(accent) else deepColors(accent)
+
+// A page's play button on a cover's colours stands out most in black or white.
+val VinylColors.pill get() = if (dark) Color.White else Color(0xFF1B1B1F)
+val VinylColors.onPill get() = if (dark) Color.Black else Color.White
 
 object VinylDimens {
     val SleeveRadius = 6.dp

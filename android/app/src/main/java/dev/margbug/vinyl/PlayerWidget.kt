@@ -271,7 +271,7 @@ class PlayerWidget : AppWidgetProvider() {
                     }
                 } ?: return@launch
                 cover = art
-                tint = extractArtworkColors(art).top.toArgb()
+                tint = extractArtworkColors(art).deep.top.toArgb()
                 display(app, ids)
                 if (!file.exists()) withContext(Dispatchers.IO) {
                     runCatching { file.outputStream().use { art.compress(Bitmap.CompressFormat.PNG, 100, it) } }

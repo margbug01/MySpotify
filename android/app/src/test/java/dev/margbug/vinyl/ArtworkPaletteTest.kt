@@ -1,6 +1,7 @@
 package dev.margbug.vinyl
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,5 +48,42 @@ class ArtworkPaletteTest {
         for (i in 0 until 400) pixels[i] = Color.Red.toArgb()
         val red = artworkColorsOf(pixels).top
         assertTrue("$red", red.red > red.green * 2 && red.red > red.blue * 2)
+    }
+
+    // A sleeve pale for the most part has pale colours that keep its cast, on which dark text, the
+    // smaller text and every accent read; any other has deep ones, vivid yellow and half white too.
+    @Test
+    fun aPaleSleeveGetsPaleColoursAndDarkText() {
+        fun sleeve(main: Long, other: Long = main, part: Int = 0) =
+            IntArray(1600) { Color(if (it < part) other else main).toArgb() }
+        val cases = listOf(
+            Triple("snow, faintly blue", sleeve(0xFFF1F4F9, 0xFF8FA6BC, 100), true),
+            Triple("plain white", sleeve(0xFFFFFFFF), true),
+            Triple("cream", sleeve(0xFFF3EAD8), true),
+            Triple("pale pink", sleeve(0xFFF8D7DA), true),
+            Triple("half white, half black", sleeve(0xFFFFFFFF, 0xFF000000, 800), false),
+            Triple("vivid yellow", sleeve(0xFFEBE000), false),
+            Triple("wine", sleeve(0xFF7A1230, 0xFFE8B0C0, 150), false),
+            Triple("deep blue", sleeve(0xFF12337A), false),
+            Triple("black", sleeve(0xFF050505), false),
+        )
+        for ((name, pixels, light) in cases) {
+            val colors = artworkColorsOf(pixels)
+            assertEquals(name, light, colors.isLight)
+            for (ground in listOf(colors.top, colors.mid, colors.bottom)) {
+                for (accent in AccentOption.entries) {
+                    val on = coverColors(light, accent)
+                    assertTrue("$name: text", contrastRatio(on.textPrimary, ground) >= 7f)
+                    if (!light) continue
+                    assertTrue("$name: small text", contrastRatio(on.textSecondary.compositeOver(ground), ground) >= 7f)
+                    assertTrue("$name: $accent was ${contrastRatio(on.accent, ground)}", contrastRatio(on.accent, ground) >= 4.5f)
+                }
+            }
+            assertTrue("$name: deep", !colors.deep.isLight && contrastRatio(Color.White, colors.deep.top) >= 7f)
+        }
+        val snow = artworkColorsOf(sleeve(0xFFF1F4F9)).top
+        assertTrue("$snow", snow.blue > snow.red)
+        val cream = artworkColorsOf(sleeve(0xFFF3EAD8)).top
+        assertTrue("$cream", cream.red > cream.blue)
     }
 }

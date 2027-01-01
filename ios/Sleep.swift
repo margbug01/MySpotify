@@ -32,7 +32,7 @@ final class SleepButton: UIButton {
         setTitleColor(backdropAccent, for: .normal)
         let moon = seconds == 0 ? "moon.zzz" : "moon.zzz.fill"
         setImage(time == nil ? UIImage(systemName: moon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)) : nil, for: .normal)
-        tintColor = seconds == 0 ? UIColor(white: 1, alpha: 0.6) : backdropAccent
+        tintColor = seconds == 0 ? deepDim : backdropAccent
         sheet?.message = value
     }
 

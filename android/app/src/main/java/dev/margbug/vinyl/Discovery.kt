@@ -100,7 +100,7 @@ fun DailyMixCard(dailyUri: String, fallbackTitle: String? = null, modifier: Modi
     val pl = (detail as? Remote.Ok)?.value
     val tracks = pl?.tracks.orEmpty()
     val coverUrl = pl?.cover?.ifEmpty { null } ?: tracks.firstOrNull()?.album?.picUrl.orEmpty()
-    val palette = rememberArtworkColors(coverUrl)
+    val palette = rememberArtworkColors(coverUrl).deep
     val from by animateColorAsState(if (vc.dark) palette.top else palette.glow.copy(alpha = 0.17f), tween(400), label = "from")
     val to by animateColorAsState(if (vc.dark) palette.mid else palette.glow.copy(alpha = 0.09f), tween(400), label = "to")
     val heading = pl?.name?.ifEmpty { null } ?: fallbackTitle ?: resources.getString(R.string.daily)
