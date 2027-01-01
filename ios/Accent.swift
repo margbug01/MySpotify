@@ -12,15 +12,16 @@ private struct AccentTrait: UITraitDefinition {
 
 struct AccentOption {
     let key: String, name: String
-    let light: Int, dark: Int, backdrop: Int
+    /// backdrop is for a cover's deep colours, ink for a pale one's.
+    let light: Int, dark: Int, backdrop: Int, ink: Int
 
     static let all = [
-        AccentOption(key: "green", name: String(localized: "Spotify 绿"), light: 0x1DB954, dark: 0x1ED760, backdrop: 0x1ED760),
-        AccentOption(key: "rose", name: String(localized: "玫瑰红"), light: 0xE92C45, dark: 0xFF4660, backdrop: 0xFF6B81),
-        AccentOption(key: "pink", name: String(localized: "绯红粉"), light: 0xFA2D58, dark: 0xFF4D73, backdrop: 0xFF7A96),
-        AccentOption(key: "amber", name: String(localized: "暖琥珀"), light: 0xD96B1A, dark: 0xFF8F3D, backdrop: 0xFFA866),
-        AccentOption(key: "cobalt", name: String(localized: "黑胶蓝"), light: 0x256CE6, dark: 0x4F92FF, backdrop: 0x7CB0FF),
-        AccentOption(key: "iris", name: String(localized: "暮光紫"), light: 0x8446D9, dark: 0xA770FF, backdrop: 0xC29BFF),
+        AccentOption(key: "green", name: String(localized: "Spotify 绿"), light: 0x1DB954, dark: 0x1ED760, backdrop: 0x1ED760, ink: 0x0A6A2D),
+        AccentOption(key: "rose", name: String(localized: "玫瑰红"), light: 0xE92C45, dark: 0xFF4660, backdrop: 0xFF6B81, ink: 0xB0122B),
+        AccentOption(key: "pink", name: String(localized: "绯红粉"), light: 0xFA2D58, dark: 0xFF4D73, backdrop: 0xFF7A96, ink: 0xB01040),
+        AccentOption(key: "amber", name: String(localized: "暖琥珀"), light: 0xD96B1A, dark: 0xFF8F3D, backdrop: 0xFFA866, ink: 0x8F4000),
+        AccentOption(key: "cobalt", name: String(localized: "黑胶蓝"), light: 0x256CE6, dark: 0x4F92FF, backdrop: 0x7CB0FF, ink: 0x1B52B8),
+        AccentOption(key: "iris", name: String(localized: "暮光紫"), light: 0x8446D9, dark: 0xA770FF, backdrop: 0xC29BFF, ink: 0x6E2FC0),
     ]
     private(set) static var current = all.first { $0.key == UserDefaults.standard.string(forKey: "accent") } ?? all[0]
 
@@ -63,7 +64,8 @@ struct AccentOption {
 }
 
 let accent = UIColor { AccentOption.resolve($0).color($0) }
-let backdropAccent = UIColor { UIColor(rgb: AccentOption.resolve($0).backdrop) }
+/// The accent on a cover's colours, deep or pale.
+let backdropAccent = UIColor { UIColor(rgb: $0.userInterfaceStyle == .light ? AccentOption.resolve($0).ink : AccentOption.resolve($0).backdrop) }
 let onAccent = UIColor { AccentOption.resolve($0).key == "green" ? .black : .white }
 
 final class AccentPage: UITableViewController {

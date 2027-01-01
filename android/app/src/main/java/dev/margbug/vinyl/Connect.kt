@@ -60,8 +60,8 @@ internal fun DeviceButton(p: Playback, onBackdrop: Boolean = false) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val tint = when {
-        onBackdrop && p.remote -> vc.accentOnDarkBackdrop
-        onBackdrop -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)
+        onBackdrop && p.remote -> vc.accentOnBackdrop
+        onBackdrop -> vc.textSecondary
         p.remote -> vc.accent
         else -> vc.textSecondary
     }

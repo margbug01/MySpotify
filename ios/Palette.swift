@@ -1,19 +1,36 @@
-// The colours a page takes from a cover: deep ones that white text reads on, and one to tint a card with.
+// The colours a page takes from a cover: deep ones that white text reads on, or for a pale sleeve pale ones
+// that dark text does, and one to tint a card with.
 import UIKit
 
-/// top, mid and bottom run down an album's page, each dark enough for white text; tint is the cover's own
-/// colour, to be laid thinly over a light page.
+/// top, mid and bottom run down an album's page and the player, all three dark enough for white text or, if
+/// isLight, pale enough for black; tint is the cover's own colour, to be laid thinly over a light page.
 struct Artwork: Equatable {
+    let isLight: Bool
     let top, mid, bottom, tint: UIColor
+    /// The look of what stands on these colours.
+    var style: UIUserInterfaceStyle { isLight ? .light : .dark }
+    /// Dark whatever the cover, for a card in the dark and round a video.
+    var deep: Artwork { isLight ? Artwork(main: HSL(tint), other: HSL(tint)) : self }
     /// What stands before a cover is in, and for one without a colour of its own: black, white, grey.
     static let plain = Artwork(main: HSL(h: 220 / 360, s: 0.06, l: 0.27), other: HSL(h: 220 / 360, s: 0.06, l: 0.2))
 
     fileprivate init(main: HSL, other: HSL) {
         // White at 78%, as the smaller text is, still has 4.5:1 where white itself has 7:1.
-        top = main.under(white: 7, l: 0.2...0.34, s: 0.7).color
-        mid = main.under(white: 10, l: 0.12...0.21, s: 0.62).color
-        bottom = other.under(white: 14, l: 0.07...0.11, s: 0.5).color
+        isLight = false
+        top = main.under(white: 7, l: 0.22...0.36, s: 0.78).color
+        mid = main.under(white: 9.5, l: 0.15...0.25, s: 0.72).color
+        bottom = other.under(white: 12.5, l: 0.09...0.15, s: 0.62).color
         tint = HSL(h: main.h, s: main.s, l: min(0.55, max(0.38, main.l))).color
+    }
+
+    /// A haze of a pale sleeve's own white, r, g and b on average. Near white the least cast counts as strong
+    /// colour, so its strength goes by how far the three are apart.
+    fileprivate init(pale r: Double, _ g: Double, _ b: Double, tint: UIColor) {
+        let cast = max(r, g, b) - min(r, g, b), own = HSL(r, g, b)
+        let c = cast < 0.01 ? HSL(h: 215 / 360, s: 0.12, l: 0) : HSL(h: own.h, s: min(0.5, own.s, cast * 12), l: 0)
+        isLight = true
+        (top, mid, bottom) = (HSL(h: c.h, s: c.s, l: 0.89).color, HSL(h: c.h, s: c.s, l: 0.94).color, HSL(h: c.h, s: c.s, l: 0.97).color)
+        self.tint = tint
     }
 
     /// The colours of the picture's inside: a white or black frame round a sleeve is not its colour.
@@ -30,9 +47,13 @@ struct Artwork: Equatable {
         }
         // The hues, 20 degrees each, with how much of the picture has them and how strongly.
         var hues = [(weight: Double, count: Int, r: Double, g: Double, b: Double)](repeating: (0, 0, 0, 0, 0), count: 18)
+        // Those both bright to the eye and pale: vivid yellow is bright too, but no pale sleeve.
+        var luma = 0.0, pale = (count: 0.0, r: 0.0, g: 0.0, b: 0.0)
         for i in stride(from: 0, to: pixels.count, by: 4) {
             let r = Double(pixels[i]) / 255, g = Double(pixels[i + 1]) / 255, b = Double(pixels[i + 2]) / 255
-            let c = HSL(r, g, b)
+            let c = HSL(r, g, b), y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            luma += y
+            if y >= 0.7, c.l >= 0.7 { pale = (pale.count + 1, pale.r + r, pale.g + g, pale.b + b) }
             guard c.s >= 0.14, (0.1...0.88).contains(c.l) else { continue }
             let k = min(17, Int(c.h * 18)), weight = max(r, g, b) - min(r, g, b)
             hues[k].weight += weight
@@ -42,10 +63,15 @@ struct Artwork: Equatable {
         func colour(_ k: Int) -> HSL { HSL(hues[k].r / hues[k].weight, hues[k].g / hues[k].weight, hues[k].b / hues[k].weight) }
         // A speck of colour on a black and white sleeve does not make its page that colour.
         let ranked = hues.indices.filter { hues[$0].count > n * n / 25 }.sorted { hues[$0].weight > hues[$1].weight }
-        guard let first = ranked.first else { self = .plain; return }
-        let main = colour(first)
-        let other = ranked.dropFirst().first { hues[$0].weight > hues[first].weight / 4 && colour($0).away(from: main) > 24 / 360 }.map(colour) ?? main
-        self.init(main: main, other: other)
+        var deep = Artwork.plain
+        if let first = ranked.first {
+            let main = colour(first)
+            let other = ranked.dropFirst().first { hues[$0].weight > hues[first].weight / 4 && colour($0).away(from: main) > 24 / 360 }.map(colour) ?? main
+            deep = Artwork(main: main, other: other)
+        }
+        let all = Double(n * n)
+        guard luma / all >= 0.72, pale.count / all >= 0.6 else { self = deep; return }
+        self.init(pale: pale.r / pale.count, pale.g / pale.count, pale.b / pale.count, tint: deep.tint)
     }
 
     // MARK: Of a cover, by its address
@@ -89,6 +115,11 @@ private struct HSL {
         let turn = d == 0 ? 0 : top == r ? (g - b) / d : top == g ? (b - r) / d + 2 : (r - g) / d + 4
         h = (turn < 0 ? turn + 6 : turn) / 6
     }
+    init(_ c: UIColor) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: nil)
+        self.init(r, g, b)
+    }
     var color: UIColor {
         let v = l + s * min(l, 1 - l)
         return UIColor(hue: h, saturation: v == 0 ? 0 : 2 * (1 - l / v), brightness: v, alpha: 1)
@@ -106,6 +137,7 @@ private struct HSL {
 final class Wash: UIView {
     override class var layerClass: AnyClass { CAGradientLayer.self }
     var colors: [UIColor] = [] { didSet { paint() } }
+    var stops: [NSNumber]? { didSet { (layer as! CAGradientLayer).locations = stops } }
     init(_ colors: [UIColor] = [], _ stops: [NSNumber]? = nil) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false

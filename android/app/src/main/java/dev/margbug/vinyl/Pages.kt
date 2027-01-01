@@ -110,6 +110,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -813,33 +815,39 @@ fun ListRow(title: String, subtitle: String, image: String, round: Boolean = fal
 fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
 
 // TracksPage is a playlist, an album, a podcast or the liked songs, on the
-// deep colours of its own cover from top to bottom, in light mode too.
+// colours of its own cover from top to bottom, whatever the app's mode.
 @Composable
 fun TracksPage(uri: String) {
     val accent = ThemePrefs.accent
-    val deep = remember(accent) { deepColors(accent) }
-    CompositionLocalProvider(LocalVinylColors provides deep) { DeepTracksPage(uri) }
+    val app = LocalApp.current
+    val key = "tracks:$uri"
+    val r = remote(key) { io { json.decodeFromString<Playlist>(Mobile.detail(uri)) } }
+    val cover = (r as? Remote.Ok)?.value?.cover.orEmpty()
+    val art = if (uri == LIKED) likedColors(LocalShell.current == Shell.Phone, accent.dark) else rememberArtworkColors(cover)
+    LaunchedEffect(uri, art.isLight) { app.pale[Page.Tracks(uri)] = art.isLight }
+    val colors = remember(accent, art.isLight) { coverColors(art.isLight, accent) }
+    CompositionLocalProvider(LocalVinylColors provides colors) { CoverTracksPage(uri, key, r, art) }
 }
 
 @Composable
-private fun DeepTracksPage(uri: String) {
+private fun CoverTracksPage(uri: String, key: String, r: Remote<Playlist>, art: ArtworkColors) {
     val app = LocalApp.current
     val vc = LocalVinylColors.current
     val context = LocalContext.current
-    val key = "tracks:$uri"
-    val r = remote(key) { io { json.decodeFromString<Playlist>(Mobile.detail(uri)) } }
     val p = (r as? Remote.Ok)?.value
     val listState = rememberLazyListState()
+    val side = headCover()
     // The cover shrinks away under the bar first; the page's colour comes in
     // there after it, and the name once the one below the cover has gone.
-    val veil = rememberCollapseFraction(listState, thresholdDp = 166.dp, from = 126.dp)
-    val named = rememberCollapseFraction(listState, thresholdDp = 262.dp, from = 236.dp)
+    val veil = rememberCollapseFraction(listState, thresholdDp = side - 38.dp, from = side - 78.dp)
+    val named = rememberCollapseFraction(listState, thresholdDp = side + 58.dp, from = side + 32.dp)
     val headerGone = rememberHeaderGone(listState, below = HeaderFoot)
     val mine = p?.kind == "playlist" && p.owner.isNotEmpty() && p.owner == Vinyl.profile?.userId
     val beside = isTwoPane()
     val headerWidth = 340.dp
     val filter = rememberTrackFilter(uri)
-    val tools = uri == LIKED || p?.kind == "playlist" || p?.kind == "album"
+    // An album is short and in its own order: there is nothing to look for or sort.
+    val tools = uri == LIKED || p?.kind == "playlist"
     val view = filter.view(p?.tracks.orEmpty(), p?.takeIf { it.kind == "album" }?.name)
     val queue = view.tracks
     val songState = if (beside) rememberLazyListState() else listState
@@ -859,7 +867,6 @@ private fun DeepTracksPage(uri: String) {
     val phone = LocalShell.current == Shell.Phone
     val backdrop = rememberBackdrop()
 
-    val art = if (uri == LIKED) likedColors(phone, vc.accent) else rememberArtworkColors(p?.cover.orEmpty())
     val top by animateColorAsState(art.top, tween(400), label = "top")
     val mid by animateColorAsState(art.mid, tween(400), label = "mid")
     val bottom by animateColorAsState(art.bottom, tween(400), label = "bottom")
@@ -950,7 +957,7 @@ private fun DeepTracksPage(uri: String) {
             veil = top,
             actions = {
                 val list = p ?: return@FloatingPageTopBar
-                BarPlay(!beside && headerGone && queue.any { !it.unplayable }, Vinyl.isPlaying(uri, queue), Color.White, Color.Black) {
+                BarPlay(!beside && headerGone && queue.any { !it.unplayable }, Vinyl.isPlaying(uri, queue), vc.pill, vc.onPill) {
                     app.playOrPause(uri, queue)
                 }
                 MoreButton(buildList {
@@ -980,6 +987,15 @@ internal fun shareAction(context: Context, uri: String) = MoreAction(Icons.Round
 
 private val HeaderFoot = 14.dp
 
+// headCover is how wide the cover at a page's head is: two thirds of a phone,
+// or held sideways no more than half its height.
+@Composable
+internal fun headCover(): Dp {
+    if (LocalShell.current != Shell.Phone) return 204.dp
+    val screen = LocalConfiguration.current
+    return minOf(264f, maxOf(232f, screen.screenWidthDp * 0.66f), screen.screenHeightDp * 0.52f).dp
+}
+
 // ListHeader is the cover, what it is, and the buttons. scrolled is how far it
 // has gone up, in pixels.
 @Composable
@@ -990,6 +1006,7 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, queue: List<T
     val context = LocalContext.current
     val playable = queue.any { !it.unplayable }
     val shape = RoundedCornerShape(10.dp)
+    val side = headCover()
 
     Column(
         Modifier
@@ -1010,14 +1027,14 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, queue: List<T
             },
         ) {
             if (uri == LIKED && LocalShell.current != Shell.Phone) {
-                LikedArt(Modifier.size(204.dp), 76.dp)
+                LikedArt(Modifier.size(side), 76.dp)
             } else if (uri == LIKED) {
                 Box(
-                    Modifier.size(204.dp).shadow(24.dp, shape).background(vc.accent),
+                    Modifier.size(side).shadow(24.dp, shape).background(vc.accent),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Favorite, null, tint = vc.onAccent, modifier = Modifier.size(76.dp)) }
             } else {
-                Cover(url = list.cover, size = 204.dp, shape = shape, elevation = 24.dp)
+                Cover(url = list.cover, size = side, shape = shape, elevation = 24.dp)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -1089,13 +1106,13 @@ private fun ListHeader(list: Playlist, uri: String, mine: Boolean, queue: List<T
                     Modifier
                         .size(156.dp, 44.dp)
                         .press(depth = 0.96f) { app.playOrPause(uri, queue) }
-                        .background(Color.White, CircleShape),
+                        .background(vc.pill, CircleShape),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(24.dp))
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = vc.onPill, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(resources.getString(if (playing) R.string.pause else R.string.play), color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(resources.getString(if (playing) R.string.pause else R.string.play), color = vc.onPill, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
             if (uri != LIKED && !mine) {

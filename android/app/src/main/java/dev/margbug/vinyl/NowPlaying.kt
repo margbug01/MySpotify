@@ -98,7 +98,15 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -114,8 +122,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import dev.margbug.vinyl.mobile.Mobile
 import kotlinx.coroutines.launch
+
+// What a cover's light may come to behind the player. Over the colours of ArtworkColors at 0.3 it
+// takes the deep ones no nearer to white than 7:1, and the pale ones no nearer to black.
+private val DeepGlow = glow(0.35f, 0f)
+private val PaleGlow = glow(0.3f, 0.7f)
+
+private fun glow(scale: Float, floor: Float) = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    scale, 0f, 0f, 0f, floor * 255,
+    0f, scale, 0f, 0f, floor * 255,
+    0f, 0f, scale, 0f, floor * 255,
+    0f, 0f, 0f, 1f, 0f,
+)))
 
 enum class NowPlayingView { Cover, Lyrics, Queue }
 
@@ -147,17 +168,34 @@ fun activeLyricIndex(lines: List<LyricLine>, positionMs: Long, synced: Boolean):
     return lines.indexOfLast { it.at <= positionMs }
 }
 
-// NowPlaying is the full-screen player (Plan C Vinyl Craft): zoomed blurred artwork
-// blended with Palette atmospheric colors, spring-scaling LP cover with shared-element
+// NowPlaying is the full-screen player on its cover's own colours, deep or pale,
+// with the cover itself far out of focus through them: spring-scaling cover with shared-element
 // transition, swipe-down dismiss, thick-on-scrub progress bar, centered bold lyrics,
 // and Up next queue with shuffle & repeat toggles.
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibilityScope) {
     val app = LocalApp.current
+    val p = Vinyl.playback
+    val cover = rememberArtworkColors(p.track?.album?.picUrl.orEmpty())
+    // A video always lies on dark ones.
+    val art = if (p.showsVideo) cover.deep else cover
+    val accent = ThemePrefs.accent
+    val colors = remember(accent, art.isLight) { coverColors(art.isLight, accent) }
+    LaunchedEffect(art.isLight) { app.palePlayer = art.isLight }
+    CompositionLocalProvider(LocalVinylColors provides colors) { PlayerSheet(art, animatedVisibilityScope) }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.PlayerSheet(art: ArtworkColors, animatedVisibilityScope: AnimatedVisibilityScope) {
+    val app = LocalApp.current
     val vc = LocalVinylColors.current
     val p = Vinyl.playback
     val t = p.track ?: return
+    val top by animateColorAsState(art.top, tween(500), label = "top")
+    val mid by animateColorAsState(art.mid, tween(500), label = "mid")
+    val bottom by animateColorAsState(art.bottom, tween(500), label = "bottom")
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     if (fullscreen && p.showsVideo) {
         FullscreenVideo(p) { fullscreen = false }
@@ -224,7 +262,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 )
                 // The blurred cover would otherwise spill past the sheet as it closes.
                 .clipToBounds()
-                .background(Color(0xFF121212))
+                .drawBehind { drawRect(Brush.verticalGradient(0f to top, 0.45f to mid, 1f to bottom)) }
                 .pointerInput(view, wide) {
                     // Whole-sheet swipe-down on Cover view; grabber/header swipe on Lyrics/Queue
                     // so vertical list scrolling inside Lyrics and Queue never conflicts.
@@ -254,23 +292,26 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     )
                 }
         ) {
-            // Plan C Vinyl Craft backdrop: zoomed blurred cover + Palette vignette gradient
+            // The cover's own light comes thinly through its colours, held down, or up for a
+            // pale one, to where text still reads.
             if (t.album.picUrl.isNotEmpty() && Build.VERSION.SDK_INT >= 31) {
                 val context = LocalContext.current
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(t.album.picUrl)
                         .size(240)
+                        .crossfade(400)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alpha = 0.3f,
+                    colorFilter = if (art.isLight) PaleGlow else DeepGlow,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { scaleX = 1.65f; scaleY = 1.65f }
                         .blur(74.dp, BlurredEdgeTreatment.Unbounded),
                 )
             }
-            Box(Modifier.fillMaxSize().background(Color(0xFF101418).copy(alpha = 0.72f)))
 
             Column(
                 Modifier
@@ -324,7 +365,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                             .width(40.dp)
                             .height(5.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.34f))
+                            .background(vc.textPrimary.copy(alpha = 0.34f))
                     )
                 }
 
@@ -335,13 +376,13 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 }
                 val error = @Composable {
                     if (p.remote) {
-                        Text(p.outputLabel(), color = vc.accentOnDarkBackdrop, fontSize = 13.sp,
+                        Text(p.outputLabel(), color = vc.accentOnBackdrop, fontSize = 13.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                     }
                     if (p.error.isNotEmpty()) {
                         Text(
                             p.error,
-                            color = Color(0xFFFF8A80),
+                            color = if (vc.dark) Color(0xFFFF8A80) else vc.error,
                             fontSize = 12.sp,
                             maxLines = 2,
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -351,16 +392,16 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                 val radio = @Composable {
                     if (p.hasVideo) VideoToggle(p) { view = NowPlayingView.Cover }
                     DeviceButton(p, onBackdrop = true)
-                    BareToggle(Icons.Rounded.Bedtime, sleepLabel(p), p.sleepSeconds != 0, vc.accentOnDarkBackdrop,
+                    BareToggle(Icons.Rounded.Bedtime, sleepLabel(p), p.sleepSeconds != 0, vc.accentOnBackdrop,
                         countdown = p.sleepSeconds.takeIf { it > 0 }?.let { clock(it * 1000L) }) {
                         app.sleepOpen = true
                     }
                     if (t.episode) EpisodeSpeed(p.rate)
                     if (p.radio.isNotEmpty()) {
                         TextButton(onClick = { Mobile.endRadio(); Vinyl.reread() }) {
-                            Icon(Icons.Rounded.Radio, null, tint = vc.accentOnDarkBackdrop, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Radio, null, tint = vc.accentOnBackdrop, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(resources.getString(R.string.stop_radio), color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(resources.getString(R.string.stop_radio), color = vc.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -370,7 +411,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                         Column(Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                             if (p.showsVideo) VideoCover(p, Modifier.weight(1f)) { fullscreen = true }
                             else if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
-                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
+                            TitleRow(t, vc.accentOnBackdrop, openArtist) { app.menu = TrackActions(t) }
                             error()
                             Spacer(Modifier.height(if (short) 2.dp else 12.dp))
                             AppleSeeker(p)
@@ -382,16 +423,16 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                         Column(Modifier.weight(1.1f).fillMaxHeight()) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 radio()
-                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view != NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view != NowPlayingView.Queue, vc.accentOnBackdrop) {
                                     view = NowPlayingView.Lyrics
                                 }
                                 Spacer(Modifier.width(12.dp))
-                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue_short), view == NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue_short), view == NowPlayingView.Queue, vc.accentOnBackdrop) {
                                     view = NowPlayingView.Queue
                                 }
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if (view == NowPlayingView.Queue) QueueView(p = p, accent = vc.accentOnDarkBackdrop)
+                                if (view == NowPlayingView.Queue) QueueView(p = p, accent = vc.accentOnBackdrop)
                                 else LyricsView(p, tucked = false, onTouch = {})
                             }
                         }
@@ -401,7 +442,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                     if (view != NowPlayingView.Cover) {
                         CompactTrackHeader(
                             t = t,
-                            accent = vc.accentOnDarkBackdrop,
+                            accent = vc.accentOnBackdrop,
                             onTapCover = { view = NowPlayingView.Cover },
                             onTapArtist = openArtist,
                             onMenu = { app.menu = TrackActions(t) },
@@ -416,7 +457,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                             if (p.showsVideo) VideoCover(p, Modifier.weight(1f)) { fullscreen = true }
                             else if (!short) BigCover(t, p.playing, highResUrl, animatedVisibilityScope, Modifier.weight(1f))
                             else Spacer(Modifier.weight(1f))
-                            TitleRow(t, vc.accentOnDarkBackdrop, openArtist) { app.menu = TrackActions(t) }
+                            TitleRow(t, vc.accentOnBackdrop, openArtist) { app.menu = TrackActions(t) }
                         }
 
                         NowPlayingView.Lyrics -> {
@@ -427,7 +468,7 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
 
                         NowPlayingView.Queue -> {
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                QueueView(p = p, accent = vc.accentOnDarkBackdrop)
+                                QueueView(p = p, accent = vc.accentOnBackdrop)
                             }
                         }
                     }
@@ -453,11 +494,11 @@ fun SharedTransitionScope.NowPlaying(animatedVisibilityScope: AnimatedVisibility
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view == NowPlayingView.Lyrics, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.Rounded.FormatQuote, lyricsLabel, view == NowPlayingView.Lyrics, vc.accentOnBackdrop) {
                                     view = if (view == NowPlayingView.Lyrics) NowPlayingView.Cover else NowPlayingView.Lyrics
                                 }
                                 radio()
-                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue_short), view == NowPlayingView.Queue, vc.accentOnDarkBackdrop) {
+                                BareToggle(Icons.AutoMirrored.Rounded.QueueMusic, resources.getString(R.string.queue_short), view == NowPlayingView.Queue, vc.accentOnBackdrop) {
                                     view = if (view == NowPlayingView.Queue) NowPlayingView.Cover else NowPlayingView.Queue
                                 }
                             }
@@ -475,7 +516,7 @@ private fun EpisodeSpeed(rate: Double) {
     fun label(value: Double) = java.text.NumberFormat.getNumberInstance(Settings.locale).format(value) + "×"
     Box {
         TextButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = resources.getString(R.string.speed, label(rate)) }) {
-            Text(label(rate), color = Color.White)
+            Text(label(rate), color = LocalVinylColors.current.textPrimary)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             for (step in 2..12) {
@@ -500,7 +541,7 @@ private fun SharedTransitionScope.BigCover(
     modifier: Modifier = Modifier,
 ) {
     val coverScale by animateFloatAsState(
-        targetValue = if (playing) 1f else 0.84f,
+        targetValue = if (playing) 1f else 0.89f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
         label = "coverScale",
     )
@@ -536,6 +577,7 @@ private fun SharedTransitionScope.BigCover(
 
 @Composable
 private fun TitleRow(t: Track, accent: Color, onTapArtist: () -> Unit, onMenu: () -> Unit) {
+    val vc = LocalVinylColors.current
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -543,7 +585,7 @@ private fun TitleRow(t: Track, accent: Color, onTapArtist: () -> Unit, onMenu: (
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
-                color = Color.White,
+                color = vc.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -552,7 +594,7 @@ private fun TitleRow(t: Track, accent: Color, onTapArtist: () -> Unit, onMenu: (
                 if (t.episode) t.album.name else t.artistNames,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.6f),
+                color = vc.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(onClick = onTapArtist),
@@ -568,17 +610,18 @@ private fun TitleRow(t: Track, accent: Color, onTapArtist: () -> Unit, onMenu: (
 
 @Composable
 private fun Transport(p: Playback) {
+    val ink = LocalVinylColors.current.textPrimary
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.prev() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.SkipPrevious, resources.getString(R.string.previous), tint = Color.White, modifier = Modifier.size(42.dp))
+            Icon(Icons.Rounded.SkipPrevious, resources.getString(R.string.previous), tint = ink, modifier = Modifier.size(42.dp))
         }
-        PlayButton(p, Modifier.size(68.dp), filled = false, tintOverride = Color.White, iconSize = 54.dp)
+        PlayButton(p, Modifier.size(68.dp), filled = false, tintOverride = ink, iconSize = 54.dp)
         Box(Modifier.size(56.dp).press(depth = 0.8f) { Vinyl.next() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.SkipNext, resources.getString(R.string.next), tint = Color.White, modifier = Modifier.size(42.dp))
+            Icon(Icons.Rounded.SkipNext, resources.getString(R.string.next), tint = ink, modifier = Modifier.size(42.dp))
         }
     }
 }
@@ -593,6 +636,7 @@ private fun SharedTransitionScope.CompactTrackHeader(
     onMenu: () -> Unit,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
+    val vc = LocalVinylColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Cover(
             url = t.album.picUrl,
@@ -609,12 +653,12 @@ private fun SharedTransitionScope.CompactTrackHeader(
                 ),
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(t.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = vc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (t.episode) t.album.name else t.artistNames,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.6f),
+                color = vc.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(onClick = onTapArtist),
@@ -639,7 +683,7 @@ private fun LikeButton(t: Track, accent: Color) {
         Icon(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             null,
-            tint = if (liked) accent else Color.White,
+            tint = if (liked) accent else LocalVinylColors.current.textPrimary,
             modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop },
         )
     }
@@ -651,7 +695,7 @@ private fun MoreButton(onClick: () -> Unit) {
         Modifier.size(40.dp).press(depth = 0.8f, onClick = onClick).semantics { contentDescription = resources.getString(R.string.more) },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        Icon(Icons.Rounded.MoreHoriz, null, tint = LocalVinylColors.current.textPrimary, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -665,7 +709,7 @@ private fun BareToggle(
     countdown: String? = null,
     onClick: () -> Unit,
 ) {
-    val tint by animateColorAsState(if (active) accent else Color.White.copy(alpha = 0.6f), label = "toggle")
+    val tint by animateColorAsState(if (active) accent else LocalVinylColors.current.textSecondary, label = "toggle")
     val pop = popScale(active)
     Column(
         Modifier.size(44.dp).press(depth = 0.8f, onClick = onClick).semantics { contentDescription = description },
@@ -688,6 +732,7 @@ fun artistUri(id: String) = if (id.startsWith("spotify:")) id else "spotify:arti
 // or dragged, seeking only on finger release.
 @Composable
 internal fun AppleSeeker(p: Playback) {
+    val vc = LocalVinylColors.current
     val seek = LocalPlayerActions.current.seek
     var draggingFraction by remember { mutableStateOf<Float?>(null) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
@@ -700,7 +745,7 @@ internal fun AppleSeeker(p: Playback) {
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 500f),
         label = "seekerHeight",
     )
-    val timeAlpha by animateFloatAsState(if (scrubbing) 0.96f else 0.66f, label = "timeAlpha")
+    val times by animateColorAsState(if (scrubbing) vc.textPrimary else vc.textSecondary, label = "times")
 
     Column(Modifier.fillMaxWidth()) {
         Box(
@@ -737,22 +782,22 @@ internal fun AppleSeeker(p: Playback) {
                     .fillMaxWidth()
                     .height(trackHeight)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f))
+                    .background(vc.textPrimary.copy(alpha = 0.2f))
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(progress)
                         .height(trackHeight)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (scrubbing) 1f else 0.88f))
+                        .background(vc.textPrimary.copy(alpha = if (scrubbing) 1f else 0.88f))
                 )
             }
         }
         val currentMs = seekPositionMs(progress, p.durationMs)
         val remainingMs = (p.durationMs - currentMs).coerceAtLeast(0L)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(clock(currentMs), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = timeAlpha))
-            Text("-${clock(remainingMs)}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = timeAlpha))
+            Text(clock(currentMs), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = times)
+            Text("-${clock(remainingMs)}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = times)
         }
     }
 }
@@ -771,18 +816,37 @@ private fun songPosition(p: Playback): State<Long> {
     return position
 }
 
-// lit is text with its first sung characters bright and the rest dim, the one
+private const val Unsung = 0.32f
+
+// lit is text with its first sung characters full and the rest dim, the one
 // being sung in between.
-private fun lit(text: String, sung: Float): AnnotatedString = buildAnnotatedString {
+private fun lit(text: String, sung: Float, ink: Color): AnnotatedString = buildAnnotatedString {
     var i = 0
     var n = 0
     while (i < text.length) {
         val width = Character.charCount(text.codePointAt(i))
         val on = (sung - n).coerceIn(0f, 1f)
-        withStyle(SpanStyle(color = Color.White.copy(alpha = 0.34f + 0.66f * on))) { append(text.substring(i, i + width)) }
+        withStyle(SpanStyle(color = ink.copy(alpha = Unsung + (1 - Unsung) * on))) { append(text.substring(i, i + width)) }
         i += width
         n++
     }
+}
+
+private val FadeTop = 48.dp
+private val FadeFoot = 60.dp
+
+// fadedEnds fades what this draws out into whatever is behind it at both ends,
+// which nothing painted over it could do.
+private fun Modifier.fadedEnds() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    val height = size.height.coerceAtLeast((FadeTop + FadeFoot).toPx())
+    drawRect(
+        Brush.verticalGradient(
+            0f to Color.Transparent, FadeTop.toPx() / height to Color.Black,
+            1f - FadeFoot.toPx() / height to Color.Black, 1f to Color.Transparent,
+        ),
+        blendMode = BlendMode.DstIn,
+    )
 }
 
 // LyricsView is the lines of the song: the one being sung bright, lighting up
@@ -790,6 +854,7 @@ private fun lit(text: String, sung: Float): AnnotatedString = buildAnnotatedStri
 // line seeks there; with the controls tucked away, it only brings them back.
 @Composable
 private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
+    val ink = LocalVinylColors.current.textPrimary
     val l = Vinyl.lyrics
     if (l.lines.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -799,7 +864,7 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
                 } else if (p.lyrics) resources.getString(R.string.no_lyrics) else resources.getString(R.string.loading_lyrics),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.62f),
+                color = LocalVinylColors.current.textSecondary,
             )
         }
         return
@@ -823,12 +888,14 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
     LazyColumn(
         Modifier
             .fillMaxSize()
+            .fadedEnds()
             .pointerInput(Unit) { detectTapGestures { onTouch() } }
             .onSizeChanged { viewportHeight = it.height },
         state = list,
-        // Room enough below for the last lines to ride as high as the rest.
-        contentPadding = PaddingValues(top = 32.dp, bottom = with(LocalDensity.current) { (viewportHeight * 7 / 10).toDp() }),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        // The first line rests clear of the fade; room enough below for the last
+        // ones to ride as high as the rest.
+        contentPadding = PaddingValues(top = FadeTop + 4.dp, bottom = with(LocalDensity.current) { (viewportHeight * 7 / 10).toDp() }),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         itemsIndexed(l.lines, key = { i, line -> "$i:${line.at}" }) { i, line ->
             val active = i == current
@@ -836,7 +903,7 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
                 targetValue = when {
                     !l.synced -> 0.88f
                     active -> 1f
-                    else -> 0.34f
+                    else -> Unsung
                 },
                 animationSpec = tween(260),
                 label = "lyricAlpha",
@@ -852,23 +919,23 @@ private fun LyricsView(p: Playback, tucked: Boolean, onTouch: () -> Unit) {
                     .padding(vertical = 4.dp),
             ) {
                 val words = line.text.ifEmpty { "• • •" }
-                val style = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                val style = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
                 if (active) {
                     // Read the position here alone, so only this line redraws with it.
                     val count = words.codePointCount(0, words.length)
                     val sung = sungChars(line.at, line.end, l.lines.getOrNull(i + 1)?.at, position.value, count)
-                    Text(lit(words, sung), style = style)
+                    Text(lit(words, sung, ink), style = style)
                 } else {
-                    Text(words, style = style, color = Color.White.copy(alpha = alpha))
+                    Text(words, style = style, color = ink.copy(alpha = alpha))
                 }
                 if (line.translation.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         line.translation,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = alpha * 0.72f),
+                        color = ink.copy(alpha = if (active) 0.8f else alpha),
                     )
                 }
             }
@@ -885,6 +952,7 @@ internal fun queueInsertion(q: Queue, from: Int, target: Int): Int? {
 
 @Composable
 private fun QueueView(p: Playback, accent: Color) {
+    val vc = LocalVinylColors.current
     val q = Vinyl.queue
     val list = rememberLazyListState()
     LaunchedEffect(q.tracks.isEmpty()) { if (q.at > 0) list.scrollToItem(q.at) }
@@ -922,7 +990,7 @@ private fun QueueView(p: Playback, accent: Color) {
                 resources.getString(R.string.up_next),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = vc.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             BareToggle(
@@ -976,7 +1044,7 @@ private fun QueueView(p: Playback, accent: Color) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(when {
                             k == target -> accent.copy(alpha = 0.36f)
-                            now || k == from -> Color.White.copy(alpha = 0.12f)
+                            now || k == from -> vc.textPrimary.copy(alpha = if (vc.dark) 0.12f else 0.07f)
                             else -> Color.Transparent
                         })
                         .clickable { Vinyl.jumpTo(k) }
@@ -991,8 +1059,8 @@ private fun QueueView(p: Playback, accent: Color) {
                             fontWeight = if (now) FontWeight.Bold else FontWeight.Medium,
                             color = when {
                                 now -> accent
-                                k < q.at -> Color.White.copy(alpha = 0.45f)
-                                else -> Color.White
+                                k < q.at -> vc.textPrimary.copy(alpha = 0.5f)
+                                else -> vc.textPrimary
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1000,14 +1068,14 @@ private fun QueueView(p: Playback, accent: Color) {
                         Text(
                             if (t.episode) t.album.name else t.artistNames,
                             fontSize = 13.sp,
-                            color = Color.White.copy(alpha = if (k < q.at) 0.36f else 0.68f),
+                            color = if (k < q.at) vc.textPrimary.copy(alpha = 0.5f) else vc.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (t.video) VideoMark(t.episode, Color.White.copy(alpha = 0.72f))
+                    if (t.video) VideoMark(t.episode)
                     if (k > q.at && q.tracks.lastIndex > q.at + 1) {
-                        Icon(Icons.Rounded.DragHandle, resources.getString(R.string.reorder), tint = Color.White.copy(alpha = 0.72f),
+                        Icon(Icons.Rounded.DragHandle, resources.getString(R.string.reorder), tint = vc.textSecondary,
                             modifier = Modifier.size(44.dp).padding(10.dp).semantics {
                                 customActions = buildList {
                                     if (k > q.at + 1) add(CustomAccessibilityAction(resources.getString(R.string.move_up)) { move(k, k - 1) })

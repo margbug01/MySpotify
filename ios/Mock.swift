@@ -1,13 +1,13 @@
 #if DEBUG
 // For looking at screens in the simulator, where nobody is signed in: launch with `-screen <name>`,
 // `-dark 1`, `-scroll 400` (points down the page), `-pull 90` (held pulled down), `-height 700` (a lower window, as a pad's held sideways), `-legacy 1` (the bar before iOS 26), and `-mock 1` for a made-up listener with
-// a real album playing, `-remote 1` on another device. Not in release builds.
+// a real album playing, `-album <uri>` another one, `-paused 1` stopped, `-remote 1` on another device. Not in release builds.
 import Mobile
 import UIKit
 
 @MainActor enum Mock {
     private static let args = UserDefaults.standard
-    private static let album = "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
+    private static let album = args.string(forKey: "album") ?? "spotify:album:4LH4d3cOWNNsVw41Gqt2kv"
     /// A concert on three discs, each song named after it; and who sang it, with a wide picture.
     private static let concert = "spotify:album:6SD5Eb6eI6qeIyVYlIlQV9", singer = "spotify:artist:2MVfNjocvNrE03cQuxpsWK"
     private static let words = [("路灯把影子拉得很长", "The streetlight stretches our shadows"), ("我们走过安静的街", "We walk down a quiet street"), ("风从山的那边吹来", "The wind comes over the mountain"), ("带着一点旧时光", "Carrying a little of the old days"), ("你说不必再回头", "You said there is no need to look back"), ("我就把话收进口袋", "So I put my words away"), ("车窗上起了薄薄的雾", "A thin mist forms on the window"), ("远处的灯一盏盏熄灭", "Far lamps go out one by one"), ("天亮之前还有一段路", "There is still some road before dawn"), ("我们慢慢走", "We take it slowly")]
@@ -82,7 +82,8 @@ import UIKit
         }
         Task {
             guard let p: Playlist = try? await ask({ MobileDetail(album, $0) }), let charts: [Playlist] = try? await ask(MobileCharts) else { return }
-            guard p.tracks.count >= 4 else { return }
+            guard !p.tracks.isEmpty else { return }
+            let at = min(3, p.tracks.count - 1)
             let mine = Playlist(uri: "spotify:playlist:mine", name: "通勤路上", cover: charts.first?.cover ?? "", owner: "alex", tracks: p.tracks.map { var t = $0; t.uid = "u" + t.id; return t })
             let saved = [Playlist(uri: p.uri, name: p.name, cover: p.cover, artists: p.artists)] + charts
             let artists = p.artists.map { ArtistCard(uri: $0.uri, name: $0.name) }
@@ -93,12 +94,12 @@ import UIKit
                 vinyl.mock("list:" + mix.uri, mix)
                 vinyl.mock("home:", HomeFeed(greeting: "下午好", daily: mix.uri, shortcuts: shortcuts.map { HomeItem(list: $0) }, sections: home.sections))
             }
-            vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(made: [mine], saved: saved, artists: artists), liked: [p.tracks[3].id])
-            var now = Playback(track: p.tracks[3], playing: true, positionMs: 21_000, durationMs: p.tracks[3].duration, shuffle: true, rate: 1, at: 3, queueKey: "mock", lyrics: true)
+            vinyl.mock(profile: Profile(userId: "alex", nickname: "Alex"), library: LibraryLists(made: [mine], saved: saved, artists: artists), liked: [p.tracks[at].id])
+            var now = Playback(track: p.tracks[at], playing: !args.bool(forKey: "paused"), positionMs: 21_000, durationMs: p.tracks[at].duration, shuffle: true, rate: 1, at: at, queueKey: "mock", lyrics: true)
             if args.bool(forKey: "remote") { now.remote = true; now.device = "Living Room" }
             if args.string(forKey: "screen") == "episode" { now.track?.episode = true; now.rate = 1.5 }
             vinyl.show(now)
-            vinyl.show(Queue(at: 3, tracks: p.tracks))
+            vinyl.show(Queue(at: at, tracks: p.tracks))
             vinyl.show(SongLyrics(synced: true, lines: words.enumerated().map { LyricLine(at: 12_000 + $0 * 4000, end: 15_500 + $0 * 4000, text: $1.0, translation: $1.1) }))
         }
     }

@@ -141,8 +141,8 @@ final class ProfilePage: Feed {
 final class SongPage: Feed {
     private let id: String
     private let wash = Wash(Album.ground(.plain), [0, 0.45, 1])
-    private let start = button(Album.white)
-    private let heart = Toggle("heart.fill", 21, off: "heart", dot: false, idle: .white)
+    private let start = button(Album.solid)
+    private let heart = Toggle("heart.fill", 21, off: "heart", dot: false, idle: .label)
     private var queue: [Track] = []
 
     init(_ id: String, _ wide: Bool) {
@@ -159,7 +159,7 @@ final class SongPage: Feed {
         }, for: .touchUpInside)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var overDark: Bool { true }
+    override var over: UIUserInterfaceStyle { overrideUserInterfaceStyle }
     override func viewDidLoad() {
         super.viewDidLoad()
         wash.frame = view.bounds
@@ -187,12 +187,17 @@ final class SongPage: Feed {
         let detail: SongDetail = try await vinyl.page("track:" + id) { try await ask { MobileTrackDetail(id, $0) } }
         let t = detail.track
         queue = [t] + detail.recommended
-        Artwork.of(t.album.picUrl, points: 280) { [weak self] art in self?.wash.colors = Album.ground(art) }
-        let art = cover(t.album.picUrl, wide ? 232 : 204, radius: 10)
+        Artwork.of(t.album.picUrl, points: 280) { [weak self] art in
+            guard let self else { return }
+            self.wash.colors = Album.ground(art)
+            self.overrideUserInterfaceStyle = art.style
+            self.dress()
+        }
+        let art = cover(t.album.picUrl, wide ? 232 : headCover(view.bounds.size), radius: 10)
         let name = label(t.name, 22, .bold, lines: 3)
         name.textAlignment = .center
         let artists = button(.plain(), t.by)
-        artists.tintColor = .white
+        artists.tintColor = .label
         artists.titleLabel?.numberOfLines = 0
         let links = t.artists.filter { !$0.id.isEmpty }
         if links.count > 1 {
@@ -212,7 +217,7 @@ final class SongPage: Feed {
         }
         let stats = label(meta.joined(separator: " · "), 13, .medium, deepDim, lines: 0)
         let info = stack(.vertical, 1, [name, artists, album, stats], align: .center)
-        let more = icon("ellipsis", 20, .white)
+        let more = icon("ellipsis", 20, .label)
         more.accessibilityLabel = String(localized: "更多")
         more.addAction(UIAction { _ in TrackMenu.show(t) }, for: .touchUpInside)
         heart.tap = { vinyl.signedIn { vinyl.like(t, !vinyl.isLiked(t)) } }
@@ -220,7 +225,7 @@ final class SongPage: Feed {
         sync()
         let controls = stack(.horizontal, 16, [heart, start, more], align: .center)
         let credits = button(.plain(), String(localized: "查看制作人员"), "person.2")
-        credits.tintColor = .white
+        credits.tintColor = .label
         credits.addAction(UIAction { _ in CreditsSheet.show(t) }, for: .touchUpInside)
         let actions = stack(.vertical, 10, [info, controls, credits], align: .center)
         let head = stack(wide ? .horizontal : .vertical, 18, [art, actions], align: .center)
@@ -233,7 +238,7 @@ final class SongPage: Feed {
             words.addArrangedSubview(body)
             if text.split(separator: "\n").count > 5 {
                 let expand = button(.plain(), String(localized: "显示更多"))
-                expand.tintColor = .white
+                expand.tintColor = .label
                 expand.addAction(UIAction { [weak self, weak expand] _ in
                     body.numberOfLines = body.numberOfLines == 0 ? 5 : 0
                     expand?.configuration?.title = body.numberOfLines == 0 ? String(localized: "收起") : String(localized: "显示更多")

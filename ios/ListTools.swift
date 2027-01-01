@@ -96,8 +96,8 @@ actor SongIndex {
 
 @MainActor final class ListTools {
     let field = UISearchTextField()
-    private let sort = icon("arrow.up.arrow.down", 17, .white)
-    private let edit = icon("line.3.horizontal", 18, .white)
+    private let sort = icon("arrow.up.arrow.down", 17, .label)
+    private let edit = icon("line.3.horizontal", 18, .label)
     let view: UIView
     private(set) var selection = SongSelection()
     private var editable = false
@@ -134,7 +134,7 @@ actor SongIndex {
 
     private func update() {
         allowEditing(editable)
-        sort.configuration?.baseForegroundColor = selection.order == .original && !selection.reverse ? .white : accent
+        sort.configuration?.baseForegroundColor = selection.order == .original && !selection.reverse ? .label : backdropAccent
         sort.accessibilityValue = selection.order.title
         let options = SongOrder.allCases.map { order in
             UIAction(title: order.title, state: selection.order == order ? .on : .off) { [weak self] _ in

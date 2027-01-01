@@ -1,8 +1,19 @@
 // The pieces every screen is made of: colours, labels, covers, buttons, the mini player.
 import UIKit
 
-/// The smaller text on a page of a cover's colours, which Artwork keeps deep enough for it.
-let deepDim = UIColor(white: 1, alpha: 0.78)
+// On a cover's colours, which are deep or, for a pale sleeve, pale: Artwork.style says which look goes there.
+private func onCover(_ deep: UIColor, _ pale: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .light ? pale : deep } }
+/// The smaller text, which Artwork keeps its colours fit for.
+let deepDim = onCover(UIColor(white: 1, alpha: 0.78), UIColor(rgb: 0x111114, 0.8))
+/// The play button and what is on it.
+let coverPill = onCover(.white, UIColor(rgb: 0x1B1B1F)), onCoverPill = onCover(.black, .white)
+/// The round buttons beside it.
+let coverDisc = onCover(UIColor(white: 1, alpha: 0.16), UIColor(white: 1, alpha: 0.62))
+/// The lines between songs, and what is left of a progress bar.
+let coverLine = onCover(UIColor(white: 1, alpha: 0.14), UIColor(white: 0, alpha: 0.1)), coverTrack = onCover(UIColor(white: 1, alpha: 0.24), UIColor(white: 0, alpha: 0.16))
+
+/// How wide a cover heads a page of this size on a phone: held sideways, no more than half the height.
+func headCover(_ page: CGSize) -> CGFloat { min(264, max(232, page.width * 0.66), page.height * 0.52).rounded() }
 
 extension UIColor {
     convenience init(rgb: Int, _ a: CGFloat = 1) {

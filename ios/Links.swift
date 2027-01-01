@@ -71,7 +71,7 @@ final class EpisodePage: Feed {
     override func fetch() async throws -> [Block] {
         let id = self.id
         let episode: Track = try await Vinyl.shared.page("episode:" + id) { try await ask { MobileEpisodeDetail(id, $0) } }
-        let art = cover(episode.album.picUrl, wide ? 232 : 204, radius: 10)
+        let art = cover(episode.album.picUrl, wide ? 232 : headCover(view.bounds.size), radius: 10)
         let name = label(episode.name, 22, .bold, lines: 0)
         name.textAlignment = .center
         let show = button(.plain(), episode.album.name)
