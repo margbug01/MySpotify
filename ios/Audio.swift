@@ -12,6 +12,9 @@ import UIKit
     /// Playing as a call or another app took the sound: it goes on once that is over.
     private var interrupted = false
     private var outside = false
+    /// A video's page has a session of its own, and only one of the two sounds at a time: taking the sound
+    /// for the app's stops the video, and the video's start looks like a call. The page sees to calls itself.
+    private var pagePlays: Bool { Vinyl.shared.playback.showsVideo && !outside }
     private var task = UIBackgroundTaskIdentifier.invalid
     private var taskEnd: DispatchWorkItem?
     private var shown = "", artwork: MPMediaItemArtwork?, artworkOf = ""
@@ -51,7 +54,7 @@ import UIKit
     /// The listener asked for a song: the sound is the app's again, whoever took it.
     func willPlay() {
         interrupted = false
-        if !Vinyl.shared.playback.remote && !Vinyl.shared.playback.connecting { activate() }
+        if !Vinyl.shared.playback.remote && !Vinyl.shared.playback.connecting && !pagePlays { activate() }
     }
 
     private func activate() {
@@ -83,7 +86,10 @@ import UIKit
             }
             return
         }
-        if p.playing, !active, !interrupted { activate() }
+        if pagePlays {
+            // Not let go of, which would stop the song's last moment: the page takes it.
+            (active, interrupted) = (false, false)
+        } else if p.playing, !active, !interrupted { activate() }
         // Between songs nothing sounds, and iOS would suspend the app before the next has its licence.
         if p.playing, UIApplication.shared.applicationState != .active, p.loading || !p.error.isEmpty || p.track?.id != shown { hold() }
         shown = p.track?.id ?? ""
@@ -163,6 +169,8 @@ import UIKit
 
     @objc private func hidden() {
         outside = true
+        // The song takes over from the video: its session has to be there before iOS suspends the app.
+        if Vinyl.shared.playback.showsVideo, Vinyl.shared.isPlaying { activate() }
         Vinyl.shared.tell { MobileSetVideoBackground(true) }
         flushListeningInBackground()
         log("background: entered, playing=\(Vinyl.shared.isPlaying)")
@@ -188,6 +196,7 @@ import UIKit
         let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
         DispatchQueue.main.async {
             guard !Vinyl.shared.playback.remote else { return }
+            if self.pagePlays { return log("audio: interruption \(type == .began ? "began" : "ended"), left to the video") }
             let playing = Vinyl.shared.isPlaying
             log("audio: interruption \(type == .began ? "began" : "ended"), playing=\(playing) resume=\(options.contains(.shouldResume))")
             if type == .began {
