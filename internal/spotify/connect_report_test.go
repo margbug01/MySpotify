@@ -77,8 +77,47 @@ func TestConnectRegistrationMatchesPlatformAndHarmony(t *testing.T) {
 	}
 }
 
-// Report uses enum debug_source values and enriched sub_state with
-// previous_position, and Reject omits debug_source like Harmony's conflict.
+// Spotify is told when a song begins and when it goes on after a pause, again
+// if it did not hear. Told only of progress, the other devices showed what
+// played as paused, and playback handed over arrived paused (2026-12-31).
+func TestConnectReportTellsOfPlaying(t *testing.T) {
+	oldClient := Client
+	defer func() { Client = oldClient; SetIdentity(Identity{}) }()
+	SetIdentity(Identity{Token: "t", ClientToken: "c", Expires: time.Now().Add(time.Hour)})
+	status, source := 200, ""
+	Client = &http.Client{Transport: lyricsTransport(func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			Source string `json:"debug_source"`
+		}
+		json.NewDecoder(req.Body).Decode(&body)
+		source = body.Source
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})}
+	c := NewConnect("dev", "Vinyl", nil)
+	defer c.Close()
+	for i, step := range []struct {
+		state  string
+		speed  float64
+		status int
+		want   string
+	}{
+		{"a", 1, 400, "started_playing"},
+		{"a", 1, 200, "started_playing"},
+		{"a", 1, 200, "progress"},
+		{"a", 0, 200, "pause"},
+		{"a", 1.5, 200, "resume"},
+		{"b", 1, 200, "started_playing"},
+	} {
+		status = step.status
+		c.Report(map[string]any{"state_id": step.state}, 0, 1000, step.speed)
+		if source != step.want {
+			t.Errorf("step %d: debug_source = %q, want %q", i, source, step.want)
+		}
+	}
+}
+
+// Report sends an enriched sub_state with previous_position, and Reject omits
+// debug_source like Harmony's conflict.
 func TestConnectReportAndRejectPayloads(t *testing.T) {
 	oldClient := Client
 	defer func() { Client = oldClient; SetIdentity(Identity{}) }()
@@ -110,9 +149,6 @@ func TestConnectReportAndRejectPayloads(t *testing.T) {
 		t.Fatalf("got %d reports", len(reports))
 	}
 	r0, r1 := reports[0], reports[1]
-	if r0["debug_source"] != "progress" || r1["debug_source"] != "pause" {
-		t.Errorf("debug_source = %v, %v; want progress, pause", r0["debug_source"], r1["debug_source"])
-	}
 	if r1["previous_position"] != float64(5000) || r0["previous_position"] != float64(0) {
 		t.Errorf("previous_position = %v, %v", r0["previous_position"], r1["previous_position"])
 	}

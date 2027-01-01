@@ -59,6 +59,7 @@ type Connect struct {
 	initialVolume atomic.Int32 // volume + 1, zero means unspecified
 	mediaInfo     SubStateMedia
 	lastPos       int64
+	told          reported // what Spotify last took from Report
 }
 
 // SetMediaInfo sets the track format, bitrate and quality sub_state reports.
@@ -510,6 +511,12 @@ func (e *ConnectError) Error() string {
 	return s
 }
 
+// reported is a state Spotify was told of, and whether it played.
+type reported struct {
+	state   string
+	playing bool
+}
+
 // Report tells Spotify where this device plays: at position of duration
 // ms, moving at speed (0 paused, else how fast it plays), which the other
 // devices showing it move their progress by.
@@ -517,11 +524,22 @@ func (c *Connect) Report(ref any, position, duration int64, speed float64) error
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
-	// debug_source must be one of Harmony's enum members ("progress", "pause",
-	// ...); "vinyl" was rejected with INVALID_PARAMETER (HTTP 400).
+	// debug_source must be one of Harmony's enum members; "vinyl" was rejected
+	// with INVALID_PARAMETER (HTTP 400). As the web player has it, a song that
+	// begins is started_playing and one that goes on after a pause resume:
+	// progress is only for what Spotify knows to play already.
+	now := reported{playing: speed != 0}
+	if r, ok := ref.(map[string]any); ok {
+		now.state, _ = r["state_id"].(string)
+	}
 	source := "progress"
-	if speed == 0 {
+	switch {
+	case !now.playing:
 		source = "pause"
+	case now.state != c.told.state || c.told == reported{}:
+		source = "started_playing"
+	case !c.told.playing:
+		source = "resume"
 	}
 	body := map[string]any{
 		"seq_num":           c.seq,
@@ -531,9 +549,16 @@ func (c *Connect) Report(ref any, position, duration int64, speed float64) error
 		"debug_source":      source,
 	}
 	c.lastPos = position
+	asked := time.Now()
 	raw, err := c.request(c.ctx, http.MethodPut, "/track-playback/v1/devices/"+c.ID+"/state", "", body)
-	if err == nil && len(raw) > 0 {
-		c.notify("report", raw, nil)
+	if err == nil {
+		if now != c.told {
+			log.Printf("connect: told Spotify %s at=%ds, answered in %dms", source, position/1000, time.Since(asked).Milliseconds())
+		}
+		c.told = now
+		if len(raw) > 0 {
+			c.notify("report", raw, nil)
+		}
 	}
 	return err
 }
