@@ -97,6 +97,10 @@ The app follows your system language. Choose Simplified Chinese, Traditional Chi
 
 If you use 0.4.55, install a newer APK over it once. Then use Settings → About → Check for updates. Automatic checks only notify you. Tap Update to download the APK and follow any Android prompts. Your sign-in, settings and queue are preserved.
 
+### iPhone and iPad (beta)
+
+Download `MySpotify-<version>-ios.ipa` from [Releases](https://github.com/margbug01/MySpotify/releases/latest). It needs iOS 16 or later. The package is unsigned: install it with [Sideloadly](https://sideloadly.io/) or [AltStore](https://altstore.io/), which sign it with your own Apple ID. An app signed with a free Apple ID expires after 7 days and has to be installed again. The app tells you when there is a new version; install the new package the same way.
+
 ### Linux (experimental)
 
 Experimental Linux `.deb` / `.tar.gz` builds are available. On amd64, Qt WebEngine is the default backend and shares one engine for sign-in and playback; existing-session migration, renewal after restart, and 75 seconds of actual music playback have passed under WSLg without launching Chrome. A separate Qt runtime and the Widevine component from official Chrome are required. Linux is not yet a stable supported platform. See the [installation steps, memory measurements and limitations](LINUX.md#qt-webengine-后端2026-11-10) (Chinese).

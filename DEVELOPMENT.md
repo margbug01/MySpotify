@@ -47,7 +47,7 @@ sh scripts/build.sh
 图标都由 `tools/icons.py` 画（Windows，要 Pillow，用 Edge 无头模式渲染 SVG）：`resources/icon.svg`/`icon.png` 是程序图标，`icon-small.svg` 是 16–24 像素用的简化版（两道纹、更粗），`icon.ico` 把两者按尺寸合在一起；`internal/app/tray.png` 是托盘和 Mac 菜单栏的模板图标（只有黑色和透明，Windows 深色任务栏上自动画成白色，macOS 自己染色）；`AppIcon.icon` 是 Mac Dock 用的 Icon Composer 文档（浅色/深色两种底，`mygo.json` 的 `macos.icon`，要在装了 Xcode 26 的 Mac 上 `mygo build` 才会编进去，否则退回 `icon.png` 生成的 `.icns`）。改了图标或版本号，先跑 `python tools/icons.py`，再重新生成图标、版本信息和 manifest 所在的 `rsrc_windows_amd64.syso`（版本号同时改 `mygo.json`）：
 
 ```
-go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.55 --file-version 0.4.55 --original-filename MySpotify.exe --arch amd64 --out rsrc
+go run github.com/tc-hib/go-winres@v0.3.3 simply --icon resources/icon.ico --manifest gui --product-name MySpotify --file-description MySpotify --product-version 0.4.56 --file-version 0.4.56 --original-filename MySpotify.exe --arch amd64 --out rsrc
 ```
 
 ### 发版
@@ -74,6 +74,8 @@ macOS arm64 / amd64、Windows amd64 和 Linux amd64 在 Mac 上一次打出来�
 ```sh
 ANDROID_HOME=<SDK 目录> sh android/build.sh release
 ```
+
+iOS 测试版不签名：`ios/build.sh device` 后，把 `ios/build/derived/Build/Products/Release-iphoneos/MySpotify.app` 放进 `Payload/` 压成 `MySpotify-<版本>-ios.ipa`。应用按这个文件名找新版本，别改。
 
 Linux 附件包括 `.deb`、`.tar.gz`、`update-linux-amd64.json` 及 `install-linux-webview.sh`；安装脚本也随程序资源附带。依赖组件需普通桌面用户单独安装，不在安装 deb 时自动下载。
 

@@ -96,6 +96,10 @@ Intel 版已通過交叉編譯和安裝包檢查，但還沒在 Intel 實機上�
 
 0.4.55 尚未支援應用程式內更新，請先手動覆蓋安裝一次新版 APK。之後可在「設定 → 關於」檢查更新。自動檢查只會通知，點「更新」才會下載，再依系統提示安裝。登入狀態、設定和待播清單都會保留。
 
+### iPhone / iPad（測試版）
+
+到 [Releases](https://github.com/margbug01/MySpotify/releases/latest) 下載 `MySpotify-<版本>-ios.ipa`，需要 iOS 16 以上。安裝檔沒有簽署，要用 [Sideloadly](https://sideloadly.io/) 或 [AltStore](https://altstore.io/) 以你自己的 Apple ID 簽署安裝；免費 Apple ID 簽署的應用程式 7 天後過期，要重新安裝一次。有新版本時應用程式會提示，下載新的安裝檔再裝一次即可。
+
 ### Linux（實驗版）
 
 Linux 提供實驗性的 `.deb` / `.tar.gz` 版本。amd64 預設使用 Qt WebEngine 後端，已在 WSLg 驗證既有登入的遷移、重新啟動後的續期，以及 75 秒的實際音樂播放；登入與播放共用同一個引擎，不需要啟動 Chrome 瀏覽器。需要另外安裝 Qt 執行環境和官方 Chrome 的 Widevine 元件，目前還不算穩定支援的平台。安裝方法、記憶體實測和限制請見 [Linux 發行說明](LINUX.md#qt-webengine-后端2026-11-10)（簡體中文）。

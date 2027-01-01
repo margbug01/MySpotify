@@ -97,6 +97,10 @@ L’app segue la lingua del sistema. In Impostazioni → Lingua puoi scegliere c
 
 Se usi la versione 0.4.55, installa una volta il nuovo APK sopra la versione esistente. Poi cerca gli aggiornamenti in Impostazioni → Informazioni. Il controllo automatico invia solo un avviso. Tocca Aggiorna per scaricare il pacchetto e segui le istruzioni di Android. Accesso, impostazioni e coda vengono mantenuti.
 
+### iPhone e iPad (beta)
+
+Scarica `MySpotify-<versione>-ios.ipa` da [Releases](https://github.com/margbug01/MySpotify/releases/latest). Serve iOS 16 o successivo. Il pacchetto non è firmato: installalo con [Sideloadly](https://sideloadly.io/) o [AltStore](https://altstore.io/), che lo firmano con il tuo Apple ID. Un'app firmata con un Apple ID gratuito scade dopo 7 giorni e va reinstallata. L'app avvisa quando c'è una nuova versione; installa il nuovo pacchetto allo stesso modo.
+
 ### Linux (sperimentale)
 
 Sono disponibili build sperimentali per Linux (`.deb` / `.tar.gz`). Su amd64 il backend predefinito è Qt WebEngine, che usa un solo motore per accesso e riproduzione; migrazione di una sessione esistente, rinnovo dopo il riavvio e 75 secondi di musica reale sono stati verificati con WSLg, senza avviare Chrome. Servono un runtime Qt a parte e il componente Widevine del Chrome ufficiale. Linux non è ancora una piattaforma supportata in modo stabile. Vedi [installazione, misure di memoria e limiti](LINUX.md#qt-webengine-后端2026-11-10) (in cinese).
